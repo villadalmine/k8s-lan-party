@@ -46,7 +46,15 @@ JPEG body of at most 256 KiB, at most 2 a second for each view.
 follows `robot-b` (view 1), each under its own in-game name (`watch-host`, `watch-host-b`) so the server announces each. The streamer
 reads which views there are, and whom each follows, from the pods themselves every 10 seconds, and sends that player's **in-game name**
 with each frame (`X-Live-View-Name`; the page takes only `a-z`, digits and `-`, 2 to 20 characters). Never an account, a node or an
-address: the in-game name is what everyone in the match already sees. At most 4 views (`live_max_views`). The page never connects to the host: no port is opened anywhere, as for the puller. With panic on (or the
+address: the in-game name is what everyone in the match already sees. At most 4 views (`live_max_views`).
+
+**A view per player (#120).** Views 2 and 3 (`doom-watch-house-c`, `-d`) are the players' own: every tick (and `mesh host house start`
+and `open`/`close`) the host asks `party.py house-views` who plays in the house now (both halves of the party active, a good nickname)
+and gives each a spectator that follows their **nickname**; a player who left, was closed out or changed nickname loses theirs at the same
+tick. Two, because the server holds 4 players and the robots are two. Only a player who accepted the house is ever shown: a spectator
+in those slots exists only for a nickname `house-views` names, and the streamer takes a view 2 or 3 only when it follows a nickname
+(never `robot-*`, `watch-*` or a reserved name), views 0 and 1 only when they follow a robot. A player's **own** game is never on the
+page (L1). The page never connects to the host: no port is opened anywhere, as for the puller. With panic on (or the
 host's status unreadable) the streamer stops sending and tells the page `offline` at its next check (every 10 seconds); the page's own operator switch (`page-server.sh close`) takes `/live` offline at once.
 
 ## L4: what the page keeps and serves
@@ -100,15 +108,23 @@ player's own consent. `house` is a reserved name (admission, `mesh host invite`,
 
 **A nickname, never the player name (#120).** The house match is broadcast, so a player accepts it under a **nickname** of their own:
 `edge-mesh party accept house --nick <nickname>`, or the console's field next to **Join the house match**. The nickname is an in-game name
-(`a-z`, digits and `-`, 2 to 20, starting with a letter), never their player name and never `robot-*`, `watch-*` or a reserved name; the CLI
+(`a-z`, digits and `-`, 2 to 15, starting with a letter: Odamex keeps 15 characters of a name), never their player name and never `robot-*`, `watch-*` or a reserved name; the CLI
 and the console refuse the accept without one, and the consent (`party-house` in the player's namespace) records it as `data.nick`. The
 accept text says what is shown: the nickname and **a view through the player's eyes** on `/live`. **Play** in the house runs the game
 client under that nickname (`cl_name`), read from the player's own consent, so the house's server, its log, the scoreboard and the
 broadcast never carry the player name. An accept from before #120 has no nickname: Play refuses it until the player accepts again.
 **Watch** is refused for the house (its spectator would connect as `watch-<player name>`): the house match is watched on `/live`. The
-player's own side cannot know other players' names, so a nickname that is another player's name is refused by the host, not by the CLI
-or the console: the host's reconcile is the next part of #120; until it ships, such a nickname is a known gap. The
-view itself (a spectator per player who accepted) is the next part of #120; until then `/live` shows the robots only (LV05, LV11).
+player's own side cannot know other players' names, so the **host** checks what it cannot: at each reconcile a house party opens only
+under a nickname that is no player's name and not taken by another player in the house; else the player's consent reads `refused: the
+nickname ... is taken` (or `... is a player's name`) and nothing opens. The nickname a player plays under is held for them on the
+house's half of the party (annotation `edge-mesh/house-nick`, in the `house` namespace, where no player writes): accepting again with a
+nickname in play does not take it over. A nickname is held only while that party is active: a player refused or waiting holds none.
+Between two accepts that hold nothing, the older consent wins (its ConfigMap's creation; accepting again keeps it).
+
+**Known gap (#148).** The server does not check who connects under which name: a player with an active house party can start a client
+of their own under another nickname, a robot's name in its reconnect gap, or another player's real name, and the views follow names.
+The host shows only nicknames it accepted, and only players in the house reach its server; tying each connection to its namespace is
+#148. The server holds 8 clients (4 players, 4 views): a reconnect that the server still holds (up to 65 s) may find it full.
 
 ## On its own, and its switch (#119)
 
@@ -152,8 +168,9 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | LV08 | the house runs on the control plane or holds credentials | `house` like `watch-host`: own node, guard, no credential | lab (as DM28) |
 | LV09 | the house's offer opens a party alone | the player must accept; one consent opens nothing | party unit test; lab |
 | LV10 | the stream token leaks | it can push pictures only (the puller's endpoints refuse it); rotate: delete the token file, `page-server.sh stream-token` again | page unit test |
-| LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; until the players' consent (the next part of #120) a view follows a house robot only | page unit test (bad names); streamer unit test (`robot-*` only); lab DM35 |
-| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it; Watch of the house is refused; another player's name as a nickname: refused by the host in #120's next part (a known gap until then) | `test_edge_mesh.py`, `test_console_player.py`; lab DM36 (no accept without a nickname or with the player name; the house's server log never has `petersen`) |
+| LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; views 0 and 1 follow a house robot only, 2 and 3 a player's nickname only (never a robot's, a spectator's or a reserved name), and the host makes those only for players who accepted | page unit test (bad names); streamer unit test (which name in which view); lab DM35, DM36 |
+| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it; Watch of the house is refused; the host refuses a nickname that is a player's name or taken, and holds a nickname in play on the house's side; known gap: a player's own client under another name (#148) | `test_edge_mesh.py`, `test_console_player.py`, `test_party.py`; lab DM36 (no accept without a nickname or with the player name; the server log never has `petersen`; carmack's taken nickname refused; `/live` never carries a player name) |
+| LV13 | a player is shown who did not accept, or after leaving (#120) | a player's view exists only for a nickname `party.py house-views` names (both halves of the house party active); each tick removes the others, and a view being deleted is not streamed; known gap: a client of a player's own under a nickname not theirs (#148) | `test_party.py` (views of who plays only); lab DM36 (romero never shown; carmack's view goes when he leaves), DM37 (close: the players' views go) |
 
 ## The pieces, in order
 
@@ -161,8 +178,8 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 2. The page: the live endpoints, `/live`, its script and style, the limits; unit tests LV01-LV04, LV07.
 3. The streamer and `mesh host live start|stop|status` (the stream token: `page-server.sh stream-token`, which makes it on the host and
    sends only its SHA-256; to rotate it, delete the token file and run it again); the house (`mesh host house
-   init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, a spectator following each (#120); quota
-   `house_quota_*` of pool.yaml, by default 2400m, 2048 MiB, 4 GiB of ephemeral storage, 8 pods; `house start` applies it to a house made
+   init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, a spectator following each, and one per player who accepted the house, #120; quota
+   `house_quota_*` of pool.yaml, by default 3000m, 2560 MiB, 5 GiB of ephemeral storage, 10 pods (#120: a spectator per robot and per player in the house); `house start` applies it to a house made
    before) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
    Odamex's `+spy` follows a player on connecting, not when that player leaves and comes back, and the robots reconnect every 10 minutes:
    from #120 the spectator connects again each time its player comes back, a join after it disconnected or timed out (a first join is

@@ -124,7 +124,7 @@ class HouseNickname(unittest.TestCase):
 
     def test_no_nickname_or_a_bad_one_records_nothing(self):
         for args in ((), ("--nick", "alice"), ("--nick", "robot-a"), ("--nick", "watch-me"), ("--nick", "host"),
-                     ("--nick", "Doom Guy"), ("--nick", "x"), ("--nick", "a" * 21), ("--nick", "a;id"), ("--nick", "good\nnick: x"), ("--nick",)):
+                     ("--nick", "Doom Guy"), ("--nick", "x"), ("--nick", "a" * 16), ("--nick", "a;id"), ("--nick", "good\nnick: x"), ("--nick",)):
             with self.subTest(args=args):
                 code, out, cm = self.party("accept", "house", *args)
                 self.assertEqual((code, cm), (2, ""), out)

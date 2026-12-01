@@ -93,8 +93,16 @@ class Streamer(Base):
         self.assertEqual(st.views_of(items), [(0, "doom-watch-house", "robot-a"), (1, "doom-watch-house-b", "robot-b")])
         # a view's number is its pod's, not its place: with view 0 down, robot-b stays view 1 (never robot-b under robot-a's caption)
         self.assertEqual(st.views_of(items[:1]), [(1, "doom-watch-house-b", "robot-b")])
-        # until the players' consent (#120's next PR) only a house robot is shown, whatever a spectator follows (LV05)
+        # views 0 and 1 follow a house robot only; 2 and 3 a player's nickname only, never a robot's, a spectator's or a reserved name
         self.assertEqual(st.views_of([pod("doom-watch-house", "petersen")]), [])
+        self.assertEqual(st.views_of([pod("doom-watch-house-c", "eagle-eye"), pod("doom-watch-house-d", "doomguy")]),
+                         [(2, "doom-watch-house-c", "eagle-eye"), (3, "doom-watch-house-d", "doomguy")])
+        going = pod("doom-watch-house-c", "eagle-eye")
+        going["metadata"]["deletionTimestamp"] = "2026-12-01T10:00:00Z"   # a player who left: the host deletes the view, it is not streamed
+        self.assertEqual(st.views_of([going]), [])
+        for bad in ("robot-a", "watch-host", "host", "house", "Bad Name", "x", "a" * 16):
+            with self.subTest(bad=bad):
+                self.assertEqual(st.views_of([pod("doom-watch-house-c", bad)]), [])
 
     def test_120_a_failed_read_of_the_pods_keeps_the_views(self):
         f = Fake()

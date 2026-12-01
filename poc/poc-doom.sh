@@ -481,6 +481,8 @@ except Exception: sys.exit(1)' "$LIVE$1"; }
 live_is() { live_get /api/v1/live | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["live"] is (sys.argv[1] == "on") else 1)' "$1"; }
 live_views() { live_get /api/v1/live | python3 -c 'import json,sys; print(" ".join("%s:%s" % (x["view"], x["name"]) for x in json.load(sys.stdin)["views"]))'; }
 views_ab() { [ "$(live_views)" = "0:robot-a 1:robot-b" ]; }
+views_is() { [ "$(live_views)" = "$1" ]; }
+no_player_views() { [ -z "$(HouseK get pod doom-watch-house-c doom-watch-house-d --ignore-not-found -o name)" ]; }
 live_players() { live_get /api/v1/live | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["players"] == int(sys.argv[1]) else 1)' "$1"; }
 live_on() { # L3/L4: a page server here (as on the public server, without Caddy) and the streamer, outbound only, with its own token
   local d="$STATE/livepage"; mkdir -p "$d" "$STATE/page"
@@ -525,12 +527,31 @@ house_offer() { # L8 (LV09): open, the house offers a party to every player; not
   WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house "$nick" | K petersen apply -f - >/dev/null &&
   K petersen wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined eagle-eye &&
   ! house_log | grep -q "petersen" || { echo "the house's server saw the player name"; return 1; }
+  # #120: the tick gives each player in the house a view through their eyes, named by their nickname (views 2 and 3)
+  tick >/dev/null && HouseK wait --for=condition=Ready pod/doom-watch-house-c --timeout=180s &&
+  [ "$(HouseK get pod doom-watch-house-c -o jsonpath='{.spec.containers[0].command[3]}')" = eagle-eye ] && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye" || return 1
+  say player "carmack joins the house too: the host refuses a nickname already taken, then he plays as rocket"
+  out_has "as eagle-eye" P carmack party accept house --nick eagle-eye && tick >/dev/null &&
+  out_has "the nickname eagle-eye is taken" "$MESH" host party list || return 1
+  out_has "as rocket" P carmack party accept house --nick rocket && tick >/dev/null &&
+  out_has "active" sh -c "\"$MESH\" host party list | awk '\$1 == \"carmack\" && \$2 == \"house\"'" || return 1
+  K carmack delete pod doom-play-house --ignore-not-found --wait=true >/dev/null
+  WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house rocket | K carmack apply -f - >/dev/null &&
+  K carmack wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined rocket && tick >/dev/null &&
+  HouseK wait --for=condition=Ready pod/doom-watch-house-d --timeout=180s && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye 3:rocket" &&
+  echo "the page's views: $(live_views)" || return 1
+  # romero never accepted the house: no view of him, and no player name anywhere on the page
+  ! live_get /api/v1/live | grep -Eq "romero|petersen|carmack" || { echo "the page carries a player name"; return 1; }
+  say player "carmack leaves the house: his view goes at the next tick, petersen's stays"
+  out_has "left" P carmack party leave house && tick >/dev/null && tick >/dev/null && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye" &&
+  K carmack delete pod doom-play-house --ignore-not-found --wait=false >/dev/null || return 1
+  show host "kubectl get pods -n house" HouseK get pods
   [ "$(K petersen get pod doom-play-house -o jsonpath='{.spec.nodeName}')" = petersen ] && wait_for 40 live_players 1 &&
   show host "kubectl exec -n house doom-server -- grep 'joined the game' /tmp/server.log" HouseK exec doom-server -- grep 'joined the game' /tmp/server.log; }
 house_close() { # close withdraws the offers and closes the parties; panic takes the page offline (LV06); the streamer and the house go
   out_has "house: closed" show host "mesh host house close" "$MESH" host house close &&
   [ -z "$(k get configmaps -n house -l edge-mesh/party-consent -o name)" ] && [ -z "$(k get networkpolicies -n house -l edge-mesh/party -o name)" ] &&
-  wait_for 40 live_players 0 || return 1
+  wait_for 40 live_players 0 && wait_for 60 no_player_views && wait_for 60 views_ab && echo "closed: the players' views are off (#120)" || return 1
   say host "panic: the house's broadcast stops at once with everything else"
   "$MESH" host panic >/dev/null && wait_for 40 live_is off && ! live_get /api/v1/live/frame >/dev/null && echo "panic: the page says offline" &&
   "$MESH" host panic --clear >/dev/null && wait_for 40 live_is on && echo "panic cleared: on the air again" || return 1
@@ -653,8 +674,8 @@ step DM32 "#102: from her node her keys move her game (frames change with keys, 
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
-step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her" dumped house_offer
-step DM37 "LV06: house close withdraws the offers and closes her party; panic takes the page offline and clearing it brings it back" dumped house_close
+step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown, and a player who leaves loses the view" dumped house_offer
+step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
 
