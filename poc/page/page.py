@@ -591,10 +591,10 @@ LIVE_TEMPLATE = """<!doctype html>
 <p class=top><a href=/>Ask for a place</a> &middot; <a href=/whats-new>What's new</a></p>
 <h1>The house match, live</h1>
 <p class=onair id=state>Looking for the match&hellip;</p>
-<figure class=live><img id=frame alt="The house match as its spectator sees it: a first-person view of a small FreeDM deathmatch map" width=640 height=400>
-<figcaption>What the host's spectator of the <b>house match</b> sees: a Doom deathmatch (Odamex, FreeDM) the host runs on its own machine,
-played by robots and by whoever joins it. <b>This match is broadcast</b>: everyone who plays in it was told so before agreeing to. A
-player's own game is never shown here. No sound; about two frames a second.</figcaption></figure>
+<div id=views class=views></div>
+<p class=note>Each picture is one player's eyes in the <b>house match</b>, named by their in-game name: a Doom deathmatch (Odamex,
+FreeDM) the host runs on its own machine, played by robots and by whoever joins it. <b>This match is broadcast</b>: everyone who plays in
+it was told so before agreeing to. A player's own game is never shown here. No sound; about two frames a second.</p>
 <h2>What is running right now</h2>
 <p class=note id=panelstate>Asking the host&hellip;</p>
 <p>This match is a game, and every piece under it is a platform engineering idea running for real: a mesh, encryption, tenancy,
@@ -712,10 +712,12 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "GET" and p == "/api/v1/live":
                 self._json(200, {"api": API, **lv.status(page.operator_closed())})
             elif method == "GET" and p == "/api/v1/live/frame":
-                self._send(200, lv.read(page.who(self._peer(), xff), page.operator_closed()), "image/jpeg")
+                view = lv.view_of(self._query().get("view"))
+                self._send(200, lv.read(page.who(self._peer(), xff), page.operator_closed(), view), "image/jpeg")
             elif method == "POST" and p == "/api/v1/live/frame":
                 lv.auth(page.who(self._peer(), xff), self.headers.get("Authorization"))
-                lv.push(self._raw(lv.cfg["live_max_frame_bytes"]), self.headers.get("X-Live-Players"))
+                view = lv.view_of(self._query().get("view"))
+                lv.push(self._raw(lv.cfg["live_max_frame_bytes"]), self.headers.get("X-Live-Players"), view, self.headers.get("X-Live-View-Name"))
                 self._send(204, b"", "text/plain; charset=utf-8")
             elif method == "POST" and p == "/api/v1/live/offline":
                 lv.auth(page.who(self._peer(), xff), self.headers.get("Authorization"))
@@ -728,6 +730,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _peer(self) -> str:
         return self.client_address[0]
+
+    def _query(self) -> dict:
+        """The query's first value per key (the live page's `?view=N`; `t=` is only a cache breaker)."""
+        q = self.path.split("?", 1)[1] if "?" in self.path else ""
+        out: dict = {}
+        for part in q.split("&")[:8]:
+            k, _, v = part.partition("=")
+            out.setdefault(k, v)
+        return out
 
     def do_GET(self):
         self._route("GET")

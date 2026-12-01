@@ -446,7 +446,7 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   [ "$(k get namespace house -o jsonpath='{.metadata.labels.edge-mesh/house}')" = host ] &&
   [ -z "$(k get roles,rolebindings -n house -o name)" ] && [ "$(k get serviceaccounts -n house -o name)" = serviceaccount/default ] || return 1
   out_has "house: the match runs" show host "mesh host house start" "$MESH" host house start || return 1
-  local p; for p in doom-server doom-bot-a doom-bot-b doom-watch-house; do
+  local p; for p in doom-server doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b; do
     HouseK wait --for=condition=Ready "pod/$p" --timeout=240s >/dev/null || { echo "$p is not Ready"; return 1; }
     [ "$(HouseK get pod "$p" -o jsonpath='{.spec.nodeName}')" = "$OWN" ] || { echo "$p is not on $OWN"; return 1; }
   done
@@ -454,6 +454,9 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   sleep 2 && "$MESH" host house frame >"$OUTD/house2.jpg" || return 1
   echo "house frames: $(wc -c <"$OUTD/house1.jpg") and $(wc -c <"$OUTD/house2.jpg") bytes"
   ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg" || return 1
+  # #120: a second spectator follows robot-b (its own in-game name, watch-host-b): its own frames, not robot-a's
+  wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
+    house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " || return 1
   # #120: robot-a leaves and joins again (as it does every 10 minutes); the spectator follows it again, its frames keep changing
   # Removing the pod does not take robot-a out of the game at once: the server holds a silent client for 65 s (odasrv 12.3.0), and a
   # robot that connects meanwhile is renamed robot-a2. So the new robot starts once the server said robot-a timed out.
@@ -475,6 +478,7 @@ try: r=urllib.request.urlopen(sys.argv[1],timeout=5); sys.stdout.buffer.write(r.
 except urllib.error.HTTPError as e: sys.exit(e.code % 256 or 1)
 except Exception: sys.exit(1)' "$LIVE$1"; }
 live_is() { live_get /api/v1/live | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["live"] is (sys.argv[1] == "on") else 1)' "$1"; }
+live_views() { live_get /api/v1/live | python3 -c 'import json,sys; v=json.load(sys.stdin)["views"]; print(" ".join(f"{x[\"view\"]}:{x[\"name\"]}" for x in v))'; }
 live_players() { live_get /api/v1/live | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["players"] == int(sys.argv[1]) else 1)' "$1"; }
 live_on() { # L3/L4: a page server here (as on the public server, without Caddy) and the streamer, outbound only, with its own token
   local d="$STATE/livepage"; mkdir -p "$d" "$STATE/page"
@@ -489,8 +493,14 @@ live_on() { # L3/L4: a page server here (as on the public server, without Caddy)
   wait_for 60 live_is on && live_get /api/v1/live/frame >"$OUTD/live1.jpg" && sleep 2 && live_get /api/v1/live/frame >"$OUTD/live2.jpg" || return 1
   echo "the page's frames: $(wc -c <"$OUTD/live1.jpg") and $(wc -c <"$OUTD/live2.jpg") bytes; /live: $(live_get /live | grep -c 'This match is broadcast') broadcast notice"
   ! cmp -s "$OUTD/live1.jpg" "$OUTD/live2.jpg" && live_get /live | grep -q 'This match is broadcast' && live_players 0 &&
-  # LV05: the only spectator the streamer reads is the house's (its one kubectl exec goes into house/doom-watch-house)
-  pgrep -af 'exec -i -n house doom-watch-house' >/dev/null && ! pgrep -af 'exec -i -n (play-|watch-host)' >/dev/null &&
+  # #120: one view per house spectator, each named by the in-game name of the player it follows, each with its own picture
+  views_ab() { [ "$(live_views)" = "0:robot-a 1:robot-b" ]; }
+  wait_for 30 views_ab || { echo "views: $(live_views)"; return 1; }
+  live_get "/api/v1/live/frame?view=1" >"$OUTD/live-b.jpg" && ! cmp -s "$OUTD/live-b.jpg" "$OUTD/live2.jpg" &&
+  echo "the page's views: $(live_views)" &&
+  # LV05: the only spectators the streamer reads are the house's (its kubectl execs go into house/doom-watch-house and -b)
+  pgrep -af 'exec -i -n house doom-watch-house ' >/dev/null && pgrep -af 'exec -i -n house doom-watch-house-b ' >/dev/null &&
+  ! pgrep -af 'exec -i -n (play-|watch-host)' >/dev/null &&
   # LV03: no picture on the page's disk (a JPEG's JFIF or Exif header anywhere under its state directory)
   python3 -c 'import pathlib,sys; sys.exit(any(b"JFIF" in f.read_bytes() or b"Exif" in f.read_bytes() for f in pathlib.Path(sys.argv[1]).rglob("*") if f.is_file()))' "$d"; }
 house_offer() { # L8 (LV09): open, the house offers a party to every player; nothing opens until one accepts; petersen accepts and plays it
@@ -630,8 +640,8 @@ step DM30 "D6: watch leave closes the host's party at once; watch stop removes t
 step DM31 "#102: petersen plays romero's game from her browser's path: her own game client on her node, no hostPort; the server says she joined" play_up
 step DM32 "#102: from her node her keys move her game (frames change with keys, hardly without); no secret, the console key, Enter and another node are refused; latency measured" play_keys
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
-step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and its spectator run on hostpc; its frames change, and when robot-a joins again the spectator follows it again (#120)" dumped house_up
-step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames and the broadcast notice; only the house's spectator is read, nothing is on the page's disk" dumped live_on
+step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
+step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts, plays in the house match from her node, and the page counts her" dumped house_offer
 step DM37 "LV06: house close withdraws the offers and closes her party; panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto

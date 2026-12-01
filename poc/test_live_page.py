@@ -64,11 +64,14 @@ class LivePage(unittest.TestCase):
         c.close()
         return r.status, dict(r.getheaders()), data
 
-    def push(self, data=None, token=STREAM, players="3", ctype="image/jpeg"):
+    def push(self, data=None, token=STREAM, players="3", ctype="image/jpeg", view=None, name=None):
         h = {"Content-Type": ctype, "X-Live-Players": players}
         if token is not None:
             h["Authorization"] = "Bearer " + token
-        return self.http("POST", "/api/v1/live/frame", jpeg() if data is None else data, h)
+        if name is not None:
+            h["X-Live-View-Name"] = name
+        path = "/api/v1/live/frame" + ("" if view is None else f"?view={view}")
+        return self.http("POST", path, jpeg() if data is None else data, h)
 
     def status(self):
         import json
@@ -134,7 +137,7 @@ class LivePage(unittest.TestCase):
 
     def test_viewers_read_the_last_frame_and_the_page_says_so(self):
         self.assertEqual(self.http("GET", "/api/v1/live/frame")[0], 404)        # offline
-        self.assertEqual(self.status(), {"api": pagemod.API, "live": False, "since": None, "players": 0, "viewers": 0})
+        self.assertEqual(self.status(), {"api": pagemod.API, "live": False, "since": None, "players": 0, "viewers": 0, "views": []})
         self.push(jpeg(fill=b"frame-one"))
         status, headers, body = self.http("GET", "/api/v1/live/frame")
         self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]), (200, "image/jpeg", "no-store"))
@@ -178,6 +181,39 @@ class LivePage(unittest.TestCase):
         self.push()
         (self.tmp / "page" / "closed").touch()                                    # the operator closed the page
         self.assertFalse(self.status()["live"])
+
+    def test_120_views_one_per_player_each_with_its_in_game_name(self):
+        self.push(jpeg(fill=b"robot-a-sees"), view=0, name="robot-a")
+        self.push(jpeg(fill=b"robot-b-sees"), view=1, name="robot-b")
+        s = self.status()
+        self.assertEqual(s["views"], [{"view": 0, "name": "robot-a"}, {"view": 1, "name": "robot-b"}])
+        self.assertIn(b"robot-a-sees", self.http("GET", "/api/v1/live/frame?view=0&t=1")[2])
+        self.assertIn(b"robot-b-sees", self.http("GET", "/api/v1/live/frame?view=1&t=2")[2])
+        self.assertIn(b"robot-a-sees", self.http("GET", "/api/v1/live/frame")[2])          # no view: the first, as before
+        self.assertEqual(self.http("GET", "/api/v1/live/frame?view=2")[0], 404)            # not on the air
+        self.assertEqual(self.http("GET", "/api/v1/live/frame?view=9")[0], 400)            # past live_max_views
+        self.assertEqual(self.http("GET", "/api/v1/live/frame?view=x")[0], 400)
+
+    def test_120_a_view_that_stops_drops_out_and_a_name_is_checked(self):
+        self.push(view=0, name="robot-a")
+        self.t[0] += 10
+        self.push(view=1, name="robot-b")
+        self.t[0] += 6                                                                     # view 0 is 16 s old, view 1 is 6
+        s = self.status()
+        self.assertEqual((s["live"], s["views"]), (True, [{"view": 1, "name": "robot-b"}]))
+        self.assertEqual(self.http("GET", "/api/v1/live/frame?view=0")[0], 404)
+        for bad in ("Robot-A", "a", "x" * 21, "<b>", "carmack@x"):
+            self.t[0] += 1                                                                 # under the streamer's 4 pushes a second
+            self.assertEqual(self.push(view=0, name=bad)[0], 400, bad)
+        self.t[0] += 1
+        self.assertEqual(self.push(view=4)[0], 400)                                         # the streamer is bound by the views too
+
+    def test_120_a_grid_viewer_may_read_every_view(self):
+        for v in range(3):
+            self.push(view=v, name=f"robot-{'abc'[v]}")
+        codes = [self.http("GET", f"/api/v1/live/frame?view={i % 3}")[0] for i in range(13)]
+        self.assertEqual(codes[:12], [200] * 12)                                           # 4 a second for each of the 3 views
+        self.assertEqual(codes[12], 429)
 
     def test_lv07_no_visitor_input(self):
         for path in ("/live", "/api/v1/live"):

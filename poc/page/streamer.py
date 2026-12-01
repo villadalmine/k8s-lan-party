@@ -2,9 +2,11 @@
 """The streamer: the host's side of the live page (docs/LIVE-PAGE.md L3, #113). It runs on the host, next to `mesh`, and only ever
 connects **out** to the page, like the puller.
 
-It reads the house match's spectator (`doom-watch-house` in the namespace `house`, on the host's own machine) the way the host console
-reads its views (`watcher.Tap`: one `kubectl exec -i`, the pod's secret on stdin) and pushes each frame to the page with the **stream
-token** (`POST /api/v1/live/frame`, `Authorization: Bearer`), at most --fps a second. It never pulls anything from the page and the page
+It reads the house match's spectators (`doom-watch-house`, `doom-watch-house-b`, ... in the namespace `house`, on the host's own machine;
+one per player it follows, #120) the way the host console reads its views (`watcher.Tap`: one `kubectl exec -i`, the pod's secret on
+stdin) and pushes each frame to the page with the **stream token** (`POST /api/v1/live/frame?view=N`, `Authorization: Bearer`, the
+followed player's in-game name in `X-Live-View-Name`), at most --fps a second for each view. Which views there are, and whom each follows,
+it reads from the pods themselves (their command line) every --check seconds: never from the page. It never pulls anything from the page and the page
 never connects to it. Every --check seconds it asks `mesh host admission-status --json`: with panic on (or that read failing) it tells
 the page `offline` (`POST /api/v1/live/offline`) and sends nothing until that changes (LV06). The live switch does the same: while
 `<state>/live.off` exists (`mesh host live off`, the console's `live-off`) it is offline, whoever started it (#119). The stream token can only push pictures
@@ -38,14 +40,30 @@ sys.path.insert(0, str(HERE.parent))
 import watcher  # noqa: E402
 
 HOUSE, POD = "house", "doom-watch-house"
+VIEW_POD = re.compile(r"doom-watch-house(-[a-z0-9]{1,8})?")   # the house's spectators: view 0 is doom-watch-house, then by name
+MAX_VIEWS = 4                                                 # the page's live_max_views
 
 
 class Stop(Exception):
     pass
 
 
+def views_of(items: list) -> list[tuple[str, str]]:
+    """(pod, followed player) of the house's running spectators, view 0 (doom-watch-house) first, then by pod name. The followed
+    player is the spectator's own argument (pod.sh watcher: watch-client.sh <server> <port> <follow> <watcher>): an in-game name."""
+    out = []
+    for it in items:
+        name = (it.get("metadata") or {}).get("name", "")
+        cmd = (((it.get("spec") or {}).get("containers") or [{}])[0].get("command") or [])
+        if not VIEW_POD.fullmatch(name) or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4:
+            continue
+        if re.fullmatch(r"[a-z][a-z0-9-]{1,19}", str(cmd[3])):
+            out.append((name, cmd[3]))
+    return sorted(out, key=lambda x: (x[0] != POD, x[0]))[:MAX_VIEWS]
+
+
 class Streamer:
-    def __init__(self, a, fetch=None, gate=None, players=None, post=None, sleep=time.sleep, clock=time.monotonic):
+    def __init__(self, a, fetch=None, gate=None, players=None, post=None, sleep=time.sleep, clock=time.monotonic, views=None):
         self.a = a
         token = Path(a.token_file).read_text().strip()
         if not re.fullmatch(r"[A-Za-z0-9._~-]{32,128}", token):
@@ -55,8 +73,10 @@ class Streamer:
         self.gate = gate or self._gate
         self.players = players or self._players
         self.post = post or self._post
+        self.views = views or self._views
+        self.shown: list[tuple[str, str]] = []   # (pod, followed player) per view, read every --check seconds
+        self.taps: dict[str, watcher.Tap] = {}
         self.sleep, self.clock = sleep, clock
-        self.tap = None
         self.on_air = None     # None: not said yet; True: frames going; False: the page was told offline
         self.n_players = 0
         self.sent = self.failed = 0
@@ -91,16 +111,27 @@ class Streamer:
             return 0
         return sum(1 for p in rows if isinstance(p, dict) and p.get("player") == HOUSE and str(p.get("status", "")).startswith("active"))
 
-    def _tap_fetch(self) -> bytes:
-        if self.tap is None:
-            self.tap = watcher.Tap(str(Path(self.a.mesh).parent / "kc"), POD, Path(self.a.state) / "house" / "spectator.token", HOUSE)
-        return self.tap.fetch()
+    def _views(self) -> list[tuple[str, str]]:
+        """The house's spectators and the player each follows, from the pods: (pod, in-game name), view 0 first. None readable: []."""
+        try:
+            r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "get", "pods", "-n", HOUSE, "-o", "json"],
+                               capture_output=True, text=True, timeout=30)
+            items = json.loads(r.stdout).get("items", []) if r.returncode == 0 else []
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return []
+        return views_of(items)
+
+    def _tap_fetch(self, pod: str = POD) -> bytes:
+        if pod not in self.taps:
+            self.taps[pod] = watcher.Tap(str(Path(self.a.mesh).parent / "kc"), pod, Path(self.a.state) / "house" / "spectator.token", HOUSE)
+        return self.taps[pod].fetch()
 
     # --- the page -------------------------------------------------------------------------------------------------------
-    def _post(self, path: str, body: bytes, players: int) -> int:
-        req = urllib.request.Request(self.a.url.rstrip("/") + path, data=body, method="POST",
-                                     headers={"Authorization": f"Bearer {self.token}", "Content-Type": "image/jpeg",
-                                              "X-Live-Players": str(min(players, 99))})
+    def _post(self, path: str, body: bytes, players: int, name: str | None = None) -> int:
+        headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "image/jpeg", "X-Live-Players": str(min(players, 99))}
+        if name:
+            headers["X-Live-View-Name"] = name
+        req = urllib.request.Request(self.a.url.rstrip("/") + path, data=body, method="POST", headers=headers)
         ctx = ssl.create_default_context(cafile=self.a.cacert) if self.a.url.startswith("https://") else None
         try:
             with urllib.request.urlopen(req, timeout=15, context=ctx) as r:
@@ -120,22 +151,23 @@ class Streamer:
 
     # --- the loop -------------------------------------------------------------------------------------------------------
     def step(self) -> None:
-        """One frame: read it from the house's spectator and push it. A frame the spectator cannot give is skipped, never invented."""
-        try:
-            frame = self.fetch()
-        except (watcher.NoFrame, RuntimeError, OSError, ValueError):
-            self.failed += 1
-            return
-        code = self.post("/api/v1/live/frame", frame, self.n_players)
-        if code == 401:
-            raise Stop("the page refused the stream token")
-        if code == 204:
-            self.sent += 1
-            if self.on_air is not True:
-                print("streamer: on the air", file=sys.stderr)
-            self.on_air = True
-        else:
-            self.failed += 1
+        """One frame of each view: read it from its spectator and push it. A frame a spectator cannot give is skipped, never invented."""
+        for view, (pod, name) in enumerate(self.shown[:MAX_VIEWS]):
+            try:
+                frame = self.fetch(pod)
+            except (watcher.NoFrame, RuntimeError, OSError, ValueError):
+                self.failed += 1
+                continue
+            code = self.post(f"/api/v1/live/frame?view={view}", frame, self.n_players, name)
+            if code == 401:
+                raise Stop("the page refused the stream token")
+            if code == 204:
+                self.sent += 1
+                if self.on_air is not True:
+                    print("streamer: on the air", file=sys.stderr)
+                self.on_air = True
+            else:
+                self.failed += 1
 
     def run(self, once: bool = False) -> int:
         period = 1.0 / max(0.2, min(2.0, self.a.fps))   # L5: never more than 2 frames a second
@@ -147,6 +179,10 @@ class Streamer:
                 if now >= next_check:
                     blocked = self.gate()
                     self.n_players = self.players() if blocked is None else 0
+                    if blocked is None:
+                        self.shown = self.views()
+                        for pod in set(self.taps) - {p for p, _ in self.shown}:   # a spectator gone: its channel closed
+                            self.taps.pop(pod).close()
                     next_check = now + self.a.check
                     if blocked:
                         self.offline(blocked)
@@ -159,8 +195,8 @@ class Streamer:
             print(f"streamer: {e}", file=sys.stderr)
             return REFUSED
         finally:
-            if self.tap is not None:
-                self.tap.close()
+            for t in self.taps.values():
+                t.close()
 
 
 def main(argv: list[str] | None = None) -> int:

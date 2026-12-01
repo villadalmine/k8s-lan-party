@@ -324,14 +324,19 @@ case "$1 ${2:-}" in
         for b in a b; do
           [ -n "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || "$POC/doom/pod.sh" bot "$img" "$b" | k apply -n "$h" -f - >/dev/null || exit 1
         done
-        if [ -z "$(k get pod "$pod" -n "$h" --ignore-not-found -o name)" ]; then
-          mkdir -p "$HD"; chmod 700 "$HD"; tok=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
-          (umask 077; printf '%s\n' "$tok" >"$HD/spectator.token")
-          WATCH_TOKEN="$tok" "$POC/doom/pod.sh" watcher "$img" "$h" host robot-a | k apply -n "$h" -f - >/dev/null || { rm -f "$HD/spectator.token"; exit 1; }
+        # one spectator per robot (#120): the live page shows each as a view named by the player it follows; one token for the house's spectators
+        if [ ! -s "$HD/spectator.token" ]; then
+          k delete pod "$pod" "$pod-b" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null || exit 1   # a token lost: its spectators go with it
+          mkdir -p "$HD"; chmod 700 "$HD"; (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' >"$HD/spectator.token")
         fi
-        echo "house: the match runs (server, robots robot-a and robot-b, the spectator $pod following robot-a; frames: mesh host house frame)" ;;
+        tok=$(cat "$HD/spectator.token")
+        for v in "a:" "b:b"; do b=${v%%:*} sfx=${v#*:}
+          [ -n "$(k get pod "$pod${sfx:+-$sfx}" -n "$h" --ignore-not-found -o name)" ] ||
+            WATCH_TOKEN="$tok" "$POC/doom/pod.sh" watcher "$img" "$h" "host${sfx:+-$sfx}" "robot-$b" "$sfx" | k apply -n "$h" -f - >/dev/null || exit 1
+        done
+        echo "house: the match runs (server, robots robot-a and robot-b, the spectators $pod following robot-a and $pod-b following robot-b; frames: mesh host house frame [b])" ;;
       stop)
-        k delete pod doom-server doom-bot-a doom-bot-b "$pod" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
+        k delete pod doom-server doom-bot-a doom-bot-b "$pod" "$pod-b" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
           k delete service doom -n "$h" --ignore-not-found >/dev/null || exit 1
         rm -f "$HD/spectator.token"; echo "house: the match stopped (the offers stay as they are: mesh host house close withdraws them)" ;;
       open|close)
@@ -349,7 +354,8 @@ case "$1 ${2:-}" in
           --nebula-cert "$CACHE/nebula-cert" --kc "$POC/kc" | awk -v h="$h" 'NR == 1 || $1 == h || $2 == h' ;;
       frame)
         [ -s "$HD/spectator.token" ] || { echo "the house has no spectator (mesh host house start)" >&2; exit 3; }
-        python3 "$POC/watcher.py" frame --kc "$POC/kc" --namespace "$h" --pod "$pod" --token-file "$HD/spectator.token" ;;
+        v="${4:-}"; [[ -z "$v" || "$v" =~ ^[a-z0-9]{1,8}$ ]] || { echo "usage: mesh host house frame [view suffix, e.g. b]" >&2; exit 2; }
+        python3 "$POC/watcher.py" frame --kc "$POC/kc" --namespace "$h" --pod "$pod${v:+-$v}" --token-file "$HD/spectator.token" ;;
       down)
         k delete namespace "$h" --ignore-not-found --wait=true --timeout=120s >/dev/null || exit 4
         rm -rf "$HD"; party_sync; echo "house: removed" ;;

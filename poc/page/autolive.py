@@ -39,7 +39,7 @@ from streamer import LIVE_OFF, REFUSED  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 HOUSE = "house"
-HOUSE_PODS = ("doom-server", "doom-bot-a", "doom-bot-b", "doom-watch-house")
+HOUSE_PODS = ("doom-server", "doom-bot-a", "doom-bot-b", "doom-watch-house", "doom-watch-house-b")   # a spectator per robot (#120)
 BACKOFF_MIN, BACKOFF_MAX = 5.0, 300.0
 HEALTHY_SECONDS = 60.0   # a streamer that lived this long earns the short pause again
 

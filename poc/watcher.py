@@ -58,7 +58,8 @@ def affinity() -> dict:
 
 
 # the house (docs/LIVE-PAGE.md): its server, two robots and its spectator (1500m and 1280 MiB of limits); a ConfigMap per player it offers
-HOUSE_QUOTA = {"cpu_millis": 2000, "pods": 8, "memory_mib": 1536, "storage_mib": 3072, "configmaps": 60}   # room for a restart's overlap
+HOUSE_QUOTA = {"cpu_millis": 2400, "pods": 8, "memory_mib": 2048, "storage_mib": 4096, "configmaps": 60}   # room for a restart's overlap
+# limits, not use: server 300m, two robots 400m each, two spectators 300m each = 1700m and 1536 MiB; measured, about 450m (docs/CAPACITY.md)
 
 
 def manifests(cfg: dict, house: bool = False) -> dict:

@@ -37,33 +37,39 @@ player's node never sends anything to the public site.
 
 ## L3: how the frames reach the page - a streamer on the host, outbound only
 
-`poc/page/streamer.py` runs on the host (a systemd unit, like the puller). It reads the spectator's frames the way the host console does
-(`watcher.Tap`: one `kubectl exec -i`, the pod's secret on stdin) and **pushes** them to the page: `POST /api/v1/live/frame` with a bearer
-token of its own (the **stream token**: not the puller's, so one leaked token gives one power), a JPEG body of at most 256 KiB, at most 2
-a second. The page never connects to the host: no port is opened anywhere, as for the puller. With panic on (or the
+`poc/page/streamer.py` runs on the host (a systemd unit, like the puller). It reads the spectators' frames the way the host console does
+(`watcher.Tap`: one `kubectl exec -i` per spectator, the pod's secret on stdin) and **pushes** them to the page: `POST
+/api/v1/live/frame?view=N` with a bearer token of its own (the **stream token**: not the puller's, so one leaked token gives one power), a
+JPEG body of at most 256 KiB, at most 2 a second for each view.
+
+**Views (#120).** The house runs one spectator per player it shows: `doom-watch-house` follows `robot-a` (view 0), `doom-watch-house-b`
+follows `robot-b` (view 1), each under its own in-game name (`watch-host`, `watch-host-b`) so the server announces each. The streamer
+reads which views there are, and whom each follows, from the pods themselves every 10 seconds, and sends that player's **in-game name**
+with each frame (`X-Live-View-Name`; the page takes only `a-z`, digits and `-`, 2 to 20 characters). Never an account, a node or an
+address: the in-game name is what everyone in the match already sees. At most 4 views (`live_max_views`). The page never connects to the host: no port is opened anywhere, as for the puller. With panic on (or the
 host's status unreadable) the streamer stops sending and tells the page `offline` at its next check (every 10 seconds); the page's own operator switch (`page-server.sh close`) takes `/live` offline at once.
 
 ## L4: what the page keeps and serves
 
-The page keeps **the last frame only, in memory**: never on disk, never a history. It serves:
+The page keeps **the last frame of each view only, in memory**: never on disk, never a history. It serves:
 
 | Endpoint | Who | Answer |
 | :--- | :--- | :--- |
 | `GET /live` | anyone | the live page (HTML, the page's CSP, no inline script) |
-| `GET /api/v1/live` | anyone | `live` (true/false), `since`, `players` (the count the streamer reports, no names), `viewers` (an estimate) |
-| `GET /api/v1/live/frame` | anyone | the last JPEG (`Cache-Control: no-store`), or 404 `offline` |
-| `POST /api/v1/live/frame` | the streamer (`Authorization: Bearer <stream token>`) | 204; 400 not a JPEG or too large, 401, 413, 429 |
+| `GET /api/v1/live` | anyone | `live` (true/false), `since`, `players` (the count the streamer reports), `viewers` (an estimate), `views` (`[{"view": 0, "name": "robot-a"}, ...]`: the views on the air, each with the in-game name it follows) |
+| `GET /api/v1/live/frame?view=N` | anyone | view N's last JPEG (`Cache-Control: no-store`; no `view` is view 0), 404 `offline` when that view is not on the air, 400 past `live_max_views` |
+| `POST /api/v1/live/frame?view=N` | the streamer (`Authorization: Bearer <stream token>`, `X-Live-View-Name`) | 204; 400 not a JPEG, too large, a bad view or name, 401, 413, 429 |
 | `POST /api/v1/live/offline` | the streamer | 204: the page shows "offline" at once |
 
-`offline` also when no frame came for 15 seconds. There is **no input path** from a visitor: the live page has no form and the API takes no
+A view with no frame for 15 seconds leaves the list (its spectator stopped); `offline` when no view has one. There is **no input path** from a visitor: the live page has no form and the API takes no
 visitor body for it.
 
 ## L5: limits - viewers, rate, bandwidth
 
 A frame is about 8-10 KB (320x200 JPEG). The page shows 2 frames a second, so a viewer costs about 20 KB/s. Limits: 4 frame requests a
-second per origin (the page's own per-origin limiter: an IPv6 /64 is one origin), and **at most 120 frame answers a second in total**
+second per origin for each view on the air (the grid reads every view) (the page's own per-origin limiter: an IPv6 /64 is one origin), and **at most 120 frame answers a second in total**
 (about 60 viewers, about 1.2 MB/s from the VPS); past it a 429 with `Retry-After` and the page says "too many viewers, try again". The
-stream token's POSTs: at most 4 a second.
+stream token's POSTs: at most 8 a second (2 for each of 4 views).
 
 ## L6: where it lives - a path of the public page's server
 
@@ -140,8 +146,8 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 2. The page: the live endpoints, `/live`, its script and style, the limits; unit tests LV01-LV04, LV07.
 3. The streamer and `mesh host live start|stop|status` (the stream token: `page-server.sh stream-token`, which makes it on the host and
    sends only its SHA-256; to rotate it, delete the token file and run it again); the house (`mesh host house
-   init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, its spectator following `robot-a`; quota
-   `house_quota_*` of pool.yaml, by default 2000m, 1536 MiB, 6 pods) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
+   init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, a spectator following each (#120); quota
+   `house_quota_*` of pool.yaml, by default 2400m, 2048 MiB, 8 pods) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
    Odamex's `+spy` follows a player on connecting, not when that player leaves and comes back, and the robots reconnect every 10 minutes:
    from #120 the spectator connects again each time its player comes back, a join after it disconnected or timed out (a first join is
    not a return: `+spy` already follows it), trying again after a pause if the server still holds the old connection; the virtual screen

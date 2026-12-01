@@ -1,4 +1,5 @@
-"""The live page's state (docs/LIVE-PAGE.md, #113): the last frame of the house match, in memory only, and the limits around it.
+"""The live page's state (docs/LIVE-PAGE.md, #113): the last frame of each view of the house match, in memory only, and the limits
+around it. A view is one spectator following one player of the house (#120); each has the in-game name of the player it follows.
 
 The streamer on the host pushes a JPEG with its own token (the stream token: the page keeps its SHA-256 in the control directory as
 `stream.sha256`, like the puller's); anyone reads the last one. Nothing is written to disk (LV03), a visitor has no input path (LV07),
@@ -20,13 +21,16 @@ LIVE_DEFAULTS = {
     "live_max_width": 640,
     "live_max_height": 400,
     "live_stale_seconds": 15,           # no frame for this long: offline
-    "live_push_per_second": 4,          # the streamer's POSTs
+    "live_push_per_second": 8,          # the streamer's POSTs: 2 frames a second for each of live_max_views
     "live_reads_per_origin": 4,         # a viewer's frame requests a second
     "live_reads_total": 120,            # every frame answer a second, all viewers together (about 60 viewers at 2 a second)
     "live_viewer_window_seconds": 10,   # a viewer counts while it asked within this
     "live_max_failures": 20,            # wrong stream tokens per origin in live_fail_window_seconds
     "live_fail_window_seconds": 600,
+    "live_max_views": 4,                # views of the house match at once (#120): one spectator per player, robots included
 }
+
+NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,19}")   # an in-game name as the house's spectators follow it (poc/doom/pod.sh's rule)
 
 
 class LiveRefusal(Exception):
@@ -72,8 +76,7 @@ class Live:
         self.clock = clock or time.monotonic
         self.wall = time.time
         self.lock = threading.Lock()
-        self.frame: bytes | None = None
-        self.frame_at = 0.0       # monotonic
+        self.views: dict[int, dict] = {}   # view -> {"frame": bytes, "at": monotonic, "name": in-game name}
         self.since: int | None = None   # wall clock of the first frame of this broadcast
         self.players = 0
         self.offline_said = False
@@ -122,7 +125,17 @@ class Live:
                 raise LiveRefusal(429, "rate", "at most %d frames a second" % self.cfg["live_push_per_second"], 1)
             self.pushes.append(now)
 
-    def push(self, data: bytes, players: str | None) -> None:
+    def view_of(self, raw: str | None) -> int:
+        """The view a request names (`?view=N`, none is 0), or a 400: only 0 to live_max_views - 1."""
+        if raw is None or raw == "":
+            return 0
+        if not re.fullmatch(r"[0-9]{1,2}", raw) or int(raw) >= self.cfg["live_max_views"]:
+            raise LiveRefusal(400, "bad-view", "view is 0 to %d" % (self.cfg["live_max_views"] - 1))
+        return int(raw)
+
+    def push(self, data: bytes, players: str | None, view: int = 0, name: str | None = None) -> None:
+        if name is not None and not NAME_RE.fullmatch(name):
+            raise LiveRefusal(400, "bad-name", "a view's name is an in-game name: a-z, 0-9 and -, 2 to 20 characters")
         size = jpeg_size(data)
         if size is None:
             raise LiveRefusal(400, "not-a-jpeg", "the body is not one JPEG picture")
@@ -131,18 +144,23 @@ class Live:
         n = int(players) if isinstance(players, str) and re.fullmatch(r"[0-9]{1,2}", players) else 0
         now = self.clock()
         with self.lock:
-            if self.frame is None or now - self.frame_at > self.cfg["live_stale_seconds"] or self.offline_said:
+            if not self._fresh(now) or self.offline_said:
                 self.since = int(self.wall())
-            self.frame, self.frame_at, self.players, self.offline_said = data, now, n, False
+                self.views = {}
+            self.views[view] = {"frame": data, "at": now, "name": name}
+            self.players, self.offline_said = n, False
 
     def offline(self) -> None:
         with self.lock:
-            self.frame, self.offline_said, self.since, self.players = None, True, None, 0
+            self.views, self.offline_said, self.since, self.players = {}, True, None, 0
 
     # --- the viewers ----------------------------------------------------------------------------------------------------
+    def _fresh(self, now: float) -> list[int]:
+        """The views with a frame newer than live_stale_seconds, in order (a spectator that stopped drops out on its own)."""
+        return sorted(v for v, x in self.views.items() if now - x["at"] <= self.cfg["live_stale_seconds"])
+
     def _live(self, now: float, closed: bool) -> bool:
-        return (not closed and self.frame is not None and not self.offline_said
-                and now - self.frame_at <= self.cfg["live_stale_seconds"])
+        return not closed and not self.offline_said and bool(self._fresh(now))
 
     def status(self, closed: bool = False) -> dict:
         now = self.clock()
@@ -150,14 +168,16 @@ class Live:
             live = self._live(now, closed)
             w = self.cfg["live_viewer_window_seconds"]
             self.viewers = {k: t for k, t in self.viewers.items() if now - t < w}
+            views = [{"view": v, "name": self.views[v]["name"]} for v in self._fresh(now)] if live else []
             return {"live": live, "since": self.since if live else None, "players": self.players if live else 0,
-                    "viewers": len(self.viewers) if live else 0}
+                    "viewers": len(self.viewers) if live else 0, "views": views}
 
-    def read(self, ident: str, closed: bool = False) -> bytes:
+    def read(self, ident: str, closed: bool = False, view: int = 0) -> bytes:
         now = self.clock()
         with self.lock:
             mine = self._window(self.per_origin.setdefault(ident, deque()), now, 1)
-            if len(mine) >= self.cfg["live_reads_per_origin"]:
+            # a viewer of the grid reads every view: its limit grows with the views on the air, never past live_max_views of them
+            if len(mine) >= self.cfg["live_reads_per_origin"] * max(1, len(self._fresh(now))):
                 raise LiveRefusal(429, "rate", "at most %d frames a second" % self.cfg["live_reads_per_origin"], 1)
             if len(self._window(self.reads, now, 1)) >= self.cfg["live_reads_total"]:
                 raise LiveRefusal(429, "busy", "too many viewers right now; try again in a moment", 2)
@@ -165,10 +185,11 @@ class Live:
             self.reads.append(now)
             if len(self.per_origin) > 10000:   # a flood of origins must not grow the memory: forget the idle ones
                 self.per_origin = {k: q for k, q in self.per_origin.items() if q and now - q[-1] < 1}
-            if not self._live(now, closed):
-                raise LiveRefusal(404, "offline", "the house match is not on the air right now")
+            if not self._live(now, closed) or view not in self._fresh(now):
+                raise LiveRefusal(404, "offline", "the house match is not on the air right now" if not self._live(now, closed)
+                                  else "this view is not on the air right now")
             self.viewers[ident] = now
             if len(self.viewers) > 10000:   # bounded even if nobody asks the status
                 w = self.cfg["live_viewer_window_seconds"]
                 self.viewers = {k: t for k, t in self.viewers.items() if now - t < w}
-            return self.frame
+            return self.views[view]["frame"]

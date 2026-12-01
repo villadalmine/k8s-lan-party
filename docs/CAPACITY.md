@@ -22,8 +22,9 @@ and 4 ran at 35 (the 73 and 77m above). The whole spectator pod with the cap, th
 
 Since #144 every Odamex client (spectators, robots, a player's own game) runs with `+vid_maxfps 35`; `poc/test_watch_client.py` checks it.
 
-The house's quota (`house_quota_*` of pool.yaml, defaults in `poc/watcher.py`): 2000m of CPU limits and 1536 MiB. Server, two robots and
-one spectator take 1400m and 1280 MiB of limits.
+The house's quota (`house_quota_*` of pool.yaml, defaults in `poc/watcher.py`): 2400m of CPU limits and 2048 MiB (2000m and 1536 MiB
+before #120). Server, two robots and a spectator for each (#120) take 1700m and 1536 MiB of limits, leaving room for one pod's restart.
+Before #120, with one spectator: 1400m and 1280 MiB.
 
 ## Still to measure
 
