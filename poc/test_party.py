@@ -17,9 +17,16 @@ def ns(name, uid=None, phase="Active", labels=None):
                          "labels": {"edge-mesh/participant": name, **(labels or {})}}, "status": {"phase": phase}}
 
 
-def cm(me, peer, ports="", status="", uid=""):
+def cm(me, peer, ports="", status="", uid="", nick=None, at=""):
+    """A player's consent. The house's (#120) carries a nickname: `<me>-nick` unless one is given ("" for none)."""
     ann = {k: v for k, v in ((party.STATUS, status), (party.PEER_UID, uid)) if v}
-    return {"metadata": {"name": "party-" + peer, "namespace": "play-" + me, "annotations": ann}, "data": {"peer": peer, "ports": ports}}
+    data = {"peer": peer, "ports": ports}
+    if peer == party.HOUSE and me != party.HOUSE:
+        nick = f"{me}-nick" if nick is None else nick
+        if nick:
+            data["nick"] = nick
+    md = {"name": "party-" + peer, "namespace": "play-" + me, "annotations": ann, **({"creationTimestamp": at} if at else {})}
+    return {"metadata": md, "data": data}
 
 
 def world(nss, cms, nps=(), ends=None):
@@ -287,6 +294,53 @@ class House(unittest.TestCase):
         self.assertIn(["alice", "house", "active: ports 8080/TCP,10666/UDP"], act["status"])
         _, again = settle(d)
         self.assertTrue(empty(again), again)
+
+    def test_120_the_house_opens_only_under_a_good_unique_nickname_and_names_who_plays(self):
+        """#120: no nickname, a reserved one, a player's name or one already taken opens nothing; the views are of those who play."""
+        players = [ns("alice"), ns("bob"), ns("carol"), ns("dave"), ns("erin"), house()]
+        cms = [cm("alice", "house", nick="eagle", at="2026-12-01T10:00:00Z"),
+               cm("bob", "house", nick="eagle", at="2026-12-01T10:05:00Z"),       # taken: alice accepted first
+               cm("carol", "house", nick="", at="2026-12-01T10:00:00Z"),          # an accept from before #120
+               cm("dave", "house", nick="alice", at="2026-12-01T10:00:00Z"),      # another player's name
+               cm("erin", "house", nick="robot-a", at="2026-12-01T10:00:00Z")]    # a robot's
+        d, act = settle(world(players, cms))
+        d, act = settle(d)
+        st = {me: s for me, peer, s in act["status"] if peer == "house"}
+        self.assertTrue(st["alice"].startswith("active"), st)
+        self.assertIn("the nickname eagle is taken", st["bob"])
+        self.assertIn("--nick <nickname>", st["carol"])
+        self.assertIn("the nickname alice is a player's name", st["dave"])
+        self.assertIn("accept it again", st["erin"])
+        self.assertEqual(act["house_views"], [["eagle", "alice"]])
+        nps = [np for np in d["netpols"]["items"] if np["metadata"]["namespace"] in ("play-bob", "play-carol", "play-dave", "play-erin")]
+        self.assertEqual(nps, [])                                                  # nothing opens for them
+        hs = {peer: s for me, peer, s in act["status"] if me == "house"}
+        self.assertEqual(hs["bob"], "waiting for bob's nickname")
+
+    def test_120_an_earlier_accept_cannot_take_over_a_nickname_in_play(self):
+        d, _ = settle(world([ns("alice"), ns("bob"), house()], [cm("alice", "house", nick="first", at="2026-12-01T10:00:00Z"),
+                                                               cm("bob", "house", nick="eagle", at="2026-12-01T10:05:00Z")]))
+        d, act = settle(d)
+        self.assertEqual(act["house_views"], [["eagle", "bob"], ["first", "alice"]])
+        held = next(c for c in d["configmaps"]["items"] if c["metadata"]["name"] == "party-bob" and c["metadata"]["namespace"] == "house")
+        self.assertEqual(held["metadata"]["annotations"][party.NICK_HELD], "eagle")    # on the house's half: no player writes there
+        alice = next(c for c in d["configmaps"]["items"] if c["metadata"]["namespace"] == "play-alice")
+        alice["data"] = {**alice["data"], "nick": "eagle"}                              # alice accepts again under bob's nickname
+        alice["metadata"]["annotations"] = {**alice["metadata"]["annotations"], party.NICK_HELD: "eagle"}   # and forges her own half
+        d, act = settle(d)
+        st = {me: s for me, peer, s in act["status"] if peer == "house"}
+        self.assertIn("the nickname eagle is taken", st["alice"])
+        self.assertTrue(st["bob"].startswith("active"), st)
+        self.assertEqual(act["house_views"], [["eagle", "bob"]])
+
+    def test_120_a_player_who_leaves_is_no_longer_a_view(self):
+        d, _ = settle(world([ns("alice"), house()], [cm("alice", "house", nick="eagle")]))
+        d, act = settle(d)
+        self.assertEqual(act["house_views"], [["eagle", "alice"]])
+        d["configmaps"]["items"] = [c for c in d["configmaps"]["items"] if c["metadata"]["namespace"] != "play-alice"]
+        d, act = settle(d)
+        d, act = settle(d)
+        self.assertEqual(act["house_views"], [])
 
     def test_a_closed_house_offers_nothing_and_withdraws(self):
         _, act = settle(world([ns("alice"), house(open_=False)], []))

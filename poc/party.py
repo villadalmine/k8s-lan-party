@@ -46,6 +46,8 @@ PREFIX, CONSENT, PARTY = "play-", "edge-mesh/party-consent", "edge-mesh/party"
 STATUS, PEER_UID, NSLABEL = "edge-mesh/party-status", "edge-mesh/party-peer-uid", "party.edge-mesh/"
 DEFAULT_PORTS = ["10666/UDP"]   # Odamex, the Doom demo of part B
 WATCHER, WATCHER_LABEL = "watch-host", "edge-mesh/watcher"   # the host's watcher identity (D6): a namespace of that name, not play-*
+NICK_HELD = "edge-mesh/house-nick"   # on the house's half of a player's party: the nickname the house match holds for them (#120)
+NICK_RESERVED = re.compile(r"(?:robot|watch)-.*|host|house|lh|cp|n1|n2")   # #120: as poc/edge-mesh and the player console refuse
 HOUSE, HOUSE_LABEL = "house", "edge-mesh/house"                # the house match (docs/LIVE-PAGE.md L1): the host's game, broadcast
 HOUSE_OPEN = "edge-mesh/house-open"                            # on the house namespace: "yes" = the house offers a party to every player
 HOST_PEERS = {WATCHER: WATCHER_LABEL, HOUSE: HOUSE_LABEL}      # the host's own members: a namespace of that name with that label = "host"
@@ -116,7 +118,9 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
             continue
         ann = md.get("annotations") or {}
         cons[(me, peer)] = {"cm": md["name"], "ports": ports((cm.get("data") or {}).get("ports", ""), allowed),
-                            "status": ann.get(STATUS, ""), "uid": ann.get(PEER_UID, "")}
+                            "status": ann.get(STATUS, ""), "uid": ann.get(PEER_UID, ""),
+                            "nick": str((cm.get("data") or {}).get("nick", "")), "at": str(md.get("creationTimestamp", "")),
+                            "held": ann.get(NICK_HELD, "")}
     want, status, gone = {}, {}, set()
     for (me, peer), c in sorted(cons.items()):
         p = players.get(peer)
@@ -146,6 +150,25 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
     for me, peer, why in sorted(gone):
         act["delete"].append(["configmap", nsof(me), f"party-{peer}"]); act["say"].append(f"{me} -> {peer}: {why}")
         cons.pop((me, peer), None)
+    # #120: the house is broadcast under nicknames. A player's half opens only with a nickname that is an in-game name, not a reserved
+    # one, not any player's name (nobody is shown as another) and not taken by another player in the house (the earlier accept keeps it)
+    nick_why, taken = {}, {}
+    # who holds a nickname is written on the house's half (the house namespace: no player writes there), so a player who accepted earlier
+    # cannot take over a nickname another plays under by accepting again with it; then the earlier accept
+    def held(me):
+        return (cons.get((HOUSE, me)) or {}).get("held", "")
+    for (me, peer), c in sorted(cons.items(), key=lambda kv: (held(kv[0][0]) != kv[1]["nick"], kv[1]["at"], kv[0])):
+        if peer != HOUSE or me == HOUSE:
+            continue
+        n = c["nick"]
+        if not NAME.fullmatch(n) or NICK_RESERVED.fullmatch(n):
+            nick_why[me] = f"waiting: the house match is broadcast under a nickname: accept it again with edge-mesh party accept {HOUSE} --nick <nickname>"
+        elif n in players:
+            nick_why[me] = f"refused: the nickname {n} is a player's name; accept again with another"
+        elif n in taken:
+            nick_why[me] = f"refused: the nickname {n} is taken in the house match; accept again with another"
+        else:
+            taken[n] = me
     for (me, peer), c in sorted(cons.items()):
         other, p = cons.get((peer, me)), players.get(peer)
         common = sorted(set(c["ports"] or []) & set((other or {}).get("ports") or []), key=lambda x: (int(x.split("/")[0]), x))
@@ -157,6 +180,10 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
             s = f"waiting: the host has no watcher yet ({WATCHER})"
         elif peer == HOUSE and not p:
             s = f"waiting: the host has no house match yet ({HOUSE})"
+        elif peer == HOUSE and me in nick_why:
+            s = nick_why[me]
+        elif me == HOUSE and peer in nick_why:
+            s = f"waiting for {peer}'s nickname"
         elif c["ports"] is None:
             s = f"refused: ports are <port>/TCP or /UDP, of {','.join(allowed)}"
         elif not p:
@@ -169,8 +196,10 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
             s = "active: ports " + ",".join(common); want[(me, peer)] = common
         status[(me, peer)] = s
         uid = p[0] if p else ""
-        if s != c["status"] or (uid and not c["uid"]):
-            act["annotate"].append([nsof(me), c["cm"], {STATUS: s, **({PEER_UID: uid} if uid and not c["uid"] else {})}])
+        hold = (cons.get((peer, HOUSE)) or {}).get("nick", "") if me == HOUSE and s.startswith("active") else c["held"]
+        if s != c["status"] or (uid and not c["uid"]) or hold != c["held"]:
+            act["annotate"].append([nsof(me), c["cm"], {STATUS: s, **({PEER_UID: uid} if uid and not c["uid"] else {}),
+                                                        **({NICK_HELD: hold} if hold != c["held"] else {})}])
             if s.split(":")[0] != c["status"].split(":")[0]:
                 act["say"].append(f"{me} -> {peer}: {s}")
     have = {(np["metadata"]["namespace"], np["metadata"]["name"]): np for np in data["netpols"].get("items", [])}
@@ -187,6 +216,9 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
         for key in sorted(need - set(labels)):
             act["label"].append([nsof(who), key + "=yes"])
     act["status"] = sorted([me, peer, s] for (me, peer), s in status.items())
+    # #120: who plays in the house now, by nickname: both halves active. The host's spectators of players follow these, and only these.
+    act["house_views"] = sorted([cons[(me, HOUSE)]["nick"], me] for (me, peer) in want
+                                if peer == HOUSE and (HOUSE, me) in want and me in taken.values())
     return act
 
 
@@ -236,7 +268,7 @@ def reconcile(a, cfg: dict) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["reconcile", "list", "end", "plan"])
+    ap.add_argument("cmd", choices=["reconcile", "list", "end", "plan", "house-views"])
     ap.add_argument("names", nargs="*")
     ap.add_argument("--config", required=True)
     ap.add_argument("--bundles", default="")
@@ -250,6 +282,14 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(a.config)
     if a.cmd == "plan":
         print(json.dumps(plan(cfg, a.now, json.load(sys.stdin)), indent=1, sort_keys=True))
+        return 0
+    if a.cmd == "house-views":   # #120: who plays in the house now, `<nickname> <player>` a line: the host's spectators follow these only
+        try:
+            act = observe(a, cfg)
+        except RuntimeError as e:
+            print(f"party: {e}", file=sys.stderr); return 3
+        for nick, who in act["house_views"]:
+            print(nick, who)
         return 0
     if (a.read_only or a.json) and a.cmd != "list":
         print("party: --read-only and --json go with list only", file=sys.stderr); return 2
