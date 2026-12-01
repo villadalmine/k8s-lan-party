@@ -441,7 +441,7 @@ house_dump() { # a failed house step says what the house looked like: its pods, 
   echo "-- streamer"; tail -n 15 "$STATE/house/streamer.log" 2>&1; [ ! -f "$STATE/livepage/page.log" ] || { echo "-- page"; tail -n 10 "$STATE/livepage/page.log"; }; }
 dumped() { "$@" || { house_dump; return 1; }; }   # step DMxx "..." dumped <the step's function>
 house_up() { # LV08: house is the host's like watch-host (own node, never the control plane, no credential); its match runs there
-  say host "the house match: the host's own Doom game on its own machine, two robots in it, and its spectator. This is what the live page shows"
+  say host "the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows"
   out_has "house: namespace house ready" show host "mesh host house init" "$MESH" host house init &&
   [ "$(k get namespace house -o jsonpath='{.metadata.labels.edge-mesh/house}')" = host ] &&
   [ -z "$(k get roles,rolebindings -n house -o name)" ] && [ "$(k get serviceaccounts -n house -o name)" = serviceaccount/default ] || return 1

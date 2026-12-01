@@ -24,8 +24,8 @@ Odamex 12.3.0 raises any `vid_maxfps` below 35 to 35 (`client/src/v_video.cpp`),
 and 4 ran at 35 (the 73 and 77m above).
 
 Compare a row only with a row of the same machine: on the lab, the cap took a whole spectator pod from 298m to 184m (DM29); on the
-week machine, Xvfb and Odamex alone went from 298m to 72m. The rest of the lab's 184m is the frame stream and the virtual screen: the
-next thing to measure if views must get cheaper. The week machine's whole pod with the cap is measured once the cap reaches the week
+week machine, Xvfb and Odamex alone went from 298m to 72m. What the frame stream costs on its own is not measured on either machine yet:
+the next thing to measure if views must get cheaper. The week machine's whole pod with the cap is measured once the cap reaches the week
 demo.
 
 Since #144 every Odamex client (spectators, robots, a player's own game) runs with `+vid_maxfps 35`; `poc/test_watch_client.py` checks it.
