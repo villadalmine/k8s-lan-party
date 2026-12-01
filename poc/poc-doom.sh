@@ -535,7 +535,7 @@ house_offer() { # L8 (LV09): open, the house offers a party to every player; not
   out_has "the nickname eagle-eye is taken" "$MESH" host party list || return 1
   out_has "as rocket" P carmack party accept house --nick rocket && tick >/dev/null &&
   out_has "active" sh -c "\"$MESH\" host party list | awk '\$1 == \"carmack\" && \$2 == \"house\"'" || return 1
-  K carmack delete pod doom-play-house --ignore-not-found --wait=true >/dev/null
+  K carmack delete pods --all --wait=true >/dev/null   # his robot (DM10) and his spectator (DM12): his quota holds one game client more
   WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house rocket | K carmack apply -f - >/dev/null &&
   K carmack wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined rocket && tick >/dev/null &&
   HouseK wait --for=condition=Ready pod/doom-watch-house-d --timeout=180s && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye 3:rocket" &&

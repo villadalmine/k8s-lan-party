@@ -164,7 +164,7 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
         n = c["nick"]
         if not NICK.fullmatch(n) or NICK_RESERVED.fullmatch(n):
             nick_why[me] = f"waiting: the house match is broadcast under a nickname: accept it again with edge-mesh party accept {HOUSE} --nick <nickname>"
-        elif n in players:
+        elif n in players or n in {p[:15] for p in players}:   # Odamex shows 15 characters: a long player name's first 15 are that name
             nick_why[me] = f"refused: the nickname {n} is a player's name; accept again with another"
         elif n in taken:
             nick_why[me] = f"refused: the nickname {n} is taken in the house match; accept again with another"
