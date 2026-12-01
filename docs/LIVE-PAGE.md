@@ -156,6 +156,11 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
    not a return: `+spy` already follows it), trying again after a pause if the server still holds the old connection; the virtual screen
    and the frame stream stay up (`poc/test_watch_client.py`, and poc-doom DM34 removes robot-a's pod and sees the camera follow it again).
    Before, the week demo's camera followed `robot-a` once and then stood on one spot for days.
+   **Upgrading the house** (a new version changes the image's name; `house start` only makes what is missing and names the pods of an
+   older image): the pods never pull, so first build the tarball (`poc/doom/build.sh` prints its path last), copy it to the house's node
+   and import it there (`sudo k3s ctr -n k8s.io images import <tarball>`, as poc-doom does), then `mesh host house stop && mesh host house
+   start`. Players in the house reconnect. A server of an older image may hold only 4 clients (#120: two robots and their spectators fill
+   it).
 4. The player console: the house match section (Join, Leave) and the house's game card with Play.
 5. `make poc-live` on Incus: a page server, the host, the house with robots, the streamer; a visitor sees changing frames; panic makes it
    offline; a visitor joins, accepts the house and plays (LV05, LV08 on the lab).
