@@ -28,8 +28,8 @@ trap 'exit 143' INT TERM   # a pod being deleted stops here, even inside the rec
 # Typing in the console with xdotool lost keys and sent the text to chat (`<SPEC> watch-host: ers`, the Dell run of 124c098).
 spectate() {
   rm -f "$LOG"   # the game's log is appended to: an old session's lines would look like this one's
-  # +vid_maxfps 35 (Doom's own tic rate): uncapped, Odamex draws as fast as it can on the virtual screen and one client used 298m of CPU;
-  # capped, 72m (hostpc of the week demo, 2026-12-01, #143). Nobody sees more than 35 frames a second of it.
+  # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
+  # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
   ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +spy "$TARGET" -connect "$HOST:$PORT" >"$HOME/doom/client.out" 2>&1 & GAME=$!
   local t=0
   until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
