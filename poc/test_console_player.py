@@ -220,6 +220,11 @@ class PlayerTest(unittest.TestCase):
             with self.assertRaises(player.PlayerError) as e:
                 self.p.act("play-start", {"peer": "house", "image": img})
         self.assertEqual(e.exception.code, "no-nick")
+        self.kc.calls.clear()
+        with self.assertRaises(player.PlayerError) as e:   # PR #146 review: a spectator would join the house as watch-alice
+            self.p.act("watch-start", {"peer": "house", "image": img})
+        self.assertEqual((e.exception.code, self.kc.calls), ("bad-peer", []))
+        self.assertIn("nick", next(a for a in self.p.get("actions", {}) if a["verb"] == "party-accept")["params"])
 
     def test_keys_are_only_the_games_and_go_to_the_own_pod(self):
         for bad in ({"down": ["`"]}, {"down": ["Enter"]}, {"down": ["a"]}, {"text": "kill"}, {"down": ["ArrowUp"] * 9}, {"down": "ArrowUp"}):

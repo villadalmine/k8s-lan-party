@@ -510,7 +510,10 @@ house_offer() { # L8 (LV09): open, the house offers a party to every player; not
   out_has "waiting for petersen to accept" "$MESH" host party list && [ -z "$(k get networkpolicies -n house -l edge-mesh/party -o name)" ] || return 1
   say player "petersen chooses to play in the house match (broadcast): she accepts the house's party under a nickname of hers (#120)"
   # without a nickname, or with her own player name, the house is not accepted: the broadcast never carries the player name
-  ! P petersen party accept house >/dev/null 2>&1 && ! P petersen party accept house --nick petersen >/dev/null 2>&1 &&
+  local o rc; for bad in "" "--nick petersen"; do                                 # refused by the CLI itself: exit 2 and its reason
+    rc=0; o=$(P petersen party accept house $bad 2>&1) || rc=$?
+    [ "$rc" = 2 ] && printf '%s' "$o" | grep -q "not your player name" || { echo "accept house ${bad:-without a nickname}: rc=$rc $o"; return 1; }
+  done
   [ -z "$(K petersen get configmap party-house --ignore-not-found -o name)" ] || { echo "the house was accepted without a nickname"; return 1; }
   out_has "as eagle-eye: your nickname and a view through your eyes are shown there" show player "sudo edge-mesh party accept house --nick eagle-eye" \
     P petersen party accept house --nick eagle-eye && tick >/dev/null &&

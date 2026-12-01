@@ -324,7 +324,8 @@ class Player:
         if route == "actions":
             return [{"verb": v, "summary": desc, "params": params} for v, desc, params in (
                 ("party-invite", "ask a player to form a party", {"peer": "player name", "ports": "comma-separated allowed ports (optional)"}),
-                ("party-accept", "accept a player's invitation", {"peer": "player name", "ports": "comma-separated allowed ports (optional)"}),
+                ("party-accept", "accept a player's invitation", {"peer": "player name", "ports": "comma-separated allowed ports (optional)",
+                                                                  "nick": "for peer house only, required: your nickname in the broadcast house match"}),
                 ("party-leave", "withdraw one or all of your consents", {"peer": "player name (optional)"}),
                 ("play-start", "play a game in this tab: your own server's, or one you have a party with", {"peer": "the game's owner", "image": "the local Doom image"}),
                 ("play-stop", "leave the game you play from this tab", {"peer": "the game's owner"}),)]
@@ -465,6 +466,8 @@ class Player:
             image = body.get("image", "")
             if not isinstance(peer, str) or not PEER.fullmatch(peer) or peer in (self.name, "watch-host"):
                 raise PlayerError(400, "bad-peer", "peer must be a game participant")
+            if peer == "house":   # a spectator connects as watch-<player name>: the house's log and its broadcast would carry it (PR #146)
+                raise PlayerError(400, "bad-peer", "the house match is watched on the public page (/live), not from the console")
             if not any(game["peer"] == peer and game["status"].startswith("active:") for game in self.get("games", {})):
                 raise PlayerError(403, "not-a-game", "watching needs an active party with that game")
             self._forget("watch", peer)

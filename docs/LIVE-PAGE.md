@@ -104,7 +104,10 @@ player's own consent. `house` is a reserved name (admission, `mesh host invite`,
 and the console refuse the accept without one, and the consent (`party-house` in the player's namespace) records it as `data.nick`. The
 accept text says what is shown: the nickname and **a view through the player's eyes** on `/live`. **Play** in the house runs the game
 client under that nickname (`cl_name`), read from the player's own consent, so the house's server, its log, the scoreboard and the
-broadcast never carry the player name. An accept from before #120 has no nickname: Play refuses it until the player accepts again. The
+broadcast never carry the player name. An accept from before #120 has no nickname: Play refuses it until the player accepts again.
+**Watch** is refused for the house (its spectator would connect as `watch-<player name>`): the house match is watched on `/live`. The
+player's own side cannot know other players' names, so a nickname that is another player's name is refused by the host, not by the CLI
+or the console: the host's reconcile is the next part of #120; until it ships, such a nickname is a known gap. The
 view itself (a spectator per player who accepted) is the next part of #120; until then `/live` shows the robots only (LV05, LV11).
 
 ## On its own, and its switch (#119)
@@ -150,7 +153,7 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | LV09 | the house's offer opens a party alone | the player must accept; one consent opens nothing | party unit test; lab |
 | LV10 | the stream token leaks | it can push pictures only (the puller's endpoints refuse it); rotate: delete the token file, `page-server.sh stream-token` again | page unit test |
 | LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; until the players' consent (the next part of #120) a view follows a house robot only | page unit test (bad names); streamer unit test (`robot-*` only); lab DM35 |
-| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it | `test_edge_mesh.py`, `test_console_player.py`; lab DM36 (no accept without a nickname or with the player name; the house's server log never has `petersen`) |
+| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it; Watch of the house is refused; another player's name as a nickname: refused by the host in #120's next part (a known gap until then) | `test_edge_mesh.py`, `test_console_player.py`; lab DM36 (no accept without a nickname or with the player name; the house's server log never has `petersen`) |
 
 ## The pieces, in order
 

@@ -94,10 +94,6 @@ class KubectlWrapperTest(unittest.TestCase):
                 self.assertIn("usage: edge-mesh join", r.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipUnless(SH and os.name == "posix", "needs sh on Linux or macOS")
 class HouseNickname(unittest.TestCase):
     """#120: the house match is broadcast under a nickname the player chooses, never the player name; the consent says so."""
@@ -114,9 +110,9 @@ class HouseNickname(unittest.TestCase):
         self.kc = self.tmp / "kubeconfig"
         self.kc.write_text(KUBECONFIG)
 
-    def party(self, *args):
+    def party(self, *args, sh=None):
         env = {"PATH": f"{self.tmp / 'bin'}:/usr/bin:/bin", "KUBECONFIG": str(self.kc)}
-        r = subprocess.run([SH, str(HERE / "edge-mesh"), "party", *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        r = subprocess.run([sh or SH, str(HERE / "edge-mesh"), "party", *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         stdin = (self.tmp / "stdin").read_text() if (self.tmp / "stdin").exists() else ""
         return r.returncode, r.stdout, stdin
 
@@ -128,11 +124,11 @@ class HouseNickname(unittest.TestCase):
 
     def test_no_nickname_or_a_bad_one_records_nothing(self):
         for args in ((), ("--nick", "alice"), ("--nick", "robot-a"), ("--nick", "watch-me"), ("--nick", "host"),
-                     ("--nick", "Doom Guy"), ("--nick", "x"), ("--nick", "a" * 21), ("--nick", "a;id")):
+                     ("--nick", "Doom Guy"), ("--nick", "x"), ("--nick", "a" * 21), ("--nick", "a;id"), ("--nick", "good\nnick: x"), ("--nick",)):
             with self.subTest(args=args):
                 code, out, cm = self.party("accept", "house", *args)
                 self.assertEqual((code, cm), (2, ""), out)
-                self.assertIn("not your player name", out)
+                self.assertTrue("not your player name" in out or "needs a value" in out, out)
 
     def test_a_nickname_is_for_the_house_only_and_other_parties_are_unchanged(self):
         self.assertEqual(self.party("accept", "bob", "--nick", "doomguy")[0], 2)
@@ -140,3 +136,28 @@ class HouseNickname(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn('data: {peer: "bob", ports: "10666/UDP"}', cm)
         self.assertNotIn("BROADCAST", out)
+
+    def test_list_leave_and_usage_still_work_in_every_posix_shell(self):
+        """PR #146 review: under dash a `shift` past the arguments ended the script, silently, for `party list` and `party leave`."""
+        for sh in sorted({SH, *(x for x in (shutil.which("dash"), shutil.which("bash")) if x)}):
+            with self.subTest(sh=sh):
+                code, out, _ = self.party("list", sh=sh)
+                self.assertEqual(code, 0, out)
+                self.assertIn("NICK:.data.nick", (self.tmp / "calls").read_text())
+                self.assertEqual(self.party("leave", sh=sh)[:2], (0, "left: the host closes the party at its next tick\n"))
+                self.assertEqual(self.party("leave", "bob", sh=sh)[0], 0)
+                code, out, _ = self.party(sh=sh)
+                self.assertEqual(code, 2)
+                self.assertIn("usage:", out)
+                code, out, _ = self.party("accept", "house", "--nick", "doomguy", sh=sh)
+                self.assertEqual(code, 0, out)
+
+    def test_without_its_player_name_the_cli_refuses_the_nickname(self):
+        self.kc.write_text("apiVersion: v1\nkind: Config\n")
+        code, out, cm = self.party("accept", "house", "--nick", "doomguy")
+        self.assertEqual((code, cm), (2, ""))
+        self.assertIn("your player name is not in the kubeconfig", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

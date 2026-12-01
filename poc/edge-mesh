@@ -9,6 +9,7 @@
 #                                               14 exceeded quota (row 11)
 #   edge-mesh party invite|accept <player> [--ports 10666/UDP,...]   LAN party mode (DESIGN.md 14.2): your consent to play with <player>,
 #                                               a ConfigMap party-<player> in your namespace; the host opens the party once BOTH agreed
+#   edge-mesh party accept house --nick <name>  the host's house match, broadcast on /live under that nickname, never your player name
 #   edge-mesh party leave [<player>]            withdraw your consent (all of them without a name): the host closes the party
 #   edge-mesh party list                        your consents and what the host says of each (active, waiting, refused, off)
 # The bundle holds: ca.crt host.crt host.key config.yml join.env (K3S_URL, K3S_TOKEN, NODE_NAME, NODE_IP, TRUST) and kubeconfig (the user's).
@@ -118,16 +119,22 @@ case "$cmd" in
     fi
     exit "$rc" ;;
   party)
-    verb="${2:-}"; peer="${3:-}"; ports=""; nick=""; shift 3 2>/dev/null || shift $#
-    while [ $# -gt 0 ]; do case "$1" in --ports) ports="${2:-}"; shift 2 ;; --nick) nick="${2:-}"; shift 2 ;; *) echo "unknown option: $1"; exit 2 ;; esac; done
+    verb="${2:-}"; peer="${3:-}"; ports=""; nick=""
+    if [ $# -gt 3 ]; then shift 3; else set --; fi   # dash exits on a shift past $# (PR #146 review): never shift more than there is
+    while [ $# -gt 0 ]; do
+      [ $# -ge 2 ] || { echo "$1 needs a value"; exit 2; }
+      case "$1" in --ports) ports="$2" ;; --nick) nick="$2" ;; *) echo "unknown option: $1"; exit 2 ;; esac; shift 2
+    done
     case "$verb" in
       invite|accept)
         printf '%s' "$peer" | grep -Eqx '[a-z][a-z0-9-]{1,19}' || { echo "usage: edge-mesh party invite|accept <player> [--ports 10666/UDP,8080/TCP] | accept house --nick <nickname>"; exit 2; }
         [ -z "$ports" ] || printf '%s' "$ports" | grep -Eqx '[0-9]{1,5}/(TCP|UDP)(,[0-9]{1,5}/(TCP|UDP))*' || { echo "--ports: a list like 10666/UDP,8080/TCP"; exit 2; }
         if [ "$peer" = house ]; then   # #120: the house shows you by a nickname you choose, never your player name
           [ "$verb" = accept ] || { echo "the house invites you; you accept it: edge-mesh party accept house --nick <nickname>"; exit 2; }
-          me=$(sed -n 's/^ *namespace: *play-//p' "${KUBECONFIG:-/etc/edge-mesh/kubeconfig}" 2>/dev/null | head -n1)
-          printf '%s' "$nick" | grep -Eqx '[a-z][a-z0-9-]{1,19}' && ! printf '%s' "$nick" | grep -Eqx '(robot|watch)-.*|host|house|lh|cp|n1|n2' &&
+          me=$(tr -d '\r' <"${KUBECONFIG:-/etc/edge-mesh/kubeconfig}" 2>/dev/null | sed -n 's/^ *namespace: *"\{0,1\}play-\([a-z0-9-]*\)"\{0,1\} *$/\1/p' | head -n1)
+          [ -n "$me" ] || { echo "edge-mesh: your player name is not in the kubeconfig (namespace: play-<name>), so the nickname cannot be checked against it"; exit 2; }
+          case "$nick" in *[!a-z0-9-]*|"") nick_ok=no ;; *) nick_ok=yes ;; esac   # one line only: grep -x matches per line
+          [ "$nick_ok" = yes ] && printf '%s' "$nick" | grep -Eqx '[a-z][a-z0-9-]{1,19}' && ! printf '%s' "$nick" | grep -Eqx '(robot|watch)-.*|host|house|lh|cp|n1|n2' &&
             [ "$nick" != "$me" ] || { echo "the house match is broadcast under a nickname of yours: edge-mesh party accept house --nick <nickname> (a-z, 0-9 and -, 2 to 20, starting with a letter; not your player name, not robot-* or watch-*)"; exit 2; }
         elif [ -n "$nick" ]; then echo "--nick is for the house match only"; exit 2; fi
         printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: party-%s, labels: {edge-mesh/party-consent: "yes"}}\ndata: {peer: "%s", ports: "%s"%s}\n' \

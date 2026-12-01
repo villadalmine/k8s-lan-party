@@ -195,7 +195,7 @@ To reach a friend's namespace (a game server in one, clients in the other) **bot
 ```bash
 sudo edge-mesh party invite bob                     # alice: "party with bob: your consent is recorded"
 sudo edge-mesh party accept alice                   # bob: the host's next tick (about a minute) opens it
-sudo edge-mesh party list                           # PEER, PORTS, STATUS: active: ports 10666/UDP | waiting for bob to accept | refused: ... | off: ...
+sudo edge-mesh party list                           # PEER, PORTS, NICK (the house's), STATUS: active: ports 10666/UDP | waiting for bob to accept | refused: ... | off: ...
 sudo edge-mesh party leave                          # either of you: the party closes at the next tick; to play again both agree again
 ```
 
