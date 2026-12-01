@@ -97,7 +97,10 @@ class Streamer(Base):
         self.assertEqual(st.views_of([pod("doom-watch-house", "petersen")]), [])
         self.assertEqual(st.views_of([pod("doom-watch-house-c", "eagle-eye"), pod("doom-watch-house-d", "doomguy")]),
                          [(2, "doom-watch-house-c", "eagle-eye"), (3, "doom-watch-house-d", "doomguy")])
-        for bad in ("robot-a", "watch-host", "host", "house", "Bad Name", "x"):
+        going = pod("doom-watch-house-c", "eagle-eye")
+        going["metadata"]["deletionTimestamp"] = "2026-12-01T10:00:00Z"   # a player who left: the host deletes the view, it is not streamed
+        self.assertEqual(st.views_of([going]), [])
+        for bad in ("robot-a", "watch-host", "host", "house", "Bad Name", "x", "a" * 16):
             with self.subTest(bad=bad):
                 self.assertEqual(st.views_of([pod("doom-watch-house-c", bad)]), [])
 

@@ -43,7 +43,7 @@ HOUSE, POD = "house", "doom-watch-house"
 VIEW_POD = re.compile(r"doom-watch-house(?:-([bcd]))?")   # the house's spectators; a pod's view is fixed by its name: none 0, -b 1, -c 2, -d 3
 MAX_VIEWS = 4                                              # the page's live_max_views
 ROBOT = re.compile(r"robot-[a-z]")                         # views 0 and 1 (doom-watch-house, -b) follow the house's robots
-NICK = re.compile(r"[a-z][a-z0-9-]{1,19}")                 # views 2 and 3 (-c, -d) follow a player who accepted the house, by nickname (#120)
+NICK = re.compile(r"[a-z][a-z0-9-]{1,14}")                 # views 2 and 3 (-c, -d) follow a player who accepted the house, by nickname (#120)
 NOT_A_NICK = re.compile(r"(?:robot|watch)-.*|host|house|lh|cp|n1|n2")
 
 
@@ -61,7 +61,7 @@ def views_of(items: list) -> list[tuple[int, str, str]]:
         name = (it.get("metadata") or {}).get("name", "")
         cmd = (((it.get("spec") or {}).get("containers") or [{}])[0].get("command") or [])
         m = VIEW_POD.fullmatch(name)
-        if not m or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4:
+        if not m or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4 or (it.get("metadata") or {}).get("deletionTimestamp"):
             continue
         view, follow = ("-bcd".index(m.group(1)) if m.group(1) else 0), str(cmd[3])
         if not (ROBOT.fullmatch(follow) if view < 2 else NICK.fullmatch(follow) and not NOT_A_NICK.fullmatch(follow)):

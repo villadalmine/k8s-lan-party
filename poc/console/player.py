@@ -37,6 +37,7 @@ import server  # noqa: E402
 NAME = re.compile(r"[a-z][a-z0-9-]{1,19}")
 ENDPOINT_TTL = 3   # seconds a spectator's or game client's (pod IP, secret) is reused before the API is asked again
 PEER = re.compile(r"[a-z][a-z0-9-]{1,19}")
+NICK = re.compile(r"[a-z][a-z0-9-]{1,14}")   # Odamex keeps 15 characters of a name (MAXPLAYERNAME): a longer one is never followed
 NICK_RESERVED = re.compile(r"(?:robot|watch)-.*|host|house|lh|cp|n1|n2")   # #120: never a robot's, a spectator's or the host's name
 PORT_LIST = re.compile(r"[0-9]{1,5}/(?:TCP|UDP)(?:,[0-9]{1,5}/(?:TCP|UDP))*")
 NEBULA_PATH = re.compile(r"(?<![\w.-])/etc/nebula(?:/[^\s\"'<>]*)?")
@@ -406,7 +407,7 @@ class Player:
         except PlayerError:
             cm = {}
         nick = ((cm or {}).get("data") or {}).get("nick", "")
-        if not isinstance(nick, str) or not NAME.fullmatch(nick) or NICK_RESERVED.fullmatch(nick) or nick == self.name:
+        if not isinstance(nick, str) or not NICK.fullmatch(nick) or NICK_RESERVED.fullmatch(nick) or nick == self.name:
             raise PlayerError(409, "no-nick", "accept the house match again with a nickname: it is played and shown under it")
         return nick
 
@@ -539,8 +540,8 @@ class Player:
             if peer == "house":
                 if verb != "party-accept":
                     raise PlayerError(400, "bad-peer", "the house invites you; you accept it")
-                if not isinstance(nick, str) or not NAME.fullmatch(nick) or NICK_RESERVED.fullmatch(nick) or nick == self.name:
-                    raise PlayerError(400, "bad-nick", "the house match is broadcast under a nickname of yours: a-z, 0-9 and -, 2 to 20, "
+                if not isinstance(nick, str) or not NICK.fullmatch(nick) or NICK_RESERVED.fullmatch(nick) or nick == self.name:
+                    raise PlayerError(400, "bad-nick", "the house match is broadcast under a nickname of yours: a-z, 0-9 and -, 2 to 15, "
                                                        "starting with a letter; not your player name, not robot-* or watch-*")
             elif nick:
                 raise PlayerError(400, "bad-nick", "a nickname is for the house match only")

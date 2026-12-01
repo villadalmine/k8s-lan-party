@@ -46,6 +46,7 @@ PREFIX, CONSENT, PARTY = "play-", "edge-mesh/party-consent", "edge-mesh/party"
 STATUS, PEER_UID, NSLABEL = "edge-mesh/party-status", "edge-mesh/party-peer-uid", "party.edge-mesh/"
 DEFAULT_PORTS = ["10666/UDP"]   # Odamex, the Doom demo of part B
 WATCHER, WATCHER_LABEL = "watch-host", "edge-mesh/watcher"   # the host's watcher identity (D6): a namespace of that name, not play-*
+NICK = re.compile(r"[a-z][a-z0-9-]{1,14}")   # Odamex keeps 15 characters of a name: a longer nickname is never followed
 NICK_HELD = "edge-mesh/house-nick"   # on the house's half of a player's party: the nickname the house match holds for them (#120)
 NICK_RESERVED = re.compile(r"(?:robot|watch)-.*|host|house|lh|cp|n1|n2")   # #120: as poc/edge-mesh and the player console refuse
 HOUSE, HOUSE_LABEL = "house", "edge-mesh/house"                # the house match (docs/LIVE-PAGE.md L1): the host's game, broadcast
@@ -161,7 +162,7 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
         if peer != HOUSE or me == HOUSE:
             continue
         n = c["nick"]
-        if not NAME.fullmatch(n) or NICK_RESERVED.fullmatch(n):
+        if not NICK.fullmatch(n) or NICK_RESERVED.fullmatch(n):
             nick_why[me] = f"waiting: the house match is broadcast under a nickname: accept it again with edge-mesh party accept {HOUSE} --nick <nickname>"
         elif n in players:
             nick_why[me] = f"refused: the nickname {n} is a player's name; accept again with another"
@@ -196,7 +197,8 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
             s = "active: ports " + ",".join(common); want[(me, peer)] = common
         status[(me, peer)] = s
         uid = p[0] if p else ""
-        hold = (cons.get((peer, HOUSE)) or {}).get("nick", "") if me == HOUSE and s.startswith("active") else c["held"]
+        # held only while the party is active: a refused or waiting accept keeps no claim on a nickname (PR #147 review)
+        hold = ((cons.get((peer, HOUSE)) or {}).get("nick", "") if s.startswith("active") else "") if me == HOUSE else c["held"]
         if s != c["status"] or (uid and not c["uid"]) or hold != c["held"]:
             act["annotate"].append([nsof(me), c["cm"], {STATUS: s, **({PEER_UID: uid} if uid and not c["uid"] else {}),
                                                         **({NICK_HELD: hold} if hold != c["held"] else {})}])

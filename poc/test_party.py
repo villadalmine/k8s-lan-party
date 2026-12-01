@@ -333,6 +333,37 @@ class House(unittest.TestCase):
         self.assertTrue(st["bob"].startswith("active"), st)
         self.assertEqual(act["house_views"], [["eagle", "bob"]])
 
+    def test_120_a_refused_accept_gives_up_the_nickname_it_held(self):
+        """PR #147 review: alice plays as eagle, accepts again as bob (refused), carol takes eagle; alice cannot take it back."""
+        def accept(d, who, nick):
+            c = next((c for c in d["configmaps"]["items"] if c["metadata"]["namespace"] == "play-" + who), None)
+            if c is None:
+                d["configmaps"]["items"].append(cm(who, "house", nick=nick, at=f"2026-12-01T09:0{len(who)}:00Z"))
+            else:
+                c["data"] = {**c["data"], "nick": nick}
+            for _ in range(2):
+                d, act = settle(d)
+            return d, act
+        d, _ = settle(world([ns("alice"), ns("bob"), ns("carol"), house()], []))
+        d, act = accept(d, "alice", "eagle")
+        self.assertEqual(act["house_views"], [["eagle", "alice"]])
+        d, act = accept(d, "alice", "bob")
+        self.assertEqual(act["house_views"], [])
+        d, act = accept(d, "carol", "eagle")
+        self.assertEqual(act["house_views"], [["eagle", "carol"]])
+        d, act = accept(d, "alice", "eagle")
+        self.assertEqual(act["house_views"], [["eagle", "carol"]])
+        self.assertIn("is taken", {me: s for me, peer, s in act["status"] if peer == "house"}["alice"])
+
+    def test_120_a_nickname_is_15_characters_at_most(self):
+        """Odamex keeps 15 characters of a name: a longer nickname would never be followed."""
+        d, act = settle(world([ns("alice"), house()], [cm("alice", "house", nick="a" * 16)]))
+        d, act = settle(d)
+        self.assertEqual(act["house_views"], [])
+        d, act = settle(world([ns("alice"), house()], [cm("alice", "house", nick="a" * 15)]))
+        d, act = settle(d)
+        self.assertEqual(act["house_views"], [["a" * 15, "alice"]])
+
     def test_120_a_player_who_leaves_is_no_longer_a_view(self):
         d, _ = settle(world([ns("alice"), house()], [cm("alice", "house", nick="eagle")]))
         d, act = settle(d)
