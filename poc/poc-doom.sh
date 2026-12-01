@@ -508,13 +508,23 @@ house_offer() { # L8 (LV09): open, the house offers a party to every player; not
   say host "the host opens the house: every player is offered a party with it, and told it is broadcast"
   out_has "house: open" show host "mesh host house open" "$MESH" host house open && tick >/dev/null &&
   out_has "waiting for petersen to accept" "$MESH" host party list && [ -z "$(k get networkpolicies -n house -l edge-mesh/party -o name)" ] || return 1
-  say player "petersen chooses to play in the house match (broadcast): she accepts the house's party"
-  out_has "your consent is recorded" show player "sudo edge-mesh party accept house" P petersen party accept house && tick >/dev/null &&
+  say player "petersen chooses to play in the house match (broadcast): she accepts the house's party under a nickname of hers (#120)"
+  # without a nickname, or with her own player name, the house is not accepted: the broadcast never carries the player name
+  local o rc; for bad in "" "--nick petersen"; do                                 # refused by the CLI itself: exit 2 and its reason
+    rc=0; o=$(P petersen party accept house $bad 2>&1) || rc=$?
+    [ "$rc" = 2 ] && printf '%s' "$o" | grep -q "not your player name" || { echo "accept house ${bad:-without a nickname}: rc=$rc $o"; return 1; }
+  done
+  [ -z "$(K petersen get configmap party-house --ignore-not-found -o name)" ] || { echo "the house was accepted without a nickname"; return 1; }
+  out_has "as eagle-eye: your nickname and a view through your eyes are shown there" show player "sudo edge-mesh party accept house --nick eagle-eye" \
+    P petersen party accept house --nick eagle-eye && tick >/dev/null &&
   out_has "active" sh -c "\"$MESH\" host party list | awk '\$1 == \"petersen\" && \$2 == \"house\"'" || return 1
   PLAY_TOKEN=$(python3 -c 'import secrets; print(secrets.token_hex(32))') || return 1
   K petersen delete pod doom-play-romero --ignore-not-found --wait=true >/dev/null
-  WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house petersen | K petersen apply -f - >/dev/null &&
-  K petersen wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined petersen || return 1
+  # what her console's Play does (poc/console/player.py): the game client plays under the nickname her consent recorded
+  local nick; nick=$(K petersen get configmap party-house -o jsonpath='{.data.nick}') && [ "$nick" = eagle-eye ] || return 1
+  WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house "$nick" | K petersen apply -f - >/dev/null &&
+  K petersen wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined eagle-eye &&
+  ! house_log | grep -q "petersen" || { echo "the house's server saw the player name"; return 1; }
   [ "$(K petersen get pod doom-play-house -o jsonpath='{.spec.nodeName}')" = petersen ] && wait_for 40 live_players 1 &&
   show host "kubectl exec -n house doom-server -- grep 'joined the game' /tmp/server.log" HouseK exec doom-server -- grep 'joined the game' /tmp/server.log; }
 house_close() { # close withdraws the offers and closes the parties; panic takes the page offline (LV06); the streamer and the house go
@@ -643,7 +653,7 @@ step DM32 "#102: from her node her keys move her game (frames change with keys, 
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
-step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts, plays in the house match from her node, and the page counts her" dumped house_offer
+step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her" dumped house_offer
 step DM37 "LV06: house close withdraws the offers and closes her party; panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real

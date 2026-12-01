@@ -352,7 +352,7 @@ case "$1 ${2:-}" in
         if [ "$sub" = open ]; then k label namespace "$h" edge-mesh/house-open=yes --overwrite >/dev/null || exit 1
         else k label namespace "$h" edge-mesh/house-open- >/dev/null 2>&1 || true; fi
         party_sync
-        if [ "$sub" = open ]; then echo "house: open - every player is offered a party with the house (broadcast on the live page); each accepts with: edge-mesh party accept house"
+        if [ "$sub" = open ]; then echo "house: open - every player is offered a party with the house (broadcast on the live page); each accepts with: edge-mesh party accept house --nick <nickname> (shown under it on /live, never their player name)"
         else echo "house: closed - the offers are withdrawn and the parties with the house closed"; fi ;;
       status)
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "house: none (mesh host house init)"; exit 0; }

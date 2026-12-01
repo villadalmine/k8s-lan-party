@@ -186,10 +186,11 @@ async function showHostVerbs() {
   const box = $("hostverbs");
   r.data.filter((v) => !v.allowed).forEach((v) => { const b = el("button", `${v.verb} — host only`); b.disabled = true; b.title = v.why || "not available to the player role"; box.appendChild(b); });
 }
-async function action(verb, peer, ports) {
+async function action(verb, peer, ports, nick) {
   const body = {};
   if (peer !== undefined && peer !== "") body.peer = peer;
   if (ports !== undefined && ports !== "") body.ports = ports;
+  if (nick !== undefined && nick !== "") body.nick = nick;
   const r = await api("POST", "actions/" + verb, body);
   if (r.status !== 202) return banner((r.data && r.data.message) || `HTTP ${r.status}`);
   banner(r.data.message || "done"); poll();
@@ -206,7 +207,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("accept").addEventListener("click", () => action("party-accept", $("peer").value.trim(), $("ports").value.trim()));
   $("leave").addEventListener("click", () => action("party-leave", $("peer").value.trim()));
   $("leaveall").addEventListener("click", () => action("party-leave", ""));
-  $("housejoin").addEventListener("click", () => action("party-accept", "house"));   // the house's offer: docs/LIVE-PAGE.md L8
+  $("housejoin").addEventListener("click", () => action("party-accept", "house", "", $("housenick").value.trim()));   // L8; #120: a nickname
   $("houseleave").addEventListener("click", () => action("party-leave", "house"));
   showHostVerbs(); poll();
 });

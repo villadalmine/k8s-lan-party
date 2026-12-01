@@ -142,7 +142,7 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
         for who, (_, live, _) in sorted(players.items()):
             if who not in HOST_PEERS and live and ends.get(who, 0) > now and (HOUSE, who) not in cons:
                 act["apply"].append(offer(who))
-                act["say"].append(f"{HOUSE} -> {who}: offered (the house match is broadcast; {who} accepts with: edge-mesh party accept {HOUSE})")
+                act["say"].append(f"{HOUSE} -> {who}: offered (the house match is broadcast, under a nickname: {who} accepts with: edge-mesh party accept {HOUSE} --nick <nickname>)")
     for me, peer, why in sorted(gone):
         act["delete"].append(["configmap", nsof(me), f"party-{peer}"]); act["say"].append(f"{me} -> {peer}: {why}")
         cons.pop((me, peer), None)
