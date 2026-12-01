@@ -253,6 +253,29 @@
     "real_world": "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it.",
     "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows."
    }
+  ],
+  "v0.8.0-poc": [
+   {
+    "analogy": "One reception desk for the whole building: whichever door you come in by, you sign the same book and get the same answers.",
+    "concept": "One control API in front of the tools: every client (a terminal, a web page, a bot) goes through the same checks, the same lock and the same audit log.",
+    "id": "host-console",
+    "real_world": "The Kubernetes API server in front of etcd, or a cloud provider's API under its console, its CLI and its SDKs.",
+    "seen_in": "v0.4.0-poc: the host approves carol and then presses panic from the web console; each is a job of the console daemon with a plan, a confirmation and one audit line."
+   },
+   {
+    "analogy": "A shop window that shows the house band playing: the band chose the window, and the street sees through the glass but cannot walk in.",
+    "concept": "Broadcast only what everyone in it agreed to, and push it out from the inside: the public side never connects in and keeps nothing.",
+    "id": "live-page",
+    "real_world": "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it.",
+    "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows."
+   },
+   {
+    "analogy": "A stadium scoreboard: everyone sees the score and the clock, nobody sees the players' phone numbers, and a blank board means it is off, not 0-0.",
+    "concept": "Observability as a product: show what the platform is doing from real reads only, as aggregates that name nobody, and say 'not live' rather than guess.",
+    "id": "panel",
+    "real_world": "Public status pages and usage dashboards that expose counts and health from inside a private system through an outbound feed, with an allowlist of what may leave.",
+    "seen_in": "poc-doom DM39: the running cluster's nodes, CPU, memory and WireGuard read as numbers with no name, and a profile narrowing them."
+   }
   ]
  }
 }
