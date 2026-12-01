@@ -17,12 +17,13 @@ cd "${ODAMEX_DIR:-/opt/odamex}"
 LOG="$HOME/.odamex/odamex.log"
 GAME= STREAM=
 cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$GAME" ] || kill "$GAME" 2>/dev/null || true; kill "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 143' INT TERM   # a pod being deleted stops here, even inside the reconnect's retries (cleanup runs on EXIT)
 # One Odamex spectator following $TARGET. A newly connected client is a spectator and stays one: nothing types `join`. No keyboard at
 # all: `+spy <player>` on the command line sets the name Odamex follows, applied on connecting and on the spectator's own respawn
 # (CL_CheckDisplayPlayer, cl_main.cpp of 12.3.0), but not when the followed player leaves and comes back: the house's robots reconnect
 # every 10 minutes, and a spectator that followed once stayed for days on a fixed spot (the week demo, 528 reconnects). So when the
-# target joins again the spectator connects again; the virtual screen and the frame stream stay up (they read the display, not the game).
+# target disconnects and joins again the spectator connects again; the virtual screen and the frame stream stay up (they read the display, not the game).
 # Typing in the console with xdotool lost keys and sent the text to chat (`<SPEC> watch-host: ers`, the Dell run of 124c098).
 spectate() {
   rm -f "$LOG"   # the game's log is appended to: an old session's lines would look like this one's
@@ -41,24 +42,35 @@ spectate() {
     sleep 1; t=$((t + 1)); [ "$t" -lt 10 ] || { echo "Odamex did not accept spectator target" >&2; return 1; }
   done
 }
-# how many times the target joined the game since this connection began following it (a join while connecting is counted too)
-joins() { awk -v t="$TARGET joined the game" '/^Following player /{n=0} index($0, t) == 1 {n++} END{print n+0}' "$LOG" 2>/dev/null || echo 0; }
+# How many times the target came back: a join after its own disconnect, since this connection began following it. Odamex prints
+# "Following player" as soon as +spy runs, even before the target is in the game, and +spy then follows it when it first joins (the
+# house's start, poc-doom DM34): a first join with no disconnect before it is not a return.
+# Leaving is "<name> disconnected." (it quit) or "<name> timed out." (its pod was removed): the server's own words (odasrv 12.3.0).
+back() { awk -v d="$TARGET disconnected" -v o="$TARGET timed out" -v j="$TARGET joined the game" '/^Following player /{n=0; gone=0}
+  index($0, d) == 1 || index($0, o) == 1 {gone=1}
+  index($0, j) == 1 && gone {n++; gone=0} END{print n+0}' "$LOG" 2>/dev/null || echo 0; }
+stop_game() {   # SDL turns SIGTERM into a quit event; a game that ignores it gets SIGKILL after 5 s, never a wait without end
+  local t=0
+  kill "$GAME" 2>/dev/null || return 0
+  while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 0.5; t=$((t + 1)); done
+  kill -KILL "$GAME" 2>/dev/null || true; wait "$GAME" 2>/dev/null || true
+}
 spectate || exit 1
 python3 "${STREAM_PY:-/usr/local/bin/watch_stream.py}" & STREAM=$!
 echo "watch client $NAME: following $TARGET; authenticated frame stream on pod port 17777"
 while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do
   sleep 2
-  [ "$(joins)" -gt 0 ] || continue
+  [ "$(back)" -gt 0 ] || continue
   echo "watch client $NAME: $TARGET joined again; connecting again to follow"
-  kill "$GAME" 2>/dev/null || true; wait "$GAME" 2>/dev/null || true
+  stop_game
   # the server may still hold the old connection under the same name for a while (the week demo: "did not connect in 40s" twice in an
   # hour): try again after a pause before giving up, so the page keeps its frames instead of waiting for the pod's restart backoff
   ok=; for wait_s in "${REJOIN_WAIT:-2}" "${RETRY_WAIT:-10}" "$(( ${RETRY_WAIT:-10} * 2 ))"; do
     sleep "$wait_s"
     if spectate; then ok=1; break; fi
-    kill "$GAME" 2>/dev/null || true; wait "$GAME" 2>/dev/null || true
+    stop_game
   done
-  [ -n "$ok" ] || exit 1
+  [ -n "$ok" ] || { echo "watch client $NAME: could not follow $TARGET again" >&2; exit 1; }
 done
 echo "watch client $NAME: spectator or frame stream exited"
 exit 1

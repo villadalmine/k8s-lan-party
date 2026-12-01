@@ -4,6 +4,7 @@ days. The real script runs here with a fake Odamex, a fake Xvfb and a fake frame
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import tempfile
 import textwrap
@@ -13,67 +14,128 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).parent / "doom" / "watch-client.sh"
 
-# The fake game: it writes what Odamex writes to its log on connecting with +spy, counts its runs, and on its first run the followed
-# player leaves and joins again (as robot-a does every 10 minutes).
+# The fake game writes what Odamex 12.3.0 writes to its log on connecting with +spy, in its order ("Following player" as soon as +spy
+# runs, before the server announces the spectator), counts its runs, and on its first run plays $SCENARIO:
+#   back    the followed player disconnects and joins again (robot-a every 10 minutes)
+#   timeout the followed player's pod is removed (the server says it timed out) and it joins again
+#   first   the followed player joins for the first time after the spectator connected (the house's start, poc-doom DM34)
+#   other   another player disconnects and joins again
+#   none    nothing happens
+# Runs numbered $FAIL_FROM and later (up to $FAIL_TO) exit before connecting, as when the server still holds the old connection.
 FAKE_ODAMEX = textwrap.dedent("""\
     #!/bin/bash
     mkdir -p "$HOME/.odamex"; log="$HOME/.odamex/odamex.log"
     n=$(( $(cat "$HOME/runs" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$HOME/runs"
     echo "args: $*" >>"$HOME/args"
-    [ "$n" != "${FAIL_RUN:-0}" ] || exit 1   # this run never connects (the server still holds the old connection)
-    { echo "Requesting server state"; echo "MAP01: the arena"; echo "watch-host has connected."; echo "Following player 'robot-a'. Use 'spy' with no player name to unfollow."; } >>"$log"
-    if [ "$n" = 1 ]; then sleep 1; { echo "robot-a disconnected. (3 FRAGS, 7 DEATHS)"; echo "robot-a has connected."; echo "robot-a joined the game."; } >>"$log"; fi
+    [ "$n" -lt "${FAIL_FROM:-999}" ] || [ "$n" -gt "${FAIL_TO:-999}" ] || exit 1
+    { echo "Requesting server state"; echo "MAP15: Shallow Complex"; echo "Following player 'robot-a'. Use 'spy' with no player name to unfollow.";
+      echo "watch-host has connected."; } >>"$log"
+    if [ "$n" = 1 ]; then
+      sleep 1
+      case "${SCENARIO:-none}" in
+        back) printf '%s\\n' "robot-a disconnected. (3 FRAGS, 7 DEATHS)" "robot-a has connected." "robot-a joined the game." >>"$log" ;;
+        timeout) printf '%s\\n' "robot-a timed out. (3 FRAGS, 7 DEATHS)" "robot-a has connected." "robot-a joined the game." >>"$log" ;;
+        first) printf '%s\\n' "robot-a has connected." "robot-a joined the game." >>"$log" ;;
+        other) printf '%s\\n' "robot-b disconnected. (1 FRAGS, 2 DEATHS)" "robot-b has connected." "robot-b joined the game." >>"$log" ;;
+      esac
+    fi
     exec sleep 600
     """)
 
 
 class WatchClientFollowsAgain(unittest.TestCase):
-    def run_client(self, home: Path, seconds: float, **extra: str) -> tuple[str, int]:
+    def start(self, home: Path, **extra: str) -> subprocess.Popen:
         bin_ = home / "bin"
         bin_.mkdir()
-        for name, body in (("odamex", FAKE_ODAMEX), ("Xvfb", "#!/bin/sh\nexec sleep 600\n"), ("stream.py", "import time\ntime.sleep(600)\n")):
+        for name, body in (("odamex", FAKE_ODAMEX), ("Xvfb", '#!/bin/sh\necho x >>"$HOME/xvfb-runs"\nexec sleep 600\n'),
+                           ("stream.py", "import os, time\nopen(os.environ['HOME'] + '/stream-runs', 'a').write('s\\n')\ntime.sleep(600)\n")):
             f = bin_ / name
             f.write_text(body)
             f.chmod(0o755)
         env = {"PATH": f"{bin_}:/usr/bin:/bin", "WATCH_HOME": str(home), "ODAMEX_DIR": str(bin_), "STREAM_PY": str(bin_ / "stream.py"),
                "WATCH_TOKEN": "a" * 64, "REJOIN_WAIT": "0", "RETRY_WAIT": "1", **extra}
-        proc = subprocess.Popen(["bash", str(SCRIPT), "doom.house.svc.cluster.local", "10666", "robot-a", "host"], env=env,
+        return subprocess.Popen(["bash", str(SCRIPT), "doom.house.svc.cluster.local", "10666", "robot-a", "host"], env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+    def run_client(self, home: Path, seconds: float, alive: bool = True, **extra: str) -> tuple[str, int]:
+        proc = self.start(home, **extra)
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline and proc.poll() is None:
             time.sleep(0.2)
-        alive = proc.poll() is None
-        if alive:
-            os.killpg(proc.pid, 15)
-        out = proc.communicate(timeout=10)[0]
-        self.assertTrue(alive, "the spectator should keep running: " + out)
-        runs = int((home / "runs").read_text())
-        return out, runs
+        running = proc.poll() is None
+        if running:
+            os.killpg(proc.pid, signal.SIGTERM)
+        out = proc.communicate(timeout=15)[0]
+        self.assertEqual(running, alive, out)
+        self.addCleanup(lambda: proc.poll() is not None or os.killpg(proc.pid, signal.SIGKILL))
+        return out, int((home / "runs").read_text())
 
-    def test_it_connects_again_when_its_player_joins_again(self):
+    @staticmethod
+    def count(home: Path, name: str) -> int:
+        f = home / name
+        return len(f.read_text().splitlines()) if f.is_file() else 0
+
+    def test_it_connects_again_when_its_player_comes_back(self):
         with tempfile.TemporaryDirectory() as d:
-            out, runs = self.run_client(Path(d), 8)
+            out, runs = self.run_client(Path(d), 8, SCENARIO="back")
             self.assertEqual(runs, 2, out)
             self.assertIn("robot-a joined again; connecting again to follow", out)
-            self.assertIn("following robot-a", out)
             # every run follows the same player, by the command line only (no keyboard)
             args = (Path(d) / "args").read_text().splitlines()
-            self.assertEqual(len(args), 2)
-            self.assertTrue(all("+spy robot-a" in a and "-connect doom.house.svc.cluster.local:10666" in a for a in args), args)
+            self.assertTrue(len(args) == 2 and all("+spy robot-a" in a and "-connect doom.house.svc.cluster.local:10666" in a for a in args), args)
+            # the screen and the frame stream started once: a reconnect does not touch them
+            self.assertEqual((self.count(Path(d), "xvfb-runs"), self.count(Path(d), "stream-runs")), (1, 1))
+
+    def test_a_player_that_timed_out_is_followed_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, runs = self.run_client(Path(d), 8, SCENARIO="timeout")
+            self.assertEqual(runs, 2, out)
+            self.assertIn("robot-a joined again", out)
+
+    def test_a_first_join_is_not_a_return(self):
+        # Odamex says "Following player" before the target is in the game; +spy follows it when it first joins (DM34 takes frames then)
+        with tempfile.TemporaryDirectory() as d:
+            out, runs = self.run_client(Path(d), 6, SCENARIO="first")
+            self.assertEqual(runs, 1, out)
+            self.assertNotIn("joined again", out)
+
+    def test_another_players_return_is_not_followed(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, runs = self.run_client(Path(d), 6, SCENARIO="other")
+            self.assertEqual(runs, 1, out)
+            self.assertNotIn("joined again", out)
 
     def test_a_failed_reconnect_is_tried_again_not_the_end(self):
         with tempfile.TemporaryDirectory() as d:
-            out, runs = self.run_client(Path(d), 10, FAIL_RUN="2")
+            out, runs = self.run_client(Path(d), 10, SCENARIO="back", FAIL_FROM="2", FAIL_TO="2")
             self.assertEqual(runs, 3, out)   # the first, the one that did not connect, the one that follows again
             self.assertIn("Odamex exited before connecting", out)
 
-    def test_a_steady_player_is_not_followed_again(self):
+    def test_every_retry_failing_ends_the_pod_with_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.start(Path(d), SCENARIO="back", FAIL_FROM="2")
+            out = proc.communicate(timeout=30)[0]
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("could not follow robot-a again", out)
+            self.assertEqual(int((Path(d) / "runs").read_text()), 4, out)   # the first and three tries
+
+    def test_a_stop_during_the_retries_stops_at_once(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
-            (home / "runs").write_text("1")   # the fake's "first run" (the one where robot-a reconnects) is already past
-            out, runs = self.run_client(home, 6)
-            self.assertEqual(runs, 2, out)    # one run here
-            self.assertNotIn("joined again", out)
+            proc = self.start(home, SCENARIO="back", FAIL_FROM="2", RETRY_WAIT="5")
+            deadline = time.monotonic() + 15
+            def runs_now() -> int:
+                f = home / "runs"
+                return int(f.read_text() or 0) if f.is_file() else 0
+            while time.monotonic() < deadline and runs_now() < 2:
+                time.sleep(0.2)
+            runs = int((home / "runs").read_text())
+            t = time.monotonic()
+            proc.send_signal(signal.SIGTERM)   # the pod is deleted while the script waits between tries
+            out = proc.communicate(timeout=10)[0]
+            self.assertLess(time.monotonic() - t, 3, out)
+            self.assertEqual(proc.returncode, 143, out)
+            self.assertEqual(int((home / "runs").read_text()), runs, "no game started after the stop: " + out)
 
 
 if __name__ == "__main__":
