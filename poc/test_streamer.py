@@ -26,16 +26,20 @@ TOKEN = "stream-token-for-tests-0123456789abcdef"
 
 class Fake:
     def __init__(self):
-        self.posts, self.gate_says, self.frames = [], None, [jpeg(fill=b"f1"), jpeg(fill=b"f2")]
+        self.posts, self.names, self.gate_says, self.frames = [], [], None, [jpeg(fill=b"f1"), jpeg(fill=b"f2")]
+        self.views = [(0, "doom-watch-house", "robot-a")]
         self.code = 204
+        self.fetched = []
 
-    def fetch(self):
+    def fetch(self, pod="doom-watch-house"):
+        self.fetched.append(pod)
         if not self.frames:
             raise watcher.NoFrame("none")
         return self.frames.pop(0)
 
-    def post(self, path, body, players):
+    def post(self, path, body, players, name=None):
         self.posts.append((path, body, players))
+        self.names.append(name)
         return self.code
 
 
@@ -55,7 +59,8 @@ class Base(unittest.TestCase):
             self.sleeps.append(s)
             self.t[0] += s
         return st.Streamer(a, fetch=fake.fetch if fake else None, gate=lambda: fake.gate_says if fake else None,
-                           players=lambda: players, post=fake.post if fake else None, sleep=sleep, clock=lambda: self.t[0], **kw)
+                           players=lambda: players, post=fake.post if fake else None, sleep=sleep, clock=lambda: self.t[0],
+                           views=(lambda: fake.views) if fake else None, **kw)
 
 
 class Streamer(Base):
@@ -64,7 +69,41 @@ class Streamer(Base):
         s = self.make(f)
         s.run(once=True)
         s.run(once=True)
-        self.assertEqual(f.posts, [("/api/v1/live/frame", jpeg(fill=b"f1"), 2), ("/api/v1/live/frame", jpeg(fill=b"f2"), 2)])
+        self.assertEqual(f.posts, [("/api/v1/live/frame?view=0", jpeg(fill=b"f1"), 2), ("/api/v1/live/frame?view=0", jpeg(fill=b"f2"), 2)])
+        self.assertEqual(f.names, ["robot-a", "robot-a"])
+
+    def test_120_one_view_per_spectator_each_named_by_whom_it_follows(self):
+        f = Fake()
+        f.views = [(0, "doom-watch-house", "robot-a"), (1, "doom-watch-house-b", "robot-b")]
+        s = self.make(f)
+        s.run(once=True)
+        self.assertEqual([p for p, _, _ in f.posts], ["/api/v1/live/frame?view=0", "/api/v1/live/frame?view=1"])
+        self.assertEqual((f.fetched, f.names), (["doom-watch-house", "doom-watch-house-b"], ["robot-a", "robot-b"]))
+        f.frames = [jpeg()]                                                       # one spectator gives nothing: the other still goes
+        s.run(once=True)
+        self.assertEqual((len(f.posts), s.failed), (3, 1))
+
+    def test_120_views_are_read_from_the_pods(self):
+        def pod(name, follow, phase="Running"):
+            return {"metadata": {"name": name}, "status": {"phase": phase},
+                    "spec": {"containers": [{"command": ["/usr/local/bin/watch-client.sh", "doom.house", "10666", follow, "host"]}]}}
+        items = [pod("doom-watch-house-b", "robot-b"), pod("doom-server", "x"), pod("doom-watch-house", "robot-a"),
+                 pod("doom-watch-house-c", "robot-c", "Pending"), pod("doom-watch-house-d", "Bad Name"), pod("doom-watch-romero", "romero"),
+                 pod("doom-watch-house-e", "robot-e"), pod("doom-watch-house-x1", "robot-x")]
+        self.assertEqual(st.views_of(items), [(0, "doom-watch-house", "robot-a"), (1, "doom-watch-house-b", "robot-b")])
+        # a view's number is its pod's, not its place: with view 0 down, robot-b stays view 1 (never robot-b under robot-a's caption)
+        self.assertEqual(st.views_of(items[:1]), [(1, "doom-watch-house-b", "robot-b")])
+        # until the players' consent (#120's next PR) only a house robot is shown, whatever a spectator follows (LV05)
+        self.assertEqual(st.views_of([pod("doom-watch-house", "petersen")]), [])
+
+    def test_120_a_failed_read_of_the_pods_keeps_the_views(self):
+        f = Fake()
+        s = self.make(f)
+        s.run(once=True)
+        f.views = None                                                            # the cluster did not answer
+        self.t[0] += 11
+        s.run(once=True)
+        self.assertEqual(s.shown, [(0, "doom-watch-house", "robot-a")])
 
     def test_a_missing_frame_is_skipped(self):
         f = Fake()
@@ -84,7 +123,7 @@ class Streamer(Base):
         f.gate_says = None
         self.t[0] += 11
         s.run(once=True)
-        self.assertEqual([p for p, _, _ in f.posts], ["/api/v1/live/offline", "/api/v1/live/frame"])
+        self.assertEqual([p for p, _, _ in f.posts], ["/api/v1/live/offline", "/api/v1/live/frame?view=0"])
 
     def test_the_live_switch_holds_whoever_started_the_streamer(self):
         s = self.make(None)
@@ -129,7 +168,7 @@ class EndToEnd(Base):
         url = f"http://127.0.0.1:{srv.server_address[1]}"
         f = Fake()
         s = self.make(None, url=url, players=1)
-        s.fetch, s.gate = f.fetch, (lambda: f.gate_says)
+        s.fetch, s.gate, s.views = f.fetch, (lambda: f.gate_says), (lambda: f.views)
         s.run(once=True)
         with urllib.request.urlopen(url + "/api/v1/live/frame") as r:
             self.assertEqual(r.read(), jpeg(fill=b"f1"))

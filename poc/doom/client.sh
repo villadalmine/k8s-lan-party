@@ -17,7 +17,9 @@ echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
 Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
 sleep 2
 cd /opt/odamex || exit 4
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +cl_name "$NAME" -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
+# +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
+# used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
 cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; }

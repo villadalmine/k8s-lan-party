@@ -7,7 +7,10 @@
 # this change): sv_infiniteammo 1 keeps the pistol firing (sv_doubleammo only doubles pickups), and sv_weapondamage 3 makes each hit three times
 # stronger, so the few that land kill; a dead robot never presses Use, the only way to respawn, so sv_forcerespawn 1 with sv_forcerespawntime 3 brings it
 # back after 3 s. Frags are still never a PASS condition.
+# #120: spectators count as clients (sv_maxclients, 4 by default in server/src/sv_cvarlist.cpp), not as players: the house's two robots and
+# a spectator for each filled it and a player who accepted the house got "server full" (poc-doom DM36). 8 clients: 4 players (sv_maxplayers)
+# and up to 4 spectators (the live page's views).
 cd /opt/odamex || exit 1
-exec ./odasrv -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers 4 \
+exec ./odasrv -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers 4 +sv_maxclients 8 \
   +sv_hostname "k8s-lan-party doom" +sv_gametype 1 +sv_nomonsters 1 +sv_warmup 0 \
   +sv_infiniteammo 1 +sv_weapondamage 3 +sv_forcerespawn 1 +sv_forcerespawntime 3 +map MAP15 2>&1 | tee /tmp/server.log

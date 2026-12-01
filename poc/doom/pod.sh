@@ -19,10 +19,11 @@ case "${1:-}" in
   server) name=doom-server cmd=server.sh port=10666 pull=Never cpu=300m mem=256Mi ;;
   client) name="${3:-doom-client}" cmd="sleep, infinity" port= pull=Never cpu=400m mem=384Mi ;;
   watcher)
-    target="${3:?target player}"; watcher="${4:?watcher identity}"; follow="${5:-$target}"
+    target="${3:?target player}"; watcher="${4:?watcher identity}"; follow="${5:-$target}"; view="${6:-}"   # view: a second spectator's suffix (the house's views, #120)
     [[ "$target" =~ ^[a-z][a-z0-9-]{1,19}$ && "$watcher" =~ ^[a-z][a-z0-9-]{1,19}$ && "$follow" =~ ^[a-z][a-z0-9-]{1,19}$ ]] || { echo "invalid player name" >&2; exit 2; }
+    [[ -z "$view" || "$view" =~ ^[a-z0-9]{1,8}$ ]] || { echo "invalid view suffix" >&2; exit 2; }
     [[ "${WATCH_TOKEN:-}" =~ ^[a-f0-9]{64}$ ]] || { echo "WATCH_TOKEN must be 64 lowercase hex characters" >&2; exit 2; }
-    name="doom-watch-$target"; # every argument quoted: a bare 10666 is a YAML number (the API refuses a command that is not all strings), and a player may be called `no` or `true`
+    name="doom-watch-$target${view:+-$view}"; # every argument quoted: a bare 10666 is a YAML number (the API refuses a command that is not all strings), and a player may be called `no` or `true`
     cmd="/usr/local/bin/watch-client.sh, \"$(svc_of "$target")\", \"10666\", \"$follow\", \"$watcher\""
     port=17777; pull=Never; cpu=300m; mem=256Mi ;;
   player)
@@ -38,7 +39,7 @@ case "${1:-}" in
     name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
     port=; pull=Never; cpu=400m; mem=384Mi ;;
   probe) name=doom-probe cmd="/agnhost, netexec, --udp-port=10666, --http-port=8080" port=10666 pull=IfNotPresent cpu=200m mem=128Mi ;;   # a public image, pulled as poc-party's
-  *) echo "usage: pod.sh server|client|watcher|player|bot|probe <image> [target] [watcher|player] [follow]" >&2; exit 2 ;;
+  *) echo "usage: pod.sh server|client|watcher|player|bot|probe <image> [target] [watcher|player] [follow] [view]" >&2; exit 2 ;;
 esac
 img="${2:?image}"
 printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s, labels: {app: %s}}\nspec:\n  automountServiceAccountToken: false\n' "$name" "$name"

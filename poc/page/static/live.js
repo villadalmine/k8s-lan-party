@@ -1,10 +1,41 @@
 "use strict";
-// The live page (docs/LIVE-PAGE.md): the house match's last frame, about twice a second, while it is on the air. No input, no cookie:
-// the page only reads /api/v1/live and /api/v1/live/frame (an <img> of this server; the query only defeats caches).
+// The live page (docs/LIVE-PAGE.md): the house match's last frame of each view, about twice a second, while it is on the air. No input,
+// no cookie: the page only reads /api/v1/live and /api/v1/live/frame?view=N (an <img> of this server; t= only defeats caches).
 (function () {
-  const img = document.getElementById("frame"), state = document.getElementById("state");
-  let live = false, timer = null, wait = 500;
+  // #120: one picture per view (one spectator per player of the house), each named by the player's in-game name. Only text nodes and
+  // <img> of this server are made: nothing the server sends is read as HTML.
+  const grid = document.getElementById("views"), state = document.getElementById("state");
+  const shown = new Map();   // view -> {fig, img, timer, wait}
+  let live = false;
   function say(text, on) { state.textContent = text; state.className = on ? "onair on" : "onair"; }
+  function next(v) {
+    const s = shown.get(v);
+    if (!s) return;
+    s.timer = null;
+    if (live) s.img.src = "/api/v1/live/frame?view=" + v + "&t=" + Date.now();
+  }
+  function add(v, name) {
+    const fig = document.createElement("figure"), img = document.createElement("img"), cap = document.createElement("figcaption");
+    img.width = 320; img.height = 200;
+    img.alt = "The house match through " + name + "'s eyes: a first-person view of a small FreeDM deathmatch map";
+    cap.textContent = name;
+    fig.append(img, cap);
+    const s = {fig, img, cap, timer: null, wait: 500};
+    img.addEventListener("load", () => { s.wait = 500; s.timer = setTimeout(() => next(v), s.wait); });
+    img.addEventListener("error", () => { s.wait = Math.min(8000, s.wait * 2); s.timer = setTimeout(() => next(v), s.wait); });
+    shown.set(v, s);
+    return s;
+  }
+  function layout(views) {
+    const want = new Set(views.map(x => x.view));
+    for (const [v, s] of shown) if (!want.has(v)) { clearTimeout(s.timer); s.fig.remove(); shown.delete(v); }
+    for (const x of views) {
+      const s = shown.get(x.view) || add(x.view, x.name || "the house");
+      s.cap.textContent = x.name || "the house";
+      if (!s.fig.isConnected) grid.append(s.fig);
+      if (!s.timer && live) next(x.view);
+    }
+  }
   async function check() {
     try {
       const r = await fetch("/api/v1/live", { cache: "no-store", credentials: "omit" });
@@ -13,20 +44,13 @@
       if (live) {
         const since = s.since ? new Date(s.since * 1000).toLocaleTimeString() : "";
         say(`On the air${since ? " since " + since : ""} - ${s.players} in the match, ${s.viewers} watching`, true);
-        if (!timer) next();
       } else {
         say("The house match is not on the air right now. This page checks again by itself.", false);
       }
+      layout(live ? (s.views && s.views.length ? s.views : [{view: 0, name: ""}]) : []);
     } catch (_) { say("The page did not answer; trying again.", false); }
     setTimeout(check, live ? 10000 : 15000);
   }
-  function next() {
-    timer = null;
-    if (!live) return;
-    img.src = "/api/v1/live/frame?t=" + Date.now();
-  }
-  img.addEventListener("load", () => { wait = 500; timer = setTimeout(next, wait); });
-  img.addEventListener("error", () => { wait = Math.min(8000, wait * 2); timer = setTimeout(next, wait); });   // offline or too many viewers: slower
   check();
 
   // The panel (#119): the host's own numbers, as its puller last sent them, each group next to the idea it shows. Only text nodes are

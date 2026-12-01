@@ -308,7 +308,7 @@ features:
     docs: [docs/DESIGN.md, docs/JOIN.md, docs/PUBLIC-PAGE.md]
 
   - id: live-page
-    description: the live page (#113, docs/LIVE-PAGE.md) - the house match, the host's own Doom game on its own machine with two robots and whoever accepts the house's party, is shown on /live of the public page; a streamer on the host pushes its spectator's frames outbound with its own token; the page keeps the last one in memory, limits viewers and has no visitor input; panic takes it offline; join and play goes through the ask flow and the player's own console
+    description: the live page (#113, docs/LIVE-PAGE.md) - the house match, the host's own Doom game on its own machine with two robots and whoever accepts the house's party, is shown on /live of the public page; a streamer on the host pushes its spectators' frames (one per robot, each named by the in-game name it follows, #120) outbound with its own token; the page keeps the last one of each in memory, limits viewers and has no visitor input; panic takes it offline; join and play goes through the ask flow and the player's own console
     layer: admission
     user_facing: true
     releases: ["v0.7.0-poc", "v0.8.0-poc"]

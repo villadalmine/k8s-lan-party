@@ -28,6 +28,8 @@ Versions are pinned in `poc/stack.env` (change them there and nowhere else).
 | **Control plane** (the host) | k3s server on its Nebula IP, Kyverno, SPIRE server | 2 vCPU, 3 GiB RAM, 12 GiB disk (the PoC size; Kyverno, Cilium and SPIRE use about 1.5 GiB of it) |
 | **Node** (a participant) | k3s agent on its Nebula IP | 2 vCPU, 3 GiB RAM, 12 GiB disk, **privileged Linux** (below) |
 
+What each feature costs on top of these, measured (the house match, its views, the robots' profiles), is in [CAPACITY.md](CAPACITY.md).
+
 These are the sizes the Dell VMs ran with (lighthouse 1 vCPU / 1 GiB, the other three 2 vCPU / 3 GiB). Smaller was not tried. The
 lighthouse and the control plane may be the same machine; the PoC keeps them apart so that the lighthouse can sit on a cheap public VPS.
 

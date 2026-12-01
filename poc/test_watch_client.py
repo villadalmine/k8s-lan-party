@@ -84,9 +84,21 @@ class WatchClientFollowsAgain(unittest.TestCase):
             self.assertIn("robot-a joined again; connecting again to follow", out)
             # every run follows the same player, by the command line only (no keyboard)
             args = (Path(d) / "args").read_text().splitlines()
-            self.assertTrue(len(args) == 2 and all("+spy robot-a" in a and "-connect doom.house.svc.cluster.local:10666" in a for a in args), args)
+            self.assertTrue(len(args) == 2 and all("+spy robot-a" in a and "+vid_maxfps 35" in a and "-connect doom.house.svc.cluster.local:10666" in a for a in args), args)
             # the screen and the frame stream started once: a reconnect does not touch them
             self.assertEqual((self.count(Path(d), "xvfb-runs"), self.count(Path(d), "stream-runs")), (1, 1))
+
+    def test_every_odamex_client_is_capped_at_35_frames_a_second(self):
+        # #143: Odamex's default is 60 frames a second, drawn for nobody; 35 is Doom's own tic rate and Odamex's floor (v_video.cpp)
+        for f in ("watch-client.sh", "client.sh", "play-client.sh"):
+            launches = [l for l in (SCRIPT.parent / f).read_text().splitlines() if l.lstrip().startswith("./odamex ")]
+            self.assertEqual(len(launches), 1, f)
+            self.assertIn("+vid_maxfps 35 ", launches[0], f)
+
+    def test_the_server_has_room_for_four_players_and_four_spectators(self):
+        # #120: spectators are clients, not players; with the default 4 clients the house's views left no room for a player (DM36)
+        server = (SCRIPT.parent / "server.sh").read_text()
+        self.assertIn("+sv_maxplayers 4 +sv_maxclients 8 ", server)
 
     def test_a_player_that_timed_out_is_followed_again(self):
         with tempfile.TemporaryDirectory() as d:

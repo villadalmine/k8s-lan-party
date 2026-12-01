@@ -37,33 +37,40 @@ player's node never sends anything to the public site.
 
 ## L3: how the frames reach the page - a streamer on the host, outbound only
 
-`poc/page/streamer.py` runs on the host (a systemd unit, like the puller). It reads the spectator's frames the way the host console does
-(`watcher.Tap`: one `kubectl exec -i`, the pod's secret on stdin) and **pushes** them to the page: `POST /api/v1/live/frame` with a bearer
-token of its own (the **stream token**: not the puller's, so one leaked token gives one power), a JPEG body of at most 256 KiB, at most 2
-a second. The page never connects to the host: no port is opened anywhere, as for the puller. With panic on (or the
+`poc/page/streamer.py` runs on the host (a systemd unit, like the puller). It reads the spectators' frames the way the host console does
+(`watcher.Tap`: one `kubectl exec -i` per spectator, the pod's secret on stdin) and **pushes** them to the page: `POST
+/api/v1/live/frame?view=N` with a bearer token of its own (the **stream token**: not the puller's, so one leaked token gives one power), a
+JPEG body of at most 256 KiB, at most 2 a second for each view.
+
+**Views (#120).** The house runs one spectator per player it shows: `doom-watch-house` follows `robot-a` (view 0), `doom-watch-house-b`
+follows `robot-b` (view 1), each under its own in-game name (`watch-host`, `watch-host-b`) so the server announces each. The streamer
+reads which views there are, and whom each follows, from the pods themselves every 10 seconds, and sends that player's **in-game name**
+with each frame (`X-Live-View-Name`; the page takes only `a-z`, digits and `-`, 2 to 20 characters). Never an account, a node or an
+address: the in-game name is what everyone in the match already sees. At most 4 views (`live_max_views`). The page never connects to the host: no port is opened anywhere, as for the puller. With panic on (or the
 host's status unreadable) the streamer stops sending and tells the page `offline` at its next check (every 10 seconds); the page's own operator switch (`page-server.sh close`) takes `/live` offline at once.
 
 ## L4: what the page keeps and serves
 
-The page keeps **the last frame only, in memory**: never on disk, never a history. It serves:
+The page keeps **the last frame of each view only, in memory**: never on disk, never a history. It serves:
 
 | Endpoint | Who | Answer |
 | :--- | :--- | :--- |
 | `GET /live` | anyone | the live page (HTML, the page's CSP, no inline script) |
-| `GET /api/v1/live` | anyone | `live` (true/false), `since`, `players` (the count the streamer reports, no names), `viewers` (an estimate) |
-| `GET /api/v1/live/frame` | anyone | the last JPEG (`Cache-Control: no-store`), or 404 `offline` |
-| `POST /api/v1/live/frame` | the streamer (`Authorization: Bearer <stream token>`) | 204; 400 not a JPEG or too large, 401, 413, 429 |
+| `GET /api/v1/live` | anyone | `live` (true/false), `since`, `players` (the count the streamer reports), `viewers` (an estimate), `views` (`[{"view": 0, "name": "robot-a"}, ...]`: the views on the air, each with the in-game name it follows) |
+| `GET /api/v1/live/frame?view=N` | anyone | view N's last JPEG (`Cache-Control: no-store`; no `view` is view 0), 404 `offline` when that view is not on the air, 400 past `live_max_views` |
+| `POST /api/v1/live/frame?view=N` | the streamer (`Authorization: Bearer <stream token>`, `X-Live-View-Name`) | 204; 400 not a JPEG, too large, a bad view or name, 401, 413, 429 |
 | `POST /api/v1/live/offline` | the streamer | 204: the page shows "offline" at once |
 
-`offline` also when no frame came for 15 seconds. There is **no input path** from a visitor: the live page has no form and the API takes no
+A view with no frame for 15 seconds leaves the list (its spectator stopped); `offline` when no view has one. There is **no input path** from a visitor: the live page has no form and the API takes no
 visitor body for it.
 
 ## L5: limits - viewers, rate, bandwidth
 
-A frame is about 8-10 KB (320x200 JPEG). The page shows 2 frames a second, so a viewer costs about 20 KB/s. Limits: 4 frame requests a
-second per origin (the page's own per-origin limiter: an IPv6 /64 is one origin), and **at most 120 frame answers a second in total**
-(about 60 viewers, about 1.2 MB/s from the VPS); past it a 429 with `Retry-After` and the page says "too many viewers, try again". The
-stream token's POSTs: at most 4 a second.
+A frame is about 8-10 KB (320x200 JPEG). The page shows 2 frames a second of each view, so with N views on the air a viewer costs about
+20·N KB/s. Limits: 4 frame requests a second per origin for each view on the air (the grid reads every view; the page's own per-origin
+limiter: an IPv6 /64 is one origin), and **at most 120 frame answers a second in total**, whatever the views (about 1.2 MB/s from the
+VPS): about 60 viewers with one view, 30 with two, 15 with four. Past it a 429 with `Retry-After` and the page says "too many viewers,
+try again". The stream token's POSTs: at most 8 a second (2 for each of 4 views).
 
 ## L6: where it lives - a path of the public page's server
 
@@ -96,7 +103,7 @@ player's own consent. `house` is a reserved name (admission, `mesh host invite`,
 The live page should not need anyone to start it. **`mesh host live auto --url <page>`** (in the foreground: the unit
 `poc/page/deploy/emesh-live-auto.service`, which replaces `emesh-live-streamer.service`) checks every 30 s (`LIVE_AUTO_CHECK`):
 
-- **The cluster answers** (`kc get --raw /readyz`): if one of the house's four pods is missing it runs `mesh host house start`, which
+- **The cluster answers** (`kc get --raw /readyz`): if one of the house's pods (server, two robots, a spectator for each) is missing it runs `mesh host house start`, which
   creates only what is missing. It **never makes or opens a house**: `house init` (once) and `house open` stay the operator's choice, and
   each player's accept stays theirs. With no house it says so and shows nothing.
 - **The streamer** runs as its child. It looks at it at each check: a dead one starts again at the next check after a pause of 5 s,
@@ -125,14 +132,15 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | :- | :--- | :--- | :--- |
 | LV01 | someone pushes frames to the page | the stream token (its hash only on the page); 401 without it | page unit test; lab |
 | LV02 | a pushed body is not a picture, or is huge | JPEG checked (SOI/EOI, at most 256 KiB, at most 640x400), else 400/413 | page unit test |
-| LV03 | the page stores frames | memory only, the last one; nothing under the page's state directory | page unit test |
+| LV03 | the page stores frames | memory only, the last one of each view (at most 4); nothing under the page's state directory | page unit test |
 | LV04 | viewers exhaust the VPS | per-origin and global frame limits (L5) | page unit test |
 | LV05 | a player is broadcast without knowing | only the house is shown; its offer, the console card and the live page say so | lab: a player's own server never reaches the page |
 | LV06 | the stream keeps going after panic | the streamer stops and sends `offline`; 15 s without a frame is offline anyway | streamer unit test; lab |
-| LV07 | a visitor reaches the lab through the live page | no input path; the page never connects to the host | page unit test (no visitor POST on `/api/v1/live*`) |
+| LV07 | a visitor reaches the lab through the live page | no input path but which view to read (`?view=`: a number 0-3, else 400); the page never connects to the host | page unit test (no visitor POST on `/api/v1/live*`; `?view=` bounds) |
 | LV08 | the house runs on the control plane or holds credentials | `house` like `watch-host`: own node, guard, no credential | lab (as DM28) |
 | LV09 | the house's offer opens a party alone | the player must accept; one consent opens nothing | party unit test; lab |
 | LV10 | the stream token leaks | it can push pictures only (the puller's endpoints refuse it); rotate: delete the token file, `page-server.sh stream-token` again | page unit test |
+| LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; until the players' consent (the next part of #120) a view follows a house robot only | page unit test (bad names); streamer unit test (`robot-*` only); lab DM35 |
 
 ## The pieces, in order
 
@@ -140,13 +148,19 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 2. The page: the live endpoints, `/live`, its script and style, the limits; unit tests LV01-LV04, LV07.
 3. The streamer and `mesh host live start|stop|status` (the stream token: `page-server.sh stream-token`, which makes it on the host and
    sends only its SHA-256; to rotate it, delete the token file and run it again); the house (`mesh host house
-   init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, its spectator following `robot-a`; quota
-   `house_quota_*` of pool.yaml, by default 2000m, 1536 MiB, 6 pods) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
+   init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, a spectator following each (#120); quota
+   `house_quota_*` of pool.yaml, by default 2400m, 2048 MiB, 4 GiB of ephemeral storage, 8 pods; `house start` applies it to a house made
+   before) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
    Odamex's `+spy` follows a player on connecting, not when that player leaves and comes back, and the robots reconnect every 10 minutes:
    from #120 the spectator connects again each time its player comes back, a join after it disconnected or timed out (a first join is
    not a return: `+spy` already follows it), trying again after a pause if the server still holds the old connection; the virtual screen
    and the frame stream stay up (`poc/test_watch_client.py`, and poc-doom DM34 removes robot-a's pod and sees the camera follow it again).
    Before, the week demo's camera followed `robot-a` once and then stood on one spot for days.
+   **Upgrading the house** (a new version changes the image's name; `house start` only makes what is missing and names the pods of an
+   older image): the pods never pull, so first build the tarball (`poc/doom/build.sh` prints its path last), copy it to the house's node
+   and import it there (`sudo k3s ctr -n k8s.io images import <tarball>`, as poc-doom does), then `mesh host house stop && mesh host house
+   start`. Players in the house reconnect. A server of an older image may hold only 4 clients (#120: two robots and their spectators fill
+   it).
 4. The player console: the house match section (Join, Leave) and the house's game card with Play.
 5. `make poc-live` on Incus: a page server, the host, the house with robots, the streamer; a visitor sees changing frames; panic makes it
    offline; a visitor joins, accepts the house and plays (LV05, LV08 on the lab).
@@ -159,8 +173,8 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | L1 | what is shown | the house match only |
 | L2 | the frames' origin | the host's spectator, on the host's own machine |
 | L3 | the path to the page | a streamer on the host, outbound, its own token |
-| L4 | what the page keeps | the last frame, in memory |
-| L5 | limits | 2 fps shown; 4/s per origin; 120 frames/s in total |
+| L4 | what the page keeps | the last frame of each view (at most 4), in memory |
+| L5 | limits | 2 fps a view; 4/s per origin a view; 120 frames/s in total |
 | L6 | where | `/live` on the public page's server |
 | L7 | out | playing without installing; sound; a player's own server; publishing the consoles (#116) |
 | L8 | join and play | the house offers, the player accepts in their console, then Play |

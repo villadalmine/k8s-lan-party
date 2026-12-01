@@ -4,7 +4,7 @@
 set -eu
 HOST="${1:?server host}"; PORT="${2:?server port}"; TARGET="${3:?player to follow}"; WATCHER="${4:?watcher name}"
 NAME="${WATCH_NAME:-watch-$WATCHER}"
-# a player's game, or the house match (docs/LIVE-PAGE.md): its spectator doom-watch-house reads doom.house
+# a player's game, or the house match (docs/LIVE-PAGE.md): its spectators doom-watch-house and doom-watch-house-b read doom.house
 case "$HOST" in doom.play-*.svc.cluster.local|doom.house.svc.cluster.local) ;; *) echo "watch client needs an in-cluster Doom service" >&2; exit 2 ;; esac
 case "$PORT" in 10666) ;; *) echo "watch client only supports the consented Odamex port" >&2; exit 2 ;; esac
 [[ "$TARGET" =~ ^[a-z][a-z0-9-]{1,19}$ && "$WATCHER" =~ ^[a-z][a-z0-9-]{1,19}$ && "$NAME" =~ ^[a-z][a-z0-9-]{1,29}$ ]] || { echo "invalid Doom player name" >&2; exit 2; }
@@ -28,7 +28,9 @@ trap 'exit 143' INT TERM   # a pod being deleted stops here, even inside the rec
 # Typing in the console with xdotool lost keys and sent the text to chat (`<SPEC> watch-host: ers`, the Dell run of 124c098).
 spectate() {
   rm -f "$LOG"   # the game's log is appended to: an old session's lines would look like this one's
-  ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +cl_name "$NAME" +spy "$TARGET" -connect "$HOST:$PORT" >"$HOME/doom/client.out" 2>&1 & GAME=$!
+  # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
+  # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
+  ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +spy "$TARGET" -connect "$HOST:$PORT" >"$HOME/doom/client.out" 2>&1 & GAME=$!
   local t=0
   until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
     kill -0 "$GAME" 2>/dev/null || { echo "Odamex exited before connecting" >&2; return 1; }
