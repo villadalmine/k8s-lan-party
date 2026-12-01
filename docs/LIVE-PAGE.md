@@ -93,10 +93,19 @@ bundle, `edge-mesh join`, open `edge-mesh console`, accept the house's party, pr
 house **offer** a party to every admitted player: the host writes the house's consent (`party-<player>` in `house`), and every reconcile (the
 tick runs one) keeps doing it for each new admission; `mesh host house close` withdraws the offers, which also closes the parties of whoever
 was in. A player cannot read the `house` namespace, so the console cannot show the offer itself: it shows a fixed **The house match**
-section that says the match is broadcast, with **Join the house match (broadcast)** (`party accept house`) and **Leave the house match**;
+section that says the match is broadcast, with a nickname field and **Join the house match (broadcast)** (`party accept house --nick <nickname>`) and **Leave the house match**;
 the player's own consent then reads `waiting: the host has no house match yet`, `waiting for house to accept` (the house is closed) or
 `active`, and once active the game is in *Games I can join* with **Play**. The rule of every party holds: nothing opens without the
 player's own consent. `house` is a reserved name (admission, `mesh host invite`, the consoles), like `watch-host`.
+
+**A nickname, never the player name (#120).** The house match is broadcast, so a player accepts it under a **nickname** of their own:
+`edge-mesh party accept house --nick <nickname>`, or the console's field next to **Join the house match**. The nickname is an in-game name
+(`a-z`, digits and `-`, 2 to 20, starting with a letter), never their player name and never `robot-*`, `watch-*` or a reserved name; the CLI
+and the console refuse the accept without one, and the consent (`party-house` in the player's namespace) records it as `data.nick`. The
+accept text says what is shown: the nickname and **a view through the player's eyes** on `/live`. **Play** in the house runs the game
+client under that nickname (`cl_name`), read from the player's own consent, so the house's server, its log, the scoreboard and the
+broadcast never carry the player name. An accept from before #120 has no nickname: Play refuses it until the player accepts again. The
+view itself (a spectator per player who accepted) is the next part of #120; until then `/live` shows the robots only (LV05, LV11).
 
 ## On its own, and its switch (#119)
 
@@ -141,6 +150,7 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | LV09 | the house's offer opens a party alone | the player must accept; one consent opens nothing | party unit test; lab |
 | LV10 | the stream token leaks | it can push pictures only (the puller's endpoints refuse it); rotate: delete the token file, `page-server.sh stream-token` again | page unit test |
 | LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; until the players' consent (the next part of #120) a view follows a house robot only | page unit test (bad names); streamer unit test (`robot-*` only); lab DM35 |
+| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it | `test_edge_mesh.py`, `test_console_player.py`; lab DM36 (no accept without a nickname or with the player name; the house's server log never has `petersen`) |
 
 ## The pieces, in order
 

@@ -191,6 +191,36 @@ class PlayerTest(unittest.TestCase):
                 self.p.act("play-start", {"peer": "bob", "image": img})
         self.assertEqual(e.exception.code, "play-exists")
 
+    def test_120_the_house_is_accepted_with_a_nickname_and_played_under_it(self):
+        """#120: the house match is broadcast: the player accepts it with a nickname of their own and plays under it, never their name."""
+        before = len(self.kc.calls)
+        for body in ({"peer": "house"}, {"peer": "house", "nick": "alice"}, {"peer": "house", "nick": "robot-a"},
+                     {"peer": "house", "nick": "watch-x"}, {"peer": "house", "nick": "Doom Guy"}, {"peer": "house", "nick": 7},
+                     {"peer": "bob", "nick": "doomguy"}):
+            with self.subTest(body=body), self.assertRaises(player.PlayerError) as e:
+                self.p.act("party-accept", body)
+            self.assertEqual(e.exception.code, "bad-nick")
+        with self.assertRaises(player.PlayerError):
+            self.p.act("party-invite", {"peer": "house", "nick": "doomguy"})   # the house invites; a player only accepts it
+        self.assertEqual(len(self.kc.calls), before)
+        out = self.p.act("party-accept", {"peer": "house", "nick": "doomguy"})
+        cm = json.loads(self.kc.calls[-1][1])
+        self.assertEqual(cm["data"], {"peer": "house", "ports": "", "nick": "doomguy"})
+        self.assertIn("as doomguy", out["message"])
+        self.assertIn("a view through your eyes", out["message"])
+        img = "localhost/emesh-doom:12.3.0-abcdef012345"
+        self.kc.replies = [{"items": []}, {"data": {"peer": "house", "nick": "doomguy"}}]   # no game pod yet, then its consent
+        with patch.object(self.p, "get", return_value=[{"peer": "house", "status": "active: ports 10666/UDP"}]):
+            self.p.act("play-start", {"peer": "house", "image": img})
+        pod = self.kc.calls[-1][1].decode()
+        self.assertIn('"doom.house.svc.cluster.local", "10666", "doomguy"', pod)
+        self.assertNotIn('"alice"', pod)
+        self.kc.replies = [{"items": []}, {"data": {"peer": "house"}}]      # an accept from before #120: no nickname, no game
+        with patch.object(self.p, "get", return_value=[{"peer": "house", "status": "active: ports 10666/UDP"}]):
+            with self.assertRaises(player.PlayerError) as e:
+                self.p.act("play-start", {"peer": "house", "image": img})
+        self.assertEqual(e.exception.code, "no-nick")
+
     def test_keys_are_only_the_games_and_go_to_the_own_pod(self):
         for bad in ({"down": ["`"]}, {"down": ["Enter"]}, {"down": ["a"]}, {"text": "kill"}, {"down": ["ArrowUp"] * 9}, {"down": "ArrowUp"}):
             with self.assertRaises(player.PlayerError) as e:

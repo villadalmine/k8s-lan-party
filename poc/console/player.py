@@ -37,6 +37,7 @@ import server  # noqa: E402
 NAME = re.compile(r"[a-z][a-z0-9-]{1,19}")
 ENDPOINT_TTL = 3   # seconds a spectator's or game client's (pod IP, secret) is reused before the API is asked again
 PEER = re.compile(r"[a-z][a-z0-9-]{1,19}")
+NICK_RESERVED = re.compile(r"(?:robot|watch)-.*|host|house|lh|cp|n1|n2")   # #120: never a robot's, a spectator's or the host's name
 PORT_LIST = re.compile(r"[0-9]{1,5}/(?:TCP|UDP)(?:,[0-9]{1,5}/(?:TCP|UDP))*")
 NEBULA_PATH = re.compile(r"(?<![\w.-])/etc/nebula(?:/[^\s\"'<>]*)?")
 DOOM_IMAGE = re.compile(r"localhost/emesh-doom:12\.3\.0-[a-f0-9]{12}")
@@ -397,6 +398,17 @@ class Player:
             raise PlayerError(404, kind + "-unavailable", what + " is not ready")
         return addr.compressed, token
 
+    def _house_nick(self) -> str:
+        """The nickname the player's consent to the house recorded (#120); none, or a bad one: no game in the house."""
+        try:
+            cm = self._run(["get", "configmap", "party-house", "-n", self.namespace, "-o", "json"])
+        except PlayerError:
+            cm = {}
+        nick = ((cm or {}).get("data") or {}).get("nick", "")
+        if not isinstance(nick, str) or not NAME.fullmatch(nick) or NICK_RESERVED.fullmatch(nick) or nick == self.name:
+            raise PlayerError(409, "no-nick", "accept the house match again with a nickname: it is played and shown under it")
+        return nick
+
     def _pod(self, name: str):
         data = self._run(["get", "pods", "-n", self.namespace, "-o", "json"])
         return next((pod for pod in data.get("items", []) if pod.get("metadata", {}).get("name") == name), None)
@@ -445,7 +457,7 @@ class Player:
             conn.close()
 
     def act(self, verb: str, body):
-        allowed = {"peer", "ports"} if verb.startswith("party-") else {"peer", "image"}
+        allowed = {"peer", "ports", "nick"} if verb.startswith("party-") else {"peer", "image"}
         if not isinstance(body, dict) or set(body) - allowed:
             raise PlayerError(400, "bad-body", "send only the fields for this action")
         peer = body.get("peer", "")
@@ -487,8 +499,10 @@ class Player:
             if self._play_pods():
                 raise PlayerError(409, "play-exists", "stop the game you play before starting another")
             env = {**os.environ, "WATCH_TOKEN": secrets.token_hex(32)}
+            # #120: in the house match (broadcast) the player is their nickname, the one their consent recorded, never their player name
+            in_game = self._house_nick() if peer == "house" else self.name
             try:
-                rendered = subprocess.run([str(POC / "doom" / "pod.sh"), "player", image, peer, self.name],
+                rendered = subprocess.run([str(POC / "doom" / "pod.sh"), "player", image, peer, in_game],
                                           capture_output=True, timeout=10, check=False, env=env)
             except (OSError, subprocess.TimeoutExpired):
                 raise PlayerError(502, "player", "could not prepare the game client") from None
@@ -518,9 +532,22 @@ class Player:
             if not isinstance(ports, str) or len(ports) > 256 or (ports and (not PORT_LIST.fullmatch(ports) or
                     any(not 0 < int(p.split("/")[0]) < 65536 for p in ports.split(",")))):
                 raise PlayerError(400, "bad-ports", "ports must be comma-separated port/TCP or port/UDP values")
+            nick = body.get("nick", "")
+            if peer == "house":
+                if verb != "party-accept":
+                    raise PlayerError(400, "bad-peer", "the house invites you; you accept it")
+                if not isinstance(nick, str) or not NAME.fullmatch(nick) or NICK_RESERVED.fullmatch(nick) or nick == self.name:
+                    raise PlayerError(400, "bad-nick", "the house match is broadcast under a nickname of yours: a-z, 0-9 and -, 2 to 20, "
+                                                       "starting with a letter; not your player name, not robot-* or watch-*")
+            elif nick:
+                raise PlayerError(400, "bad-nick", "a nickname is for the house match only")
+            data = {"peer": peer, "ports": ports, **({"nick": nick} if peer == "house" else {})}
             cm = {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "party-" + peer,
-                  "labels": {"edge-mesh/party-consent": "yes"}}, "data": {"peer": peer, "ports": ports}}
+                  "labels": {"edge-mesh/party-consent": "yes"}}, "data": data}
             self._run(["apply", "-n", self.namespace, "-f", "-"], stdin=json.dumps(cm).encode())
+            if peer == "house":
+                return {"message": f"consent recorded for the house match, as {nick}: it is broadcast on the public page (/live); your "
+                                   "nickname and a view through your eyes are shown there, never your player name. Leave it to end that."}
             return {"message": f"consent recorded for {peer}; the host opens the party after both sides agree"}
         if verb == "party-leave":
             if peer and (not isinstance(peer, str) or not PEER.fullmatch(peer)):

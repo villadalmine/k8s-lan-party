@@ -118,21 +118,28 @@ case "$cmd" in
     fi
     exit "$rc" ;;
   party)
-    verb="${2:-}"; peer="${3:-}"; ports=""; [ "${4:-}" != --ports ] || ports="${5:-}"
+    verb="${2:-}"; peer="${3:-}"; ports=""; nick=""; shift 3 2>/dev/null || shift $#
+    while [ $# -gt 0 ]; do case "$1" in --ports) ports="${2:-}"; shift 2 ;; --nick) nick="${2:-}"; shift 2 ;; *) echo "unknown option: $1"; exit 2 ;; esac; done
     case "$verb" in
       invite|accept)
-        printf '%s' "$peer" | grep -Eqx '[a-z][a-z0-9-]{1,19}' || { echo "usage: edge-mesh party invite|accept <player> [--ports 10666/UDP,8080/TCP]"; exit 2; }
+        printf '%s' "$peer" | grep -Eqx '[a-z][a-z0-9-]{1,19}' || { echo "usage: edge-mesh party invite|accept <player> [--ports 10666/UDP,8080/TCP] | accept house --nick <nickname>"; exit 2; }
         [ -z "$ports" ] || printf '%s' "$ports" | grep -Eqx '[0-9]{1,5}/(TCP|UDP)(,[0-9]{1,5}/(TCP|UDP))*' || { echo "--ports: a list like 10666/UDP,8080/TCP"; exit 2; }
-        printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: party-%s, labels: {edge-mesh/party-consent: "yes"}}\ndata: {peer: "%s", ports: "%s"}\n' \
-          "$peer" "$peer" "$ports" | "$0" kubectl apply -f - >/dev/null || exit $?
+        if [ "$peer" = house ]; then   # #120: the house shows you by a nickname you choose, never your player name
+          [ "$verb" = accept ] || { echo "the house invites you; you accept it: edge-mesh party accept house --nick <nickname>"; exit 2; }
+          me=$(sed -n 's/^ *namespace: *play-//p' "${KUBECONFIG:-/etc/edge-mesh/kubeconfig}" 2>/dev/null | head -n1)
+          printf '%s' "$nick" | grep -Eqx '[a-z][a-z0-9-]{1,19}' && ! printf '%s' "$nick" | grep -Eqx '(robot|watch)-.*|host|house|lh|cp|n1|n2' &&
+            [ "$nick" != "$me" ] || { echo "the house match is broadcast under a nickname of yours: edge-mesh party accept house --nick <nickname> (a-z, 0-9 and -, 2 to 20, starting with a letter; not your player name, not robot-* or watch-*)"; exit 2; }
+        elif [ -n "$nick" ]; then echo "--nick is for the house match only"; exit 2; fi
+        printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: party-%s, labels: {edge-mesh/party-consent: "yes"}}\ndata: {peer: "%s", ports: "%s"%s}\n' \
+          "$peer" "$peer" "$ports" "${nick:+, nick: \"$nick\"}" | "$0" kubectl apply -f - >/dev/null || exit $?
         echo "party with $peer: your consent is recorded; it opens once $peer agrees too (the host's next tick); see: edge-mesh party list"
-        [ "$peer" != house ] || echo "the house match is BROADCAST on the public page (/live): anyone can watch it, you in it. Leave it with: edge-mesh party leave house" ;;
+        [ "$peer" != house ] || echo "the house match is BROADCAST on the public page (/live): anyone can watch it, you in it, as $nick: your nickname and a view through your eyes are shown there, never your player name. Leave it with: edge-mesh party leave house" ;;
       leave)
         if [ -n "$peer" ]; then "$0" kubectl delete configmap "party-$peer" --ignore-not-found >/dev/null || exit $?
         else "$0" kubectl delete configmaps -l edge-mesh/party-consent >/dev/null || exit $?; fi
         echo "left: the host closes the party at its next tick" ;;
-      list) "$0" kubectl get configmaps -l edge-mesh/party-consent -o 'custom-columns=PEER:.data.peer,PORTS:.data.ports,STATUS:.metadata.annotations.edge-mesh/party-status' ;;
-      *) echo "usage: edge-mesh party invite|accept <player> [--ports P/TCP,...] | leave [<player>] | list"; exit 2 ;;
+      list) "$0" kubectl get configmaps -l edge-mesh/party-consent -o 'custom-columns=PEER:.data.peer,PORTS:.data.ports,NICK:.data.nick,STATUS:.metadata.annotations.edge-mesh/party-status' ;;
+      *) echo "usage: edge-mesh party invite|accept <player> [--ports P/TCP,...] | accept house --nick <nickname> | leave [<player>] | list"; exit 2 ;;
     esac ;;
   console)
     shift

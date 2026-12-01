@@ -96,3 +96,47 @@ class KubectlWrapperTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(SH and os.name == "posix", "needs sh on Linux or macOS")
+class HouseNickname(unittest.TestCase):
+    """#120: the house match is broadcast under a nickname the player chooses, never the player name; the consent says so."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        b = self.tmp / "bin"
+        b.mkdir()
+        (b / "ip").write_text('#!/bin/sh\necho "    inet 10.77.0.5/24 scope global nebula1"\n')
+        (b / "kubectl").write_text(f'#!/bin/sh\necho "$*" >>{self.tmp}/calls\ncat >>{self.tmp}/stdin\n')
+        for f in b.iterdir():
+            f.chmod(0o755)
+        self.kc = self.tmp / "kubeconfig"
+        self.kc.write_text(KUBECONFIG)
+
+    def party(self, *args):
+        env = {"PATH": f"{self.tmp / 'bin'}:/usr/bin:/bin", "KUBECONFIG": str(self.kc)}
+        r = subprocess.run([SH, str(HERE / "edge-mesh"), "party", *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        stdin = (self.tmp / "stdin").read_text() if (self.tmp / "stdin").exists() else ""
+        return r.returncode, r.stdout, stdin
+
+    def test_the_house_needs_a_nickname_and_records_it(self):
+        code, out, cm = self.party("accept", "house", "--nick", "doomguy")
+        self.assertEqual(code, 0, out)
+        self.assertIn('data: {peer: "house", ports: "", nick: "doomguy"}', cm)
+        self.assertIn("as doomguy: your nickname and a view through your eyes are shown there, never your player name", out)
+
+    def test_no_nickname_or_a_bad_one_records_nothing(self):
+        for args in ((), ("--nick", "alice"), ("--nick", "robot-a"), ("--nick", "watch-me"), ("--nick", "host"),
+                     ("--nick", "Doom Guy"), ("--nick", "x"), ("--nick", "a" * 21), ("--nick", "a;id")):
+            with self.subTest(args=args):
+                code, out, cm = self.party("accept", "house", *args)
+                self.assertEqual((code, cm), (2, ""), out)
+                self.assertIn("not your player name", out)
+
+    def test_a_nickname_is_for_the_house_only_and_other_parties_are_unchanged(self):
+        self.assertEqual(self.party("accept", "bob", "--nick", "doomguy")[0], 2)
+        code, out, cm = self.party("accept", "bob", "--ports", "10666/UDP")
+        self.assertEqual(code, 0, out)
+        self.assertIn('data: {peer: "bob", ports: "10666/UDP"}', cm)
+        self.assertNotIn("BROADCAST", out)
