@@ -9,33 +9,56 @@ case "$HOST" in doom.play-*.svc.cluster.local|doom.house.svc.cluster.local) ;; *
 case "$PORT" in 10666) ;; *) echo "watch client only supports the consented Odamex port" >&2; exit 2 ;; esac
 [[ "$TARGET" =~ ^[a-z][a-z0-9-]{1,19}$ && "$WATCHER" =~ ^[a-z][a-z0-9-]{1,19}$ && "$NAME" =~ ^[a-z][a-z0-9-]{1,29}$ ]] || { echo "invalid Doom player name" >&2; exit 2; }
 [[ "${WATCH_TOKEN:-}" =~ ^[a-f0-9]{64}$ ]] || { echo "watch token missing or invalid" >&2; exit 2; }
-export DISPLAY=:99 SDL_AUDIODRIVER=dummy HOME=/tmp
-mkdir -p /tmp/doom
-rm -f /tmp/doom/* /tmp/.odamex/odamex.log
-Xvfb :99 -screen 0 320x200x24 -nolisten tcp >/tmp/doom/xvfb.log 2>&1 & XVFB=$!
-cd /opt/odamex
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +cl_name "$NAME" +spy "$TARGET" -connect "$HOST:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
-STREAM=
-cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
+export DISPLAY=:99 SDL_AUDIODRIVER=dummy HOME="${WATCH_HOME:-/tmp}"   # Odamex keeps its log under $HOME; the tests point it elsewhere
+mkdir -p "$HOME/doom"
+rm -f "$HOME"/doom/*
+Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$HOME/doom/xvfb.log" 2>&1 & XVFB=$!
+cd "${ODAMEX_DIR:-/opt/odamex}"
+LOG="$HOME/.odamex/odamex.log"
+GAME= STREAM=
+cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$GAME" ] || kill "$GAME" 2>/dev/null || true; kill "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
-t=0
-until grep -q 'Requesting server state' /tmp/.odamex/odamex.log 2>/dev/null && grep -q '^MAP[0-9][0-9]:' /tmp/.odamex/odamex.log 2>/dev/null; do
-  kill -0 "$GAME" 2>/dev/null || { echo "Odamex exited before connecting" >&2; exit 1; }
-  sleep 1; t=$((t + 1)); [ "$t" -lt "${CONNECT_WAIT:-40}" ] || { echo "spectator did not connect in ${CONNECT_WAIT:-40}s" >&2; exit 1; }
-done
-# A newly connected client is a spectator and stays one: nothing types `join`. No keyboard at all: `+spy <player>` on the command line
-# sets the name Odamex follows, and it applies it again on connecting and on every respawn (CL_CheckDisplayPlayer, cl_main.cpp of 12.3.0).
+# One Odamex spectator following $TARGET. A newly connected client is a spectator and stays one: nothing types `join`. No keyboard at
+# all: `+spy <player>` on the command line sets the name Odamex follows, applied on connecting and on the spectator's own respawn
+# (CL_CheckDisplayPlayer, cl_main.cpp of 12.3.0), but not when the followed player leaves and comes back: the house's robots reconnect
+# every 10 minutes, and a spectator that followed once stayed for days on a fixed spot (the week demo, 528 reconnects). So when the
+# target joins again the spectator connects again; the virtual screen and the frame stream stay up (they read the display, not the game).
 # Typing in the console with xdotool lost keys and sent the text to chat (`<SPEC> watch-host: ers`, the Dell run of 124c098).
-t=0
-until grep -q "$NAME has connected" /tmp/.odamex/odamex.log 2>/dev/null; do   # the server's announcement, as every player sees it
-  sleep 1; t=$((t + 1)); [ "$t" -lt 10 ] || { echo "the server did not announce the spectator $NAME" >&2; exit 1; }
-done
-t=0
-until grep -q "Following player '$TARGET'" /tmp/.odamex/odamex.log 2>/dev/null; do
-  sleep 1; t=$((t + 1)); [ "$t" -lt 10 ] || { echo "Odamex did not accept spectator target" >&2; exit 1; }
-done
-python3 /usr/local/bin/watch_stream.py & STREAM=$!
+spectate() {
+  rm -f "$LOG"   # the game's log is appended to: an old session's lines would look like this one's
+  ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +cl_name "$NAME" +spy "$TARGET" -connect "$HOST:$PORT" >"$HOME/doom/client.out" 2>&1 & GAME=$!
+  local t=0
+  until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
+    kill -0 "$GAME" 2>/dev/null || { echo "Odamex exited before connecting" >&2; return 1; }
+    sleep 1; t=$((t + 1)); [ "$t" -lt "${CONNECT_WAIT:-40}" ] || { echo "spectator did not connect in ${CONNECT_WAIT:-40}s" >&2; return 1; }
+  done
+  t=0
+  until grep -q "$NAME has connected" "$LOG" 2>/dev/null; do   # the server's announcement, as every player sees it
+    sleep 1; t=$((t + 1)); [ "$t" -lt 10 ] || { echo "the server did not announce the spectator $NAME" >&2; return 1; }
+  done
+  t=0
+  until grep -q "Following player '$TARGET'" "$LOG" 2>/dev/null; do
+    sleep 1; t=$((t + 1)); [ "$t" -lt 10 ] || { echo "Odamex did not accept spectator target" >&2; return 1; }
+  done
+}
+# how many times the target joined the game since this connection began following it (a join while connecting is counted too)
+joins() { awk -v t="$TARGET joined the game" '/^Following player /{n=0} index($0, t) == 1 {n++} END{print n+0}' "$LOG" 2>/dev/null || echo 0; }
+spectate || exit 1
+python3 "${STREAM_PY:-/usr/local/bin/watch_stream.py}" & STREAM=$!
 echo "watch client $NAME: following $TARGET; authenticated frame stream on pod port 17777"
-while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do sleep 2; done
+while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do
+  sleep 2
+  [ "$(joins)" -gt 0 ] || continue
+  echo "watch client $NAME: $TARGET joined again; connecting again to follow"
+  kill "$GAME" 2>/dev/null || true; wait "$GAME" 2>/dev/null || true
+  # the server may still hold the old connection under the same name for a while (the week demo: "did not connect in 40s" twice in an
+  # hour): try again after a pause before giving up, so the page keeps its frames instead of waiting for the pod's restart backoff
+  ok=; for wait_s in "${REJOIN_WAIT:-2}" "${RETRY_WAIT:-10}" "$(( ${RETRY_WAIT:-10} * 2 ))"; do
+    sleep "$wait_s"
+    if spectate; then ok=1; break; fi
+    kill "$GAME" 2>/dev/null || true; wait "$GAME" 2>/dev/null || true
+  done
+  [ -n "$ok" ] || exit 1
+done
 echo "watch client $NAME: spectator or frame stream exited"
 exit 1

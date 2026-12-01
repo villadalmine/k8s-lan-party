@@ -142,6 +142,9 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
    sends only its SHA-256; to rotate it, delete the token file and run it again); the house (`mesh host house
    init|start|stop|open|close|status|frame|down`: its server, two robots `robot-a` and `robot-b`, its spectator following `robot-a`; quota
    `house_quota_*` of pool.yaml, by default 2000m, 1536 MiB, 6 pods) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
+   Odamex's `+spy` follows a player on connecting, not when that player leaves and comes back, and the robots reconnect every 10 minutes:
+   from #120 the spectator connects again each time its player joins the game again (the virtual screen and the frame stream stay up;
+   `poc/test_watch_client.py`). Before, the week demo's camera followed `robot-a` once and then stood on one spot for days.
 4. The player console: the house match section (Join, Leave) and the house's game card with Play.
 5. `make poc-live` on Incus: a page server, the host, the house with robots, the streamer; a visitor sees changing frames; panic makes it
    offline; a visitor joins, accepts the house and plays (LV05, LV08 on the lab).
