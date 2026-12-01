@@ -228,12 +228,12 @@ features:
     description: the host console's daemon (one local API, docs/CONSOLE.md) with the CLI and a web console as its clients - the same commands, output and exit codes, one engine lock and one audit line per action; the web console on the loopback only, behind a token; the tick, a lease's end and panic never depend on it
     layer: admission
     user_facing: true
-    releases: ["v0.4.0-poc", "v0.6.0-poc"]
+    releases: ["v0.4.0-poc", "v0.6.0-poc", "v0.8.0-poc"]
     learn:
       concept: "One control API in front of the tools: every client (a terminal, a web page, a bot) goes through the same checks, the same lock and the same audit log."
       analogy: "One reception desk for the whole building: whichever door you come in by, you sign the same book and get the same answers."
       real_world: "The Kubernetes API server in front of etcd, or a cloud provider's API under its console, its CLI and its SDKs."
-      seen_in: "v0.4.0-poc: the host approves carol and then presses panic from the web console; each is a job of the console daemon with a plan, a confirmation and one audit line."
+      seen_in: "v0.4.0-poc: the host approves carol and then presses panic from the web console; each is a job of the console daemon with a plan, a confirmation and one audit line. v0.8.0-poc: a bot takes the live page off the air and back through the same API (poc-doom DM38)."
     proven_by:
       - {suite: poc-console, steps: [K01, K02, K10-K26]}
       - {suite: poc-doom, steps: [DM27, DM33, DM38]}
@@ -311,12 +311,12 @@ features:
     description: the live page (#113, docs/LIVE-PAGE.md) - the house match, the host's own Doom game on its own machine with two robots and whoever accepts the house's party, is shown on /live of the public page; a streamer on the host pushes its spectator's frames outbound with its own token; the page keeps the last one in memory, limits viewers and has no visitor input; panic takes it offline; join and play goes through the ask flow and the player's own console
     layer: admission
     user_facing: true
-    releases: ["v0.7.0-poc"]
+    releases: ["v0.7.0-poc", "v0.8.0-poc"]
     learn:
       concept: "Broadcast only what everyone in it agreed to, and push it out from the inside: the public side never connects in and keeps nothing."
       analogy: "A shop window that shows the house band playing: the band chose the window, and the street sees through the glass but cannot walk in."
       real_world: "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it."
-      seen_in: "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows."
+      seen_in: "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38)."
     proven_by:
       - {suite: poc-doom, steps: [DM34-DM38]}
     paths: [poc/page/live.py, poc/page/streamer.py, poc/page/autolive.py, poc/page/static/live.js, poc/page/deploy/emesh-live-*.service]
@@ -327,6 +327,7 @@ features:
     description: the panel (#119, docs/PANEL.md) - what the proofs of concept under the game are doing now (nodes on the mesh, the kubelets' CPU and memory, WireGuard, namespaces, parties, games, admission), read from the running cluster by mesh host panel as counts and states only, each next to its feature's learn block on /live; sent to the public page inside the puller's report only when the host's profile config publishes it; a profile is an allowlist that off only narrows
     layer: admission
     user_facing: true
+    releases: ["v0.8.0-poc"]
     learn:
       concept: "Observability as a product: show what the platform is doing from real reads only, as aggregates that name nobody, and say 'not live' rather than guess."
       analogy: "A stadium scoreboard: everyone sees the score and the clock, nobody sees the players' phone numbers, and a blank board means it is off, not 0-0."

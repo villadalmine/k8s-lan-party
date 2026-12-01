@@ -67,6 +67,15 @@
    ]
   },
   {
+   "name": "The console's API for bots",
+   "what": "docs/CONSOLE-BOTS.md: how the host's own bot or agent drives the demo through the console's API, the same API the CLI and the web console use: the socket or an SSH tunnel plus the console token, the reads (live, panel, status, page, verbs), a verb as a job, a verb with a plan and a confirmation, in Python. The live switch is its example: live-off and live-on, and GET /verbs lists what the bot's role may call. It also says what a bot cannot do: there is no narrower role than the console's yet.",
+   "why": "The host's infra and agents see and switch the live page without custom scripts, and every job they run is in the same audit log as the host's.",
+   "command": "GET /api/v1/live\nGET /api/v1/verbs\nPOST /api/v1/actions/live-off\nPOST /api/v1/actions/live-on   (a plan, then its confirm token)",
+   "issues": [
+    119
+   ]
+  },
+  {
    "name": "The panel",
    "what": "What is running right now, next to the idea it shows: machines and players' machines, WireGuard and node encryption, the pool, CPU and memory of the ready machines, parties, games and the house, admission since the host began. Integers and yes/no only, from one allowlist (panelspec.py) that the host sends and the page checks.",
    "why": "The match is not just a game: the panel shows the platform under it, with real numbers or none.",
@@ -80,6 +89,15 @@
    "what": "poc/panel.yaml: public, self-hosted or host; off can only take fields away; an unknown key or field is refused; publish is no in the repository, and the host profile is never published.",
    "why": "Someone running the project on their own gets the same panel, limited by their own config.",
    "command": "python3 poc/panel.py --config poc/panel.yaml check",
+   "issues": [
+    119
+   ]
+  },
+  {
+   "name": "Fixed on the way to the release",
+   "what": "Nothing here was in a published release; each was found before the tag. Turned on in public, the panel counted the players' own machines by a label the nodes do not have and showed 0: it counts every machine that is not the host's own (trust=own). The reviews of the live switch: a crash of live auto is not taken for a refused token, its unit no longer restarts without a token or after the page refused it, live-off skips the engine's lock and the console's queue, the switch holds for every streamer and survives house down, and a failed test run no longer leaves it off. make regression on a storage pool whose use the host does not report (an NFS share) skips that one check and says so, instead of marking every Incus suite NOT RUN.",
+   "why": "Found by turning the panel on in public, by the independent review of each pull request, and by running the release's regression with the lab's machines on a NAS-backed pool: real numbers or none, and a demo that stays up.",
+   "command": "mesh host panel --json\nmake regression ONLY=poc-doom",
    "issues": [
     119
    ]
