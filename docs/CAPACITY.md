@@ -4,25 +4,29 @@ Every feature that needs CPU or memory adds a row here, **measured, not the limi
 costs and what it buys. It answers "do I need a bigger machine for this?" for whoever hosts or joins (#143).
 
 How a row is measured: the pod's own cgroup (`/sys/fs/cgroup/cpu.stat`, `usage_usec` twice, 10 or 20 s apart), on a running match. Memory
-is not measured yet: the rows give the limits it runs under. The host's machine of the week demo (`hostpc`) is an Incus VM with 2 vCPUs
-and 2.8 GiB.
+is not measured yet (the pods' memory limits are in the quota paragraph below). Two machines are both called `hostpc`, so each row says
+which: **week** is the week demo's host machine (an Incus VM, 2 vCPUs, 2.8 GiB, with the rest of the week demo on the same Dell), **lab**
+is poc-doom's (a fresh Incus VM, 2 vCPUs, on the same Dell, during a regression run). The same pod costs differently on each.
 
 ## The house match (the live page)
 
 | Configuration | CPU | What it buys | Measured |
 | :- | :- | :- | :- |
-| The Odamex server (`doom-server`), whole pod | 34m | the match | 2026-12-01, hostpc, 10 s |
-| A robot (`pattern`), whole pod, Odamex at its default 60 frames a second | 187-202m | a player in the match | 2026-12-01, hostpc, 10 s |
-| The /live spectator (`doom-watch-house`), whole pod (Xvfb, Odamex, the frame stream), default 60 frames a second | 190m | one view on /live | 2026-12-01, hostpc, 10 s |
-| A spectator's Xvfb and Odamex only (a throwaway pod), `+vid_maxfps 0` (no cap) | 298m (its 300m limit) | the same view, drawn as fast as the CPU allows | 2026-12-01, hostpc, 20 s |
-| The same, `+vid_maxfps 35` (Doom's own tic rate) | 72m (three runs: 72, 73, 77m) | the same view: every reader takes 12 or fewer frames a second | 2026-12-01, hostpc, 20 s |
+| The Odamex server (`doom-server`), whole pod | 34m | the match | 2026-12-01, week, 10 s |
+| A robot (`pattern`), whole pod, Odamex at its default 60 frames a second | 187-202m | a player in the match | 2026-12-01, week, 10 s |
+| The /live spectator (`doom-watch-house`), whole pod (Xvfb, Odamex, the frame stream), default 60 frames a second | 190m | one view on /live | 2026-12-01, week, 10 s |
+| The host's spectator (`doom-watch-romero`), whole pod, default 60 frames a second | 298m (its 300m limit) | one view in the host console | before #144, lab, DM29, 20 s |
+| The same, `+vid_maxfps 35` | 184m | the same view | 2026-12-01, lab, DM29 on `7d22c30`, 20 s |
+| A spectator's Xvfb and Odamex only (a throwaway pod), `+vid_maxfps 0` (no cap) | 298m (its 300m limit) | the same view, drawn as fast as the CPU allows | 2026-12-01, week, 20 s |
+| The same, `+vid_maxfps 35` (Doom's own tic rate) | 72m (three runs: 72, 73, 77m) | the same view: every reader takes 12 or fewer frames a second | 2026-12-01, week, 20 s |
 
 Odamex 12.3.0 raises any `vid_maxfps` below 35 to 35 (`client/src/v_video.cpp`), so 35 is the lowest cap it has: the runs asked for 10
 and 4 ran at 35 (the 73 and 77m above).
 
-The whole spectator pod (Xvfb, Odamex, the frame stream), poc-doom's DM29 on the lab (Incus VMs, `hostpc` 2 vCPU): **298m** at Odamex's
-default of 60 frames a second, before #144; **184m** with `+vid_maxfps 35` (2026-12-01, run on `7d22c30`, 20 s). The frame stream and the
-virtual screen are the rest: the next thing to measure, if views must get cheaper.
+Compare a row only with a row of the same machine: on the lab, the cap took a whole spectator pod from 298m to 184m (DM29); on the
+week machine, Xvfb and Odamex alone went from 298m to 72m. The rest of the lab's 184m is the frame stream and the virtual screen: the
+next thing to measure if views must get cheaper. The week machine's whole pod with the cap is measured once the cap reaches the week
+demo.
 
 Since #144 every Odamex client (spectators, robots, a player's own game) runs with `+vid_maxfps 35`; `poc/test_watch_client.py` checks it.
 
