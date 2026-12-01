@@ -94,9 +94,9 @@
    ]
   },
   {
-   "name": "Fixed in this release",
-   "what": "The panel counted the players' own machines by a label the nodes do not have and showed 0: it counts every machine that is not the host's own (trust=own) now. The live switch's test read the HTTP status as part of the answer, and a failed run left the switch off: both fixed. House close no longer waits for a player's pod that panic already removed. make regression checks a storage pool on the NAS, where the use is not reported, instead of failing it. The live auto unit stops restarting when it has no token or the page refused it.",
-   "why": "Found turning the panel on in public and running the full regression on the NAS: real numbers or none, and a demo that stays up.",
+   "name": "Fixed on the way to the release",
+   "what": "Nothing here was in a published release; each was found before the tag. Turned on in public, the panel counted the players' own machines by a label the nodes do not have and showed 0: it counts every machine that is not the host's own (trust=own). The reviews of the live switch: a crash of live auto is not taken for a refused token, its unit no longer restarts without a token or after the page refused it, live-off skips the engine's lock and the console's queue, the switch holds for every streamer and survives house down, and a failed test run no longer leaves it off. make regression on a storage pool whose use the host does not report (an NFS share) skips that one check and says so, instead of marking every Incus suite NOT RUN.",
+   "why": "Found by the independent review of each pull request and by running the release's regression with the lab's machines on a NAS-backed pool: real numbers or none, and a demo that stays up.",
    "command": "mesh host panel --json\nmake regression ONLY=poc-doom",
    "issues": [
     119
