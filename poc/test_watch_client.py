@@ -95,6 +95,11 @@ class WatchClientFollowsAgain(unittest.TestCase):
             self.assertEqual(len(launches), 1, f)
             self.assertIn("+vid_maxfps 35 ", launches[0], f)
 
+    def test_the_server_has_room_for_four_players_and_four_spectators(self):
+        # #120: spectators are clients, not players; with the default 4 clients the house's views left no room for a player (DM36)
+        server = (SCRIPT.parent / "server.sh").read_text()
+        self.assertIn("+sv_maxplayers 4 +sv_maxclients 8 ", server)
+
     def test_a_player_that_timed_out_is_followed_again(self):
         with tempfile.TemporaryDirectory() as d:
             out, runs = self.run_client(Path(d), 8, SCENARIO="timeout")

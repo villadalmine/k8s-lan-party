@@ -18,13 +18,19 @@ and 2.8 GiB.
 | The same, `+vid_maxfps 35` (Doom's own tic rate) | 72m (three runs: 72, 73, 77m) | the same view: every reader takes 12 or fewer frames a second | 2026-12-01, hostpc, 20 s |
 
 Odamex 12.3.0 raises any `vid_maxfps` below 35 to 35 (`client/src/v_video.cpp`), so 35 is the lowest cap it has: the runs asked for 10
-and 4 ran at 35 (the 73 and 77m above). The whole spectator pod with the cap, the frame stream included, is measured by the lab's DM29.
+and 4 ran at 35 (the 73 and 77m above).
+
+The whole spectator pod (Xvfb, Odamex, the frame stream), poc-doom's DM29 on the lab (Incus VMs, `hostpc` 2 vCPU): **298m** at Odamex's
+default of 60 frames a second, before #144; **184m** with `+vid_maxfps 35` (2026-12-01, run on `7d22c30`, 20 s). The frame stream and the
+virtual screen are the rest: the next thing to measure, if views must get cheaper.
 
 Since #144 every Odamex client (spectators, robots, a player's own game) runs with `+vid_maxfps 35`; `poc/test_watch_client.py` checks it.
 
 The house's quota (`house_quota_*` of pool.yaml, defaults in `poc/watcher.py`): 2400m of CPU limits and 2048 MiB (2000m and 1536 MiB
 before #120), 4 GiB of ephemeral storage (3 GiB before). Server, two robots and a spectator for each (#120) take 1700m, 1536 MiB and 2.5 GiB of limits, leaving room for one pod's restart; `mesh host house start` applies the quota to a house made before.
 Before #120, with one spectator: 1400m and 1280 MiB.
+
+The Odamex server holds 8 clients since #120 (`sv_maxclients 8`; its default 4 counts spectators too): 4 players and up to 4 views.
 
 ## Still to measure
 
