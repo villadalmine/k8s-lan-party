@@ -17,7 +17,9 @@ echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
 Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
 sleep 2
 cd /opt/odamex || exit 4
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +cl_name "$NAME" -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
+# +vid_maxfps 35 (Doom's own tic rate): uncapped, Odamex draws as fast as it can on the virtual screen and one client used 298m of CPU;
+# capped, 72m (hostpc of the week demo, 2026-12-01, #143). Nobody sees more than 35 frames a second of it.
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
 cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; }

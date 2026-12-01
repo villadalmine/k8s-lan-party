@@ -17,7 +17,9 @@ Xvfb :99 -screen 0 320x200x24 -nolisten tcp >/tmp/doom/xvfb.log 2>&1 & XVFB=$!
 sleep 2
 IP=$(getent ahostsv4 "$HOST" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOST"
 cd /opt/odamex
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +cl_name "$NAME" -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
+# +vid_maxfps 35 (Doom's own tic rate): uncapped, Odamex draws as fast as it can on the virtual screen and one client used 298m of CPU;
+# capped, 72m (hostpc of the week demo, 2026-12-01, #143). Nobody sees more than 35 frames a second of it.
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
 STREAM=
 cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
