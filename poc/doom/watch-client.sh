@@ -15,8 +15,9 @@ rm -f "$HOME"/doom/*
 Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$HOME/doom/xvfb.log" 2>&1 & XVFB=$!
 cd "${ODAMEX_DIR:-/opt/odamex}"
 LOG="$HOME/.odamex/odamex.log"
-GAME= STREAM=
-cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$GAME" ] || kill "$GAME" 2>/dev/null || true; kill "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
+GAME= STREAM= PAUSE=
+cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$GAME" ] || stop_game; [ -z "$PAUSE" ] || kill "$PAUSE" 2>/dev/null || true; kill "$XVFB" 2>/dev/null || true; }   # no bare `wait`: run from the TERM trap during another wait, bash spins in it
+pause() { sleep "$1" & PAUSE=$!; wait "$PAUSE" || true; PAUSE=; }   # a stop (TERM) interrupts a pause at once, not when the sleep ends
 trap cleanup EXIT
 trap 'exit 143' INT TERM   # a pod being deleted stops here, even inside the reconnect's retries (cleanup runs on EXIT)
 # One Odamex spectator following $TARGET. A newly connected client is a spectator and stays one: nothing types `join`. No keyboard at
@@ -59,14 +60,14 @@ spectate || exit 1
 python3 "${STREAM_PY:-/usr/local/bin/watch_stream.py}" & STREAM=$!
 echo "watch client $NAME: following $TARGET; authenticated frame stream on pod port 17777"
 while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do
-  sleep 2
+  pause 2
   [ "$(back)" -gt 0 ] || continue
   echo "watch client $NAME: $TARGET joined again; connecting again to follow"
   stop_game
   # the server may still hold the old connection under the same name for a while (the week demo: "did not connect in 40s" twice in an
   # hour): try again after a pause before giving up, so the page keeps its frames instead of waiting for the pod's restart backoff
   ok=; for wait_s in "${REJOIN_WAIT:-2}" "${RETRY_WAIT:-10}" "$(( ${RETRY_WAIT:-10} * 2 ))"; do
-    sleep "$wait_s"
+    pause "$wait_s"
     if spectate; then ok=1; break; fi
     stop_game
   done

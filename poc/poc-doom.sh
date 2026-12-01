@@ -455,12 +455,15 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   echo "house frames: $(wc -c <"$OUTD/house1.jpg") and $(wc -c <"$OUTD/house2.jpg") bytes"
   ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg" || return 1
   # #120: robot-a leaves and joins again (as it does every 10 minutes); the spectator follows it again, its frames keep changing
-  local joins; joins=$(house_log | grep -c "robot-a joined the game")
+  # Removing the pod does not take robot-a out of the game at once: the server holds a silent client for 65 s (odasrv 12.3.0), and a
+  # robot that connects meanwhile is renamed robot-a2. So the new robot starts once the server said robot-a timed out.
+  local joins conns; joins=$(house_log | grep -c "robot-a joined the game"); conns=$(house_log | grep -c "watch-host has connected")
+  gone() { house_log | grep -q "robot-a timed out\|robot-a disconnected"; }
   rejoined() { [ "$(house_log | grep -c "robot-a joined the game")" -gt "$joins" ]; }
   refollowed() { HouseK logs doom-watch-house 2>/dev/null | grep -q "robot-a joined again; connecting again to follow" &&
-    [ "$(house_log | grep -c "watch-host has connected")" -ge 2 ]; }
-  HouseK delete pod doom-bot-a --wait=true --timeout=90s >/dev/null && "$MESH" host house start >/dev/null &&
-    wait_for 180 rejoined && wait_for 90 refollowed && sleep 5 && "$MESH" host house frame >"$OUTD/house3.jpg" && sleep 2 &&
+    [ "$(house_log | grep -c "watch-host has connected")" -gt "$conns" ]; }
+  HouseK delete pod doom-bot-a --wait=true --timeout=90s >/dev/null && wait_for 120 gone && "$MESH" host house start >/dev/null &&
+    wait_for 180 rejoined && ! house_log | grep -q "robot-a2" && wait_for 90 refollowed && sleep 5 && "$MESH" host house frame >"$OUTD/house3.jpg" && sleep 2 &&
     "$MESH" host house frame >"$OUTD/house4.jpg" && ! cmp -s "$OUTD/house3.jpg" "$OUTD/house4.jpg" &&
     [ "$(HouseK get pod doom-watch-house -o jsonpath='{.status.containerStatuses[0].restartCount}')" = 0 ] &&
     echo "robot-a joined again: the spectator connected again and follows it, without a restart; its frames change" || return 1

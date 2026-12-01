@@ -39,6 +39,7 @@ FAKE_ODAMEX = textwrap.dedent("""\
         other) printf '%s\\n' "robot-b disconnected. (1 FRAGS, 2 DEATHS)" "robot-b has connected." "robot-b joined the game." >>"$log" ;;
       esac
     fi
+    [ -z "${IGNORE_TERM:-}" ] || trap '' TERM   # a game that ignores SIGTERM (SDL turns it into a quit event it may never handle)
     exec sleep 600
     """)
 
@@ -48,7 +49,8 @@ class WatchClientFollowsAgain(unittest.TestCase):
         bin_ = home / "bin"
         bin_.mkdir()
         for name, body in (("odamex", FAKE_ODAMEX), ("Xvfb", '#!/bin/sh\necho x >>"$HOME/xvfb-runs"\nexec sleep 600\n'),
-                           ("stream.py", "import os, time\nopen(os.environ['HOME'] + '/stream-runs', 'a').write('s\\n')\ntime.sleep(600)\n")):
+                           ("stream.py", "import os, time\nopen(os.environ['HOME'] + '/stream-runs', 'a').write('s\\n')\n"
+                                         "time.sleep(float(os.environ.get('STREAM_EXIT', '600')))\n")):
             f = bin_ / name
             f.write_text(body)
             f.chmod(0o755)
@@ -119,6 +121,19 @@ class WatchClientFollowsAgain(unittest.TestCase):
             self.assertIn("could not follow robot-a again", out)
             self.assertEqual(int((Path(d) / "runs").read_text()), 4, out)   # the first and three tries
 
+    def test_a_game_that_ignores_term_does_not_keep_the_pod_up(self):
+        # the frame stream dies while the game runs: the script ends, and its cleanup kills a game deaf to SIGTERM within seconds
+        with tempfile.TemporaryDirectory() as d:
+            proc = self.start(Path(d), IGNORE_TERM="1", STREAM_EXIT="1")
+            t = time.monotonic()
+            out = proc.communicate(timeout=20)[0]
+            self.assertLess(time.monotonic() - t, 12, out)
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("spectator or frame stream exited", out)
+            alive = subprocess.run(["pgrep", "-f", f"{d}/bin/odamex|sleep 600"], capture_output=True, text=True).stdout.split()
+            self.assertFalse([p for p in alive if Path(f"/proc/{p}/environ").exists() and d.encode() in Path(f"/proc/{p}/environ").read_bytes()],
+                             "the game outlived the script")
+
     def test_a_stop_during_the_retries_stops_at_once(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
@@ -129,11 +144,12 @@ class WatchClientFollowsAgain(unittest.TestCase):
                 return int(f.read_text() or 0) if f.is_file() else 0
             while time.monotonic() < deadline and runs_now() < 2:
                 time.sleep(0.2)
+            time.sleep(2.5)   # the second try failed (its game exited at once, seen within 1 s): the script is in its 5 s pause
             runs = int((home / "runs").read_text())
             t = time.monotonic()
             proc.send_signal(signal.SIGTERM)   # the pod is deleted while the script waits between tries
             out = proc.communicate(timeout=10)[0]
-            self.assertLess(time.monotonic() - t, 3, out)
+            self.assertLess(time.monotonic() - t, 2, out)
             self.assertEqual(proc.returncode, 143, out)
             self.assertEqual(int((home / "runs").read_text()), runs, "no game started after the stop: " + out)
 
