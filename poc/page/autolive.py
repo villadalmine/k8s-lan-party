@@ -6,7 +6,7 @@ It runs on the HOST, in the foreground (a systemd unit, `emesh-live-auto.service
 
 - asks the cluster's API server whether it is ready (`kc get --raw /readyz`);
 - when it is, and the operator has made the house once (`mesh host house init`: the namespace `house` exists), makes sure the house's
-  match runs: if one of its four pods is missing it runs `mesh host house start` (which only creates what is missing). It never makes
+  match runs: if one of its pods (server, robots, a spectator per robot) is missing it runs `mesh host house start` (which only creates what is missing). It never makes
   the house and never opens it: broadcasting players stays the operator's choice (`house open`) and each player's (their accept);
 - keeps the streamer (`streamer.py run`) running as its child, and starts it again if it stops (with a growing pause: 5 s to 5 min),
   unless the live switch is off (`mesh host live off`, or the console's `live-off`): then it stops the streamer and keeps it stopped,

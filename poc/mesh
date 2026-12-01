@@ -44,8 +44,8 @@
 #   mesh host watch down                   remove the watcher namespace and all in it; its parties close
 #   mesh host house init|start|open|close|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
 #                                          on the live page: `house` (like watch-host: own node, never the control plane), its server, two
-#                                          robots and its spectator; open = it offers a party to every player (each accepts or not); close
-#                                          withdraws the offers (and closes their parties); frame = one JPEG of its spectator
+#                                          robots and a spectator for each (#120); open = it offers a party to every player (each accepts or
+#                                          not); close withdraws the offers (and closes their parties); frame [b] = one JPEG of a spectator
 #   mesh host live start --url <page> [--cacert F] | stop | status [--json]   the streamer (poc/page/streamer.py): the house's frames to
 #                                          the page, outbound only, with the stream token (page-server.sh stream-token makes it)
 #   mesh host panel [--json]               the panel (#119): what the proofs of concept are doing now, counts and states only, as JSON;
@@ -317,6 +317,8 @@ case "$1 ${2:-}" in
       start)
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
         img=$("$POC/doom/build.sh" --name) || exit 1
+        # the house's quota as this version sets it (a house made before #120 had no room for a spectator per robot); apply changes nothing else
+        python3 "$POC/watcher.py" manifests --house --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
         if [ -z "$(k get pod doom-server -n "$h" --ignore-not-found -o name)" ]; then
           "$POC/doom/pod.sh" server "$img" | k apply -n "$h" -f - >/dev/null || exit 1
         fi

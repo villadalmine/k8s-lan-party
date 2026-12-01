@@ -23,7 +23,7 @@ LIVE_DEFAULTS = {
     "live_stale_seconds": 15,           # no frame for this long: offline
     "live_push_per_second": 8,          # the streamer's POSTs: 2 frames a second for each of live_max_views
     "live_reads_per_origin": 4,         # a viewer's frame requests a second
-    "live_reads_total": 120,            # every frame answer a second, all viewers together (about 60 viewers at 2 a second)
+    "live_reads_total": 120,            # every frame answer a second, all viewers together (about 60 viewers of one view, 30 of two)
     "live_viewer_window_seconds": 10,   # a viewer counts while it asked within this
     "live_max_failures": 20,            # wrong stream tokens per origin in live_fail_window_seconds
     "live_fail_window_seconds": 600,

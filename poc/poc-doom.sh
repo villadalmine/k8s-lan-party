@@ -437,7 +437,7 @@ house_joined() { [ "$(house_log | grep -c "$1 joined the game")" -gt 0 ]; }
 house_dump() { # a failed house step says what the house looked like: its pods, Service, the server's and robots' last lines, the streamer's
   echo "---- the house when the step failed"; HouseK get pods,services,endpoints -o wide 2>&1
   echo "-- server log"; house_log 2>&1 | tail -n 15
-  local p; for p in doom-bot-a doom-bot-b doom-watch-house; do echo "-- $p"; HouseK logs "$p" --tail=12 2>&1; done
+  local p; for p in doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b; do echo "-- $p"; HouseK logs "$p" --tail=12 2>&1; done
   echo "-- streamer"; tail -n 15 "$STATE/house/streamer.log" 2>&1; [ ! -f "$STATE/livepage/page.log" ] || { echo "-- page"; tail -n 10 "$STATE/livepage/page.log"; }; }
 dumped() { "$@" || { house_dump; return 1; }; }   # step DMxx "..." dumped <the step's function>
 house_up() { # LV08: house is the host's like watch-host (own node, never the control plane, no credential); its match runs there
@@ -454,9 +454,10 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   sleep 2 && "$MESH" host house frame >"$OUTD/house2.jpg" || return 1
   echo "house frames: $(wc -c <"$OUTD/house1.jpg") and $(wc -c <"$OUTD/house2.jpg") bytes"
   ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg" || return 1
-  # #120: a second spectator follows robot-b (its own in-game name, watch-host-b): its own frames, not robot-a's
+  # #120: a second spectator follows robot-b under its own in-game name (watch-host-b), and Odamex says whom it follows
   wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
-    house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " || return 1
+    house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " &&
+    HouseK exec doom-watch-house-b -- grep -q "Following player 'robot-b'" /tmp/.odamex/odamex.log || return 1
   # #120: robot-a leaves and joins again (as it does every 10 minutes); the spectator follows it again, its frames keep changing
   # Removing the pod does not take robot-a out of the game at once: the server holds a silent client for 65 s (odasrv 12.3.0), and a
   # robot that connects meanwhile is renamed robot-a2. So the new robot starts once the server said robot-a timed out.
@@ -478,7 +479,8 @@ try: r=urllib.request.urlopen(sys.argv[1],timeout=5); sys.stdout.buffer.write(r.
 except urllib.error.HTTPError as e: sys.exit(e.code % 256 or 1)
 except Exception: sys.exit(1)' "$LIVE$1"; }
 live_is() { live_get /api/v1/live | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["live"] is (sys.argv[1] == "on") else 1)' "$1"; }
-live_views() { live_get /api/v1/live | python3 -c 'import json,sys; v=json.load(sys.stdin)["views"]; print(" ".join(f"{x[\"view\"]}:{x[\"name\"]}" for x in v))'; }
+live_views() { live_get /api/v1/live | python3 -c 'import json,sys; print(" ".join("%s:%s" % (x["view"], x["name"]) for x in json.load(sys.stdin)["views"]))'; }
+views_ab() { [ "$(live_views)" = "0:robot-a 1:robot-b" ]; }
 live_players() { live_get /api/v1/live | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["players"] == int(sys.argv[1]) else 1)' "$1"; }
 live_on() { # L3/L4: a page server here (as on the public server, without Caddy) and the streamer, outbound only, with its own token
   local d="$STATE/livepage"; mkdir -p "$d" "$STATE/page"
@@ -494,7 +496,6 @@ live_on() { # L3/L4: a page server here (as on the public server, without Caddy)
   echo "the page's frames: $(wc -c <"$OUTD/live1.jpg") and $(wc -c <"$OUTD/live2.jpg") bytes; /live: $(live_get /live | grep -c 'This match is broadcast') broadcast notice"
   ! cmp -s "$OUTD/live1.jpg" "$OUTD/live2.jpg" && live_get /live | grep -q 'This match is broadcast' && live_players 0 &&
   # #120: one view per house spectator, each named by the in-game name of the player it follows, each with its own picture
-  views_ab() { [ "$(live_views)" = "0:robot-a 1:robot-b" ]; }
   wait_for 30 views_ab || { echo "views: $(live_views)"; return 1; }
   live_get "/api/v1/live/frame?view=1" >"$OUTD/live-b.jpg" && ! cmp -s "$OUTD/live-b.jpg" "$OUTD/live2.jpg" &&
   echo "the page's views: $(live_views)" &&

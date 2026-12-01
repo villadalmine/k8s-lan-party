@@ -40,26 +40,28 @@ sys.path.insert(0, str(HERE.parent))
 import watcher  # noqa: E402
 
 HOUSE, POD = "house", "doom-watch-house"
-VIEW_POD = re.compile(r"doom-watch-house(-[a-z0-9]{1,8})?")   # the house's spectators: view 0 is doom-watch-house, then by name
-MAX_VIEWS = 4                                                 # the page's live_max_views
+VIEW_POD = re.compile(r"doom-watch-house(?:-([bcd]))?")   # the house's spectators; a pod's view is fixed by its name: none 0, -b 1, -c 2, -d 3
+MAX_VIEWS = 4                                              # the page's live_max_views
+ROBOT = re.compile(r"robot-[a-z]")                         # until the players' consent (#120's next PR) a view follows a house robot only (LV05)
 
 
 class Stop(Exception):
     pass
 
 
-def views_of(items: list) -> list[tuple[str, str]]:
-    """(pod, followed player) of the house's running spectators, view 0 (doom-watch-house) first, then by pod name. The followed
-    player is the spectator's own argument (pod.sh watcher: watch-client.sh <server> <port> <follow> <watcher>): an in-game name."""
+def views_of(items: list) -> list[tuple[int, str, str]]:
+    """(view, pod, followed player) of the house's running spectators. A view's number comes from its pod's name, never its place in
+    the list: a spectator that is down leaves its view empty, it never moves another player's eyes under its caption. The followed
+    player is the spectator's own argument (pod.sh watcher: watch-client.sh <server> <port> <follow> <watcher>): a house robot."""
     out = []
     for it in items:
         name = (it.get("metadata") or {}).get("name", "")
         cmd = (((it.get("spec") or {}).get("containers") or [{}])[0].get("command") or [])
-        if not VIEW_POD.fullmatch(name) or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4:
+        m = VIEW_POD.fullmatch(name)
+        if not m or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4 or not ROBOT.fullmatch(str(cmd[3])):
             continue
-        if re.fullmatch(r"[a-z][a-z0-9-]{1,19}", str(cmd[3])):
-            out.append((name, cmd[3]))
-    return sorted(out, key=lambda x: (x[0] != POD, x[0]))[:MAX_VIEWS]
+        out.append(("-bcd".index(m.group(1)) if m.group(1) else 0, name, str(cmd[3])))
+    return sorted(out)
 
 
 class Streamer:
@@ -74,7 +76,7 @@ class Streamer:
         self.players = players or self._players
         self.post = post or self._post
         self.views = views or self._views
-        self.shown: list[tuple[str, str]] = []   # (pod, followed player) per view, read every --check seconds
+        self.shown: list[tuple[int, str, str]] = []   # (view, pod, followed player), read every --check seconds
         self.taps: dict[str, watcher.Tap] = {}
         self.sleep, self.clock = sleep, clock
         self.on_air = None     # None: not said yet; True: frames going; False: the page was told offline
@@ -111,14 +113,16 @@ class Streamer:
             return 0
         return sum(1 for p in rows if isinstance(p, dict) and p.get("player") == HOUSE and str(p.get("status", "")).startswith("active"))
 
-    def _views(self) -> list[tuple[str, str]]:
-        """The house's spectators and the player each follows, from the pods: (pod, in-game name), view 0 first. None readable: []."""
+    def _views(self) -> list[tuple[int, str, str]] | None:
+        """The house's spectators and the player each follows, from the pods: (view, pod, in-game name). Unreadable: None (kept as was)."""
         try:
             r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "get", "pods", "-n", HOUSE, "-o", "json"],
                                capture_output=True, text=True, timeout=30)
-            items = json.loads(r.stdout).get("items", []) if r.returncode == 0 else []
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            return []
+            if r.returncode != 0:
+                return None
+            items = json.loads(r.stdout).get("items", [])
+        except (OSError, ValueError, subprocess.TimeoutExpired, AttributeError):
+            return None
         return views_of(items)
 
     def _tap_fetch(self, pod: str = POD) -> bytes:
@@ -152,7 +156,7 @@ class Streamer:
     # --- the loop -------------------------------------------------------------------------------------------------------
     def step(self) -> None:
         """One frame of each view: read it from its spectator and push it. A frame a spectator cannot give is skipped, never invented."""
-        for view, (pod, name) in enumerate(self.shown[:MAX_VIEWS]):
+        for view, pod, name in self.shown:
             try:
                 frame = self.fetch(pod)
             except (watcher.NoFrame, RuntimeError, OSError, ValueError):
@@ -180,8 +184,9 @@ class Streamer:
                     blocked = self.gate()
                     self.n_players = self.players() if blocked is None else 0
                     if blocked is None:
-                        self.shown = self.views()
-                        for pod in set(self.taps) - {p for p, _ in self.shown}:   # a spectator gone: its channel closed
+                        seen = self.views()
+                        self.shown = self.shown if seen is None else seen   # a failed read keeps the views (and their channels) as they were
+                        for pod in set(self.taps) - {p for _, p, _ in self.shown}:   # a spectator gone: its channel closed
                             self.taps.pop(pod).close()
                     next_check = now + self.a.check
                     if blocked:

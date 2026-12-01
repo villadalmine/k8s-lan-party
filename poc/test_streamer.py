@@ -27,7 +27,7 @@ TOKEN = "stream-token-for-tests-0123456789abcdef"
 class Fake:
     def __init__(self):
         self.posts, self.names, self.gate_says, self.frames = [], [], None, [jpeg(fill=b"f1"), jpeg(fill=b"f2")]
-        self.views = [("doom-watch-house", "robot-a")]
+        self.views = [(0, "doom-watch-house", "robot-a")]
         self.code = 204
         self.fetched = []
 
@@ -74,7 +74,7 @@ class Streamer(Base):
 
     def test_120_one_view_per_spectator_each_named_by_whom_it_follows(self):
         f = Fake()
-        f.views = [("doom-watch-house", "robot-a"), ("doom-watch-house-b", "robot-b")]
+        f.views = [(0, "doom-watch-house", "robot-a"), (1, "doom-watch-house-b", "robot-b")]
         s = self.make(f)
         s.run(once=True)
         self.assertEqual([p for p, _, _ in f.posts], ["/api/v1/live/frame?view=0", "/api/v1/live/frame?view=1"])
@@ -88,10 +88,22 @@ class Streamer(Base):
             return {"metadata": {"name": name}, "status": {"phase": phase},
                     "spec": {"containers": [{"command": ["/usr/local/bin/watch-client.sh", "doom.house", "10666", follow, "host"]}]}}
         items = [pod("doom-watch-house-b", "robot-b"), pod("doom-server", "x"), pod("doom-watch-house", "robot-a"),
-                 pod("doom-watch-house-c", "robot-c", "Pending"), pod("doom-watch-house-d", "Bad Name"), pod("doom-watch-romero", "romero")]
-        self.assertEqual(st.views_of(items), [("doom-watch-house", "robot-a"), ("doom-watch-house-b", "robot-b")])
-        many = [pod(f"doom-watch-house-{c}", f"robot-{c}") for c in "abcdefg"]
-        self.assertEqual(len(st.views_of(many)), st.MAX_VIEWS)
+                 pod("doom-watch-house-c", "robot-c", "Pending"), pod("doom-watch-house-d", "Bad Name"), pod("doom-watch-romero", "romero"),
+                 pod("doom-watch-house-e", "robot-e"), pod("doom-watch-house-x1", "robot-x")]
+        self.assertEqual(st.views_of(items), [(0, "doom-watch-house", "robot-a"), (1, "doom-watch-house-b", "robot-b")])
+        # a view's number is its pod's, not its place: with view 0 down, robot-b stays view 1 (never robot-b under robot-a's caption)
+        self.assertEqual(st.views_of(items[:1]), [(1, "doom-watch-house-b", "robot-b")])
+        # until the players' consent (#120's next PR) only a house robot is shown, whatever a spectator follows (LV05)
+        self.assertEqual(st.views_of([pod("doom-watch-house", "petersen")]), [])
+
+    def test_120_a_failed_read_of_the_pods_keeps_the_views(self):
+        f = Fake()
+        s = self.make(f)
+        s.run(once=True)
+        f.views = None                                                            # the cluster did not answer
+        self.t[0] += 11
+        s.run(once=True)
+        self.assertEqual(s.shown, [(0, "doom-watch-house", "robot-a")])
 
     def test_a_missing_frame_is_skipped(self):
         f = Fake()
