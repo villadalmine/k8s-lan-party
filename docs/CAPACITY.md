@@ -30,15 +30,17 @@ demo.
 
 Since #144 every Odamex client (spectators, robots, a player's own game) runs with `+vid_maxfps 35`; `poc/test_watch_client.py` checks it.
 
-The house's quota (`house_quota_*` of pool.yaml, defaults in `poc/watcher.py`): 2400m of CPU limits and 2048 MiB (2000m and 1536 MiB
-before #120), 4 GiB of ephemeral storage (3 GiB before). Server, two robots and a spectator for each (#120) take 1700m, 1536 MiB and 2.5 GiB of limits, leaving room for one pod's restart; `mesh host house start` applies the quota to a house made before.
-Before #120, with one spectator: 1400m and 1280 MiB.
+The house's quota (`house_quota_*` of pool.yaml, defaults in `poc/watcher.py`): 3000m of CPU limits, 2560 MiB, 10 pods and 5 GiB of
+ephemeral storage. Server, two robots, a spectator for each and one for each of two players (#120) take 2300m, 2048 MiB and 3.5 GiB of
+limits, leaving room for one pod's restart; `mesh host house start` applies the quota to a house made before. Each player's view costs
+what a spectator costs (the rows above: about 184m on the lab with the cap). Before #120, with one spectator: 1400m and 1280 MiB in a
+2000m and 1536 MiB quota.
 
 The Odamex server holds 8 clients since #120 (`sv_maxclients 8`; its default 4 counts spectators too): 4 players and up to 4 views.
 
 ## Still to measure
 
-- Views per player on /live (#120): how many spectators fit on a 2-vCPU host machine.
+- The house's whole CPU with four views (two robots, two players) on a 2-vCPU host machine: the week demo once a player joins it.
 - Robot brains (#128): each profile's CPU per robot (`reflex` at a few frames a second, the detector, V-JEPA 2 on CPU and RAM) and what a
   GPU node changes (#139, #142).
 - A warning from `mesh host house start` when the house's quota is larger than what the host's machine can give.

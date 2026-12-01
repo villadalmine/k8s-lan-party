@@ -42,7 +42,9 @@ import watcher  # noqa: E402
 HOUSE, POD = "house", "doom-watch-house"
 VIEW_POD = re.compile(r"doom-watch-house(?:-([bcd]))?")   # the house's spectators; a pod's view is fixed by its name: none 0, -b 1, -c 2, -d 3
 MAX_VIEWS = 4                                              # the page's live_max_views
-ROBOT = re.compile(r"robot-[a-z]")                         # until the players' consent (#120's next PR) a view follows a house robot only (LV05)
+ROBOT = re.compile(r"robot-[a-z]")                         # views 0 and 1 (doom-watch-house, -b) follow the house's robots
+NICK = re.compile(r"[a-z][a-z0-9-]{1,14}")                 # views 2 and 3 (-c, -d) follow a player who accepted the house, by nickname (#120)
+NOT_A_NICK = re.compile(r"(?:robot|watch)-.*|host|house|lh|cp|n1|n2")
 
 
 class Stop(Exception):
@@ -52,15 +54,19 @@ class Stop(Exception):
 def views_of(items: list) -> list[tuple[int, str, str]]:
     """(view, pod, followed player) of the house's running spectators. A view's number comes from its pod's name, never its place in
     the list: a spectator that is down leaves its view empty, it never moves another player's eyes under its caption. The followed
-    player is the spectator's own argument (pod.sh watcher: watch-client.sh <server> <port> <follow> <watcher>): a house robot."""
+    player is the spectator's own argument (pod.sh watcher: watch-client.sh <server> <port> <follow> <watcher>): a house robot in views 0
+    and 1, a player's nickname in views 2 and 3 (the host makes those only for players who accepted the house, poc/mesh)."""
     out = []
     for it in items:
         name = (it.get("metadata") or {}).get("name", "")
         cmd = (((it.get("spec") or {}).get("containers") or [{}])[0].get("command") or [])
         m = VIEW_POD.fullmatch(name)
-        if not m or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4 or not ROBOT.fullmatch(str(cmd[3])):
+        if not m or (it.get("status") or {}).get("phase") != "Running" or len(cmd) < 4 or (it.get("metadata") or {}).get("deletionTimestamp"):
             continue
-        out.append(("-bcd".index(m.group(1)) if m.group(1) else 0, name, str(cmd[3])))
+        view, follow = ("-bcd".index(m.group(1)) if m.group(1) else 0), str(cmd[3])
+        if not (ROBOT.fullmatch(follow) if view < 2 else NICK.fullmatch(follow) and not NOT_A_NICK.fullmatch(follow)):
+            continue
+        out.append((view, name, follow))
     return sorted(out)
 
 

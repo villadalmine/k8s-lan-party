@@ -79,6 +79,36 @@ next_ip() { # first free Nebula IP from .5 up (1 lighthouse, 2 control plane, 3 
   local net=${LH_NEB%.*} i=5; while [ -d "$STATE/bundles/ip-$i" ] || grep -qs "NODE_IP=$net.$i\$" "$STATE"/bundles/*/join.env; do i=$((i+1)); done; echo "$net.$i"
 }
 
+house_views_sync() { # #120: a spectator per player in the house match (views -c and -d: the server holds 4 players, the robots are two),
+  # following their nickname; a player who left, or whose nickname changed, loses theirs. Only while the house runs (its spectator token).
+  local h=house pod=doom-watch-house HD="$STATE/house" img tok want have s nick who
+  [ -n "$(k get namespace "$h" --ignore-not-found -o name 2>/dev/null)" ] || return 0
+  # fails closed (PR #147 review): no house running, or who plays unknown, and the players' views go rather than stay stale
+  want=""; [ -s "$HD/spectator.token" ] && want=$(python3 "$POC/party.py" house-views --config "${POOL_CONFIG:-$POC/pool.yaml}" \
+    --bundles "$STATE/bundles" --nebula-cert "$CACHE/nebula-cert" --kc "$POC/kc") || want=""
+  img=$(k get pod "$pod" -n "$h" -o jsonpath='{.spec.containers[0].image}' 2>/dev/null) || img=""   # the robots' spectator's image
+  have=""
+  for s in c d; do   # the spectator follows the 4th argument of its command (pod.sh watcher)
+    nick=$(k get pod "$pod-$s" -n "$h" --ignore-not-found -o jsonpath='{.spec.containers[0].command[3]}' 2>/dev/null)
+    [ -n "$nick" ] || continue
+    if printf '%s\n' "$want" | awk -v n="$nick" '$1 == n {f=1} END {exit !f}'; then have="$have $nick:$s"
+    else k delete pod "$pod-$s" -n "$h" --ignore-not-found --wait=false >/dev/null && echo "house: $nick left the house match: its view is off"; fi
+  done
+  [ -n "$want" ] && [ -n "$img" ] || return 0
+  tok=$(cat "$HD/spectator.token")
+  printf '%s\n' "$want" | while read -r nick who; do
+    [ -n "$nick" ] || continue
+    case " $have" in *" $nick:"*) continue ;; esac
+    for s in c d; do
+      case "$have" in *":$s"*) continue ;; esac
+      [ -z "$(k get pod "$pod-$s" -n "$h" --ignore-not-found -o name)" ] || continue   # still going away
+      WATCH_TOKEN="$tok" "$POC/doom/pod.sh" watcher "$img" "$h" "host-$s" "$nick" "$s" | k apply -n "$h" -f - >/dev/null &&
+        echo "house: a view through $nick's eyes is on (/live)"
+      have="$have $nick:$s"; break
+    done
+  done
+}
+
 party_sync() { # the host's half of a party: open what both agreed to, close the rest (poc/party.py); prints only what changed
   python3 "$POC/party.py" reconcile --quiet --config "${POOL_CONFIG:-$POC/pool.yaml}" --bundles "$STATE/bundles" \
     --nebula-cert "$CACHE/nebula-cert" --kc "$POC/kc" "$@"
@@ -221,7 +251,7 @@ case "$1 ${2:-}" in
     lock=""; [ "$verb" != panic ] || lock="--engine-lock=$STATE/mesh.lock"   # panic: the switch first, then the engine's lock (admission.py)
     rc=0; python3 "$POC/admission.py" --state "$STATE/admission" --config "${POOL_CONFIG:-$POC/pool.yaml}" --mesh "$POC/mesh" ${lock:+"$lock"} "$sub" "$@" || rc=$?
     # the tick also reconciles the parties (a consent made since the last one, a lease that ended); its own result is the tick's
-    if [ "$sub ${1:-}" = "auto --once" ]; then party_sync 2>/dev/null || true; fi
+    if [ "$sub ${1:-}" = "auto --once" ]; then party_sync 2>/dev/null || true; house_views_sync 2>/dev/null || true; fi
     exit "$rc" ;;
   "host party")
     sub="${3:-list}"; shift; shift; [ $# -eq 0 ] || shift
@@ -321,7 +351,7 @@ case "$1 ${2:-}" in
         python3 "$POC/watcher.py" manifests --house --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
         # start only makes what is missing: a pod of an older image keeps running (its image may be the only one the node has: the pods never
         # pull). Said, so the host upgrades it: an older server holds 4 clients, which two robots and their spectators fill (#120).
-        old=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$img" '$1 ~ /^doom-(server|bot-[ab]|watch-house(-b)?)$/ && $2 != i {print $1}')
+        old=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$img" '$1 ~ /^doom-(server|bot-[ab]|watch-house(-[bcd])?)$/ && $2 != i {print $1}')
         if [ -n "$old" ]; then node=$(k get pod doom-server -n "$h" -o jsonpath='{.spec.nodeName}' 2>/dev/null)
           echo "house: these pods run an older image than $img: $(echo $old). The pods never pull: to upgrade, build the tarball (poc/doom/build.sh prints its path last), copy it to the house's node ${node:-<the node of doom-server>} and import it there (sudo k3s ctr -n k8s.io images import <the tarball>), then: mesh host house stop && mesh host house start (docs/LIVE-PAGE.md)" >&2
         fi
@@ -334,7 +364,7 @@ case "$1 ${2:-}" in
         done
         # one spectator per robot (#120): the live page shows each as a view named by the player it follows; one token for the house's spectators
         if [ ! -s "$HD/spectator.token" ]; then
-          k delete pod "$pod" "$pod-b" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null || exit 1   # a token lost: its spectators go with it
+          k delete pod "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null || exit 1   # a token lost: its spectators go with it
           mkdir -p "$HD"; chmod 700 "$HD"; (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' >"$HD/spectator.token")
         fi
         tok=$(cat "$HD/spectator.token")
@@ -342,16 +372,17 @@ case "$1 ${2:-}" in
           [ -n "$(k get pod "$pod${sfx:+-$sfx}" -n "$h" --ignore-not-found -o name)" ] ||
             WATCH_TOKEN="$tok" "$POC/doom/pod.sh" watcher "$img" "$h" "host${sfx:+-$sfx}" "robot-$b" "$sfx" | k apply -n "$h" -f - >/dev/null || exit 1
         done
-        echo "house: the match runs (server, robots robot-a and robot-b, the spectators $pod following robot-a and $pod-b following robot-b; frames: mesh host house frame [b])" ;;
+        echo "house: the match runs (server, robots robot-a and robot-b, the spectators $pod following robot-a and $pod-b following robot-b; frames: mesh host house frame [b])"
+        house_views_sync || true ;;   # the players who accepted get theirs now, not at the next tick
       stop)
-        k delete pod doom-server doom-bot-a doom-bot-b "$pod" "$pod-b" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
+        k delete pod doom-server doom-bot-a doom-bot-b "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
           k delete service doom -n "$h" --ignore-not-found >/dev/null || exit 1
         rm -f "$HD/spectator.token"; echo "house: the match stopped (the offers stay as they are: mesh host house close withdraws them)" ;;
       open|close)
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
         if [ "$sub" = open ]; then k label namespace "$h" edge-mesh/house-open=yes --overwrite >/dev/null || exit 1
         else k label namespace "$h" edge-mesh/house-open- >/dev/null 2>&1 || true; fi
-        party_sync
+        party_sync; house_views_sync || true
         if [ "$sub" = open ]; then echo "house: open - every player is offered a party with the house (broadcast on the live page); each accepts with: edge-mesh party accept house --nick <nickname> (shown under it on /live, never their player name)"
         else echo "house: closed - the offers are withdrawn and the parties with the house closed"; fi ;;
       status)

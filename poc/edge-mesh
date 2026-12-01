@@ -134,8 +134,8 @@ case "$cmd" in
           me=$(tr -d '\r' <"${KUBECONFIG:-/etc/edge-mesh/kubeconfig}" 2>/dev/null | sed -n 's/^ *namespace: *"\{0,1\}play-\([a-z0-9-]*\)"\{0,1\} *$/\1/p' | head -n1)
           [ -n "$me" ] || { echo "edge-mesh: your player name is not in the kubeconfig (namespace: play-<name>), so the nickname cannot be checked against it"; exit 2; }
           case "$nick" in *[!a-z0-9-]*|"") nick_ok=no ;; *) nick_ok=yes ;; esac   # one line only: grep -x matches per line
-          [ "$nick_ok" = yes ] && printf '%s' "$nick" | grep -Eqx '[a-z][a-z0-9-]{1,19}' && ! printf '%s' "$nick" | grep -Eqx '(robot|watch)-.*|host|house|lh|cp|n1|n2' &&
-            [ "$nick" != "$me" ] || { echo "the house match is broadcast under a nickname of yours: edge-mesh party accept house --nick <nickname> (a-z, 0-9 and -, 2 to 20, starting with a letter; not your player name, not robot-* or watch-*)"; exit 2; }
+          [ "$nick_ok" = yes ] && printf '%s' "$nick" | grep -Eqx '[a-z][a-z0-9-]{1,14}' && ! printf '%s' "$nick" | grep -Eqx '(robot|watch)-.*|host|house|lh|cp|n1|n2' &&
+            [ "$nick" != "$me" ] || { echo "the house match is broadcast under a nickname of yours: edge-mesh party accept house --nick <nickname> (a-z, 0-9 and -, 2 to 15 (the game keeps 15), starting with a letter; not your player name, not robot-* or watch-*)"; exit 2; }
         elif [ -n "$nick" ]; then echo "--nick is for the house match only"; exit 2; fi
         printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: party-%s, labels: {edge-mesh/party-consent: "yes"}}\ndata: {peer: "%s", ports: "%s"%s}\n' \
           "$peer" "$peer" "$ports" "${nick:+, nick: \"$nick\"}" | "$0" kubectl apply -f - >/dev/null || exit $?
