@@ -134,6 +134,10 @@ The live page should not need anyone to start it. **`mesh host live auto --url <
 - **The cluster answers** (`kc get --raw /readyz`): if one of the house's pods (server, two robots, a spectator for each) is missing it runs `mesh host house start`, which
   creates only what is missing. It **never makes or opens a house**: `house init` (once) and `house open` stay the operator's choice, and
   each player's accept stays theirs. With no house it says so and shows nothing.
+- **The parties and the players' views (#152).** Then, while the house runs, it runs `mesh host house sync` at every check: the
+  parties (a player's `party accept house --nick ...` or `leave`, a close, the in-game name check of #148) and the players' views (#120)
+  move within one check, with nobody typing a tick. It prints only what changed (the unit's journal). It is **never the admission
+  tick**: no lease ends, no player is expelled, no machine is removed (below).
 - **The streamer** runs as its child. It looks at it at each check: a dead one starts again at the next check after a pause of 5 s,
   doubling up to 5 min (short again once one has lived a minute), so within 30 s to 60 s at first. A streamer the page refused (a wrong
   stream token, exit 4) is not started again, and the unit does not restart on it: that needs `page-server.sh stream-token`.
@@ -150,6 +154,23 @@ while **the match, the players and the demo keep running**: off the air is not d
 console's API (CONSOLE.md) they are `live-off` (no confirmation: going off the air is always safe) and `live-on` (a plan, then a
 confirmation, because players in the house are broadcast), and `GET /api/v1/live` reads the switch and whether the streamer runs. The
 host's own bots use exactly these calls ([CONSOLE-BOTS.md](CONSOLE-BOTS.md)). Lab: `poc-doom` DM38; unit tests `poc/test_autolive.py`.
+
+**What runs on its own, and what does not (#152).** Self-hosting, you run up to two loops; the page needs only the first.
+
+| Loop | Runs | What it moves | What it never does |
+| :--- | :--- | :--- | :--- |
+| `mesh host live auto` (the unit `emesh-live-auto`, every 30 s) | the live page | the house's pods, the streamer, the parties, the players' views, who plays under which name | admit, expel, remove a machine, make or open the house |
+| `mesh host auto --once` (your timer, every minute: [HOST-YOUR-OWN.md](HOST-YOUR-OWN.md)) | admission (B1) | burn, approve with auto on, warn, expel leases that ended or (with `idle_kick_seconds`) idle; it also syncs the parties and views | it is optional: without it, places are yours to approve and reap |
+
+An expel kicks the player: their token, their node, their namespace, and `machine_rm` (a machine of the local simulation is its VM,
+deleted). So turn on the admission timer only when you want leases to end on their own; the live page does not need it. With both, a
+`house sync` and a tick can run in the same minute: each takes the engine's lock (`mesh.lock`), so they run one after the other.
+
+**Install it** (once, as the user that owns the clone): copy `poc/page/deploy/emesh-live-auto.service` to `/etc/systemd/system/`, fill
+in the user, the clone, `EMESH_STATE` and the page's address, then `sudo systemctl daemon-reload && sudo systemctl enable --now
+emesh-live-auto`; `journalctl -u emesh-live-auto -f` shows each change (a party opened, a view made, a client kicked). Before: the page
+(PUBLIC-PAGE.md), its stream token (`page-server.sh stream-token`), and the house made once (`mesh host house init`, then `house open`
+when players may be broadcast). Lab: `poc-doom` DM38; unit tests `poc/test_autolive.py`.
 
 **Under the match, the platform.** The same page shows what the proofs of concept under the game are doing now (nodes on the mesh,
 encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](PANEL.md).

@@ -42,10 +42,11 @@
 #   mesh host watch status --json --read-only   the host's parties and spectators, without reconciling (the host console)
 #   mesh host watch frame <owner>          one JPEG of that spectator on stdout, through the API server (D7: the host's own views only)
 #   mesh host watch down                   remove the watcher namespace and all in it; its parties close
-#   mesh host house init|start|open|close|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
+#   mesh host house init|start|open|close|sync|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
 #                                          on the live page: `house` (like watch-host: own node, never the control plane), its server, two
 #                                          robots and a spectator for each (#120); open = it offers a party to every player (each accepts or
-#                                          not); close withdraws the offers (and closes their parties); frame [b] = one JPEG of a spectator
+#                                          not); close withdraws the offers (and closes their parties); sync = the parties and the players' views now
+#                                          (live auto runs it every check, #152: never the admission tick); frame [b] = one JPEG of a spectator
 #   mesh host live start --url <page> [--cacert F] | stop | status [--json]   the streamer (poc/page/streamer.py): the house's frames to
 #                                          the page, outbound only, with the stream token (page-server.sh stream-token makes it)
 #   mesh host panel [--json]               the panel (#119): what the proofs of concept are doing now, counts and states only, as JSON;
@@ -378,6 +379,10 @@ case "$1 ${2:-}" in
         k delete pod doom-server doom-bot-a doom-bot-b "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
           k delete service doom -n "$h" --ignore-not-found >/dev/null || exit 1
         rm -f "$HD/spectator.token"; echo "house: the match stopped (the offers stay as they are: mesh host house close withdraws them)" ;;
+      sync)   # #152: one pass of what the live page needs, run by live auto every check: the parties (a house accept, a close; #148 the
+        # in-game names) and the players' views. Never the admission tick: no lease, no machine, no kick of a player is touched here
+        [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
+        rc=0; party_sync || rc=$?; house_views_sync || rc=$?; exit "$rc" ;;
       open|close)
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
         if [ "$sub" = open ]; then k label namespace "$h" edge-mesh/house-open=yes --overwrite >/dev/null || exit 1
