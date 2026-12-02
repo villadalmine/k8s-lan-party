@@ -38,9 +38,22 @@ what a spectator costs (the rows above: about 184m on the lab with the cap). Bef
 
 The Odamex server holds 8 clients since #120 (`sv_maxclients 8`; its default 4 counts spectators too): 4 players and up to 4 views.
 
+## When the host is told "this needs a bigger machine"
+
+`mesh host house start` compares the house's quota (CPU and memory limits) with the allocatable of the nodes the house may run on (trust
+own, not the control plane, Ready; summed when there are several). When the quota is larger it says so, one line, and starts anyway:
+
+    house: its quota (3000m of CPU, 2560 MiB) is more than the machine it runs on can give (hostpc: 2000m, 2843 MiB allocatable). It runs
+    while the pods use less than their limits; if the match stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has
+    what each pod uses)
+
+It never refuses: the quota is limits, and the rows above show the pods using well under them. A 2-vCPU host machine (the lab's and the
+week demo's) is told this. To quiet it on purpose, lower `house_quota_cpu_millis` / `house_quota_memory_mib` in pool.yaml to what the
+machine has; the house then has less room for a restart's overlap. Code: `poc/watcher.py` `capacity`; tests: `poc/test_watcher.py`
+Capacity.
+
 ## Still to measure
 
 - The house's whole CPU with four views (two robots, two players) on a 2-vCPU host machine: the week demo once a player joins it.
 - Robot brains (#128): each profile's CPU per robot (`reflex` at a few frames a second, the detector, V-JEPA 2 on CPU and RAM) and what a
   GPU node changes (#139, #142).
-- A warning from `mesh host house start` when the house's quota is larger than what the host's machine can give.

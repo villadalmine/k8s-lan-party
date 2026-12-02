@@ -350,6 +350,9 @@ case "$1 ${2:-}" in
         img=$("$POC/doom/build.sh" --name) || exit 1
         # the house's quota as this version sets it (a house made before #120 had no room for a spectator per robot); apply changes nothing else
         python3 "$POC/watcher.py" manifests --house --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
+        # #143: said, never refused: the quota is limits, and the pods use less (docs/CAPACITY.md)
+        warn=$(k get nodes -o json | python3 "$POC/watcher.py" capacity --config "${POOL_CONFIG:-$POC/pool.yaml}" 2>/dev/null) || warn=""
+        [ -z "$warn" ] || echo "house: $warn"
         # start only makes what is missing: a pod of an older image keeps running (its image may be the only one the node has: the pods never
         # pull). Said, so the host upgrades it: an older server holds 4 clients, which two robots and their spectators fill (#120).
         old=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$img" '$1 ~ /^doom-(server|bot-[ab]|watch-house(-[bcd])?)$/ && $2 != i {print $1}')

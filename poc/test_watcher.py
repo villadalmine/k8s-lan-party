@@ -45,6 +45,34 @@ class Manifests(unittest.TestCase):
         self.assertEqual(np["ingress"], [{"from": [{"podSelector": {}}]}])
 
 
+class Capacity(unittest.TestCase):
+    """#143: the house's quota against the allocatable of the nodes it may run on; said, never refused."""
+
+    def nodes(self, *specs):
+        items = []
+        for name, cpu, mem, kw in specs:
+            n = node(name, **kw)
+            n.setdefault("status", {})["allocatable"] = {"cpu": cpu, "memory": mem}
+            items.append(n)
+        return {"items": items}
+
+    def test_quantities(self):
+        self.assertEqual([watcher._cpu_millis(x) for x in ("2", "1.5", "1900m", "250000000n", "500000u")], [2000, 1500, 1900, 250, 500])
+        self.assertEqual([watcher._mem_mib(x) for x in ("2843Mi", "2911256Ki", "3Gi", "1G", str(2 ** 30))], [2843, 2843, 3072, 953, 1024])
+
+    def test_a_two_cpu_machine_is_told_and_a_big_one_is_not(self):
+        said = watcher.capacity(self.nodes(("hostpc", "2", "2911256Ki", {})), {})
+        self.assertIn("3000m of CPU, 2560 MiB", said)
+        self.assertIn("hostpc: 2000m, 2843 MiB allocatable", said)
+        self.assertIsNone(watcher.capacity(self.nodes(("big", "8", "16Gi", {})), {}))
+
+    def test_only_the_nodes_the_house_may_use_count_and_the_config_wins(self):
+        n = self.nodes(("cp", "64", "256Gi", {"cp": True}), ("other", "64", "256Gi", {"trust": "rented"}), ("hostpc", "2", "4Gi", {}))
+        self.assertIn("hostpc: 2000m", watcher.capacity(n, {}))
+        self.assertIsNone(watcher.capacity(n, {"house_quota_cpu_millis": 1800}))
+        self.assertIsNone(watcher.capacity({"items": []}, {}), "no node at all: nodes() already says so")
+
+
 class Nodes(unittest.TestCase):
     def test_own_ready_and_not_the_control_plane(self):
         data = {"items": [node("cp", cp=True), node("tainted", taint=True), node("n1", trust="friends"), node("n2", ready="False"),
