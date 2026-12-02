@@ -3,7 +3,8 @@
 Every feature that needs CPU or memory adds a row here, **measured, not the limits**: the configuration, where it was measured, what it
 costs and what it buys. It answers "do I need a bigger machine for this?" for whoever hosts or joins (#143).
 
-How a row is measured: the pod's own cgroup (`/sys/fs/cgroup/cpu.stat`, `usage_usec` twice, 10 or 20 s apart), on a running match. Memory
+How a row is measured: the pod's own cgroup (`/sys/fs/cgroup/cpu.stat`, `usage_usec` twice, 10 to 300 s apart; `throttled_usec` too since
+#121: the share of the time the pod waited on its CPU limit), on a running match. Memory
 is not measured yet (the pods' memory limits are in the quota paragraph below). Two machines are both called `hostpc`, so each row says
 which: **week** is the week demo's host machine (an Incus VM, 2 vCPUs, 2.8 GiB, with the rest of the week demo on the same Dell), **lab**
 is poc-doom's (a fresh Incus VM, 2 vCPUs, on the same Dell, during a regression run). The same pod costs differently on each.
@@ -19,6 +20,8 @@ is poc-doom's (a fresh Incus VM, 2 vCPUs, on the same Dell, during a regression 
 | The same, `+vid_maxfps 35` | 184m | the same view | 2026-12-01, lab, DM29 on `7d22c30`, 20 s |
 | A spectator's Xvfb and Odamex only (a throwaway pod), `+vid_maxfps 0` (no cap) | 298m (its 300m limit) | the same view, drawn as fast as the CPU allows | 2026-12-01, week, 20 s |
 | The same, `+vid_maxfps 35` (Doom's own tic rate) | 72m (three runs: 72, 73, 77m) | the same view: every reader takes 12 or fewer frames a second | 2026-12-01, week, 20 s |
+| A robot, brain `pattern` (#121: the old fixed keys, no screen read), whole pod, `+vid_maxfps 35` | 138m, throttled 0.1% of the time | a player in the match | 2026-12-02, lab, DM40 on `c55bc2d`, 300 s |
+| A robot, brain `reflex` (#121: ffmpeg reads its screen at 5 frames a second, Python decides), whole pod, `+vid_maxfps 35` | 157m, throttled 0.5% of the time | a robot that sees walls, players and its own death (about 19m more than `pattern`) | 2026-12-02, lab, DM40 on `c55bc2d`, 300 s |
 
 Odamex 12.3.0 raises any `vid_maxfps` below 35 to 35 (`client/src/v_video.cpp`), so 35 is the lowest cap it has: the runs asked for 10
 and 4 ran at 35 (the 73 and 77m above).
@@ -55,5 +58,6 @@ Capacity.
 ## Still to measure
 
 - The house's whole CPU with four views (two robots, two players) on a 2-vCPU host machine: the week demo once a player joins it.
-- Robot brains (#128): each profile's CPU per robot (`reflex` at a few frames a second, the detector, V-JEPA 2 on CPU and RAM) and what a
-  GPU node changes (#139, #142).
+- Robot brains (#128): the next profiles' CPU per robot (the detector, V-JEPA 2 on CPU and RAM) and what a GPU node changes (#139,
+  #142); `pattern` and `reflex` are measured above. A robot driven from the browser (#122) costs its brain's plus a `kubectl exec` from the
+  streamer each time the held keys change or every half second while held: to measure.
