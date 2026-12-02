@@ -380,7 +380,7 @@ case "$1 ${2:-}" in
           k delete service doom -n "$h" --ignore-not-found >/dev/null || exit 1
         rm -f "$HD/spectator.token"; echo "house: the match stopped (the offers stay as they are: mesh host house close withdraws them)" ;;
       sync)   # #152: one pass of what the live page needs, run by live auto every check: the parties (a house accept, a close; #148 the
-        # in-game names) and the players' views. Never the admission tick: no lease ends, no player is expelled, no machine is removed (#148 may kick a game client from the house server, nothing more)
+        # in-game names) and the players' views. Never the admission tick: no lease ends, no player is expelled, no machine is removed. The party reconcile is the tick's own: every party, not only the house's
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
         rc=0; party_sync || rc=$?; house_views_sync || rc=$?; exit "$rc" ;;
       open|close)
