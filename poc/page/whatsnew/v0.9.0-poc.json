@@ -1,0 +1,98 @@
+{
+ "version": "v0.9.0-poc",
+ "date": "2026-12-02",
+ "title": "watch the players: a view through each player's eyes, under a nickname, four at once",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.9.0-poc",
+ "summary": "v0.8.0-poc kept the house match on the air with one camera that followed a robot, and that camera stood still after the robot reconnected. v0.9.0-poc shows the match from inside: /live has a view through the eyes of each robot and of each player in the house, up to four at once, each named by the in-game name it follows. A player is broadcast only under a nickname they choose when they accept the house match, never under their player name: the host refuses a nickname that is taken or is another player's name, and keeps a nickname in play for whoever plays under it. A player who did not accept is never shown, and one who leaves loses the view at the next tick. Every Odamex client now draws at Doom's own 35 frames a second, which took a spectator from its 300m CPU limit to about 184m, and the house's quota was measured and written down per configuration. Below, a real poc-doom run of this release.",
+ "issues": [
+  120,
+  143
+ ],
+ "story": {
+  "player": {
+   "title": "The players: in the house match under a nickname, seen through their own eyes",
+   "steps": [
+    "petersen accepts the house match with edge-mesh party accept house --nick eagle-eye: the answer says the match is broadcast, and that her nickname and a view through her eyes are shown, never her player name.",
+    "Without a nickname, or with her player name, the accept is refused before anything is recorded (this run's DM36, off screen).",
+    "carmack asks for eagle-eye too and the host refuses it, taken; he plays as rocket. In this run /live showed robot-a, robot-b, eagle-eye and rocket side by side, and never petersen, carmack or romero, who never accepted (DM36, off screen); then carmack leaves the house."
+   ]
+  },
+  "host": {
+   "title": "The host: a camera per player, made and removed by the tick",
+   "steps": [
+    "mesh host house open offers the house to every player and tells each to accept under a nickname, --nick.",
+    "At every tick the host asks who plays in the house now and gives each player a spectator that follows their nickname: after carmack left, kubectl get pods -n house shows the two robots' views and petersen's, doom-watch-house-c; the server's log names eagle-eye and rocket, never a player name.",
+    "mesh host house close withdraws the offers and closes the parties; the players' views go with them (DM37)."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "The players' screens",
+   "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+  },
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's screen",
+   "caption": "the same run from the host's machine; its house chapters are the offer under a nickname, the house's pods with a player's view, the server's log of nicknames, and the close. carmack's refused nickname and the list of four views ran in this run too, as DM36, off screen."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "carmack's screen during the match",
+   "alt": "A first-person view of a small FreeDM deathmatch map: a marine among corridors, with Doom's health, ammo and frags bar at the bottom.",
+   "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "A view per player",
+   "what": "/live shows up to four views at once: one per house robot, and one per player who accepted the house match (#149). Each is an Odamex spectator on the host that follows one player and is captioned by the in-game name it follows, read from the spectator's own command. The host makes a player's spectator at the tick after the party opens, and removes it at the tick after the player leaves, is closed out or changes nickname; when it cannot tell who plays, the players' views go.",
+   "why": "Viewers watch the match through the players' eyes, not one fixed camera; only players who chose the broadcast are on it.",
+   "command": "mesh host house start\nmesh host house status\nGET /api/v1/live   (views: [{view, name}])",
+   "issues": [
+    120
+   ]
+  },
+  {
+   "name": "Nicknames, never the player name",
+   "what": "The house match is accepted under a nickname: edge-mesh party accept house --nick <nickname>, or the field next to Join in the player's console (#146). It is an in-game name of 2 to 15 characters (Odamex keeps 15), never the player name, robot-*, watch-* or a reserved name. Play in the house runs the game client under it, so the server, its log and the broadcast never carry the player name. The host refuses a nickname that is taken or is a player's name, and holds a nickname in play on the house's side, where no player writes (#149).",
+   "why": "Being on a public page is the player's choice, and what the page shows is a name they picked for it.",
+   "command": "sudo edge-mesh party accept house --nick eagle-eye\nsudo edge-mesh party list   (PEER, PORTS, NICK, STATUS)",
+   "issues": [
+    120
+   ]
+  },
+  {
+   "name": "The camera follows again",
+   "what": "Odamex's +spy follows a player on connecting, not when that player leaves and comes back; the house's robots reconnect every 10 minutes, so the camera stood still. A spectator now watches its own game log and connects again whenever its player returns, trying again after a pause if the server still holds the old connection (#126).",
+   "why": "The views keep showing a player, not an empty corridor, for as long as the match runs.",
+   "command": "mesh host house frame [b|c|d]",
+   "issues": [
+    120
+   ]
+  },
+  {
+   "name": "35 frames a second, measured",
+   "what": "Every Odamex client (spectators, robots, a player's own game) runs with vid_maxfps 35, Doom's own tic rate (#144); at the default 60 a spectator sat at its 300m CPU limit, capped it takes about 184m on the lab. The server holds 8 clients: 4 players and 4 views. docs/CAPACITY.md records, per configuration, what it costs and what it buys, measured on a named machine (#143).",
+   "why": "More views on the same host machine, and a written answer to whether a feature needs a bigger one.",
+   "command": "docs/CAPACITY.md",
+   "issues": [
+    143
+   ]
+  },
+  {
+   "name": "Fixed on the way to the release",
+   "what": "Nothing here was in a published release; each was found before the tag. edge-mesh's party command ended silently under dash (the shell of Ubuntu and Debian) for party list and leave, after a shift past its arguments. A player refused in the house could take back a nickname someone else played under, and nicknames longer than 15 characters were never followed by the camera. A house made before kept its older image without saying so: start now names the pods and the steps to upgrade them.",
+   "why": "Found by the independent reviews of each pull request and by the lab runs on the NAS-backed pool, before any player met them.",
+   "command": "make regression ONLY=\"poc-doom poc-party poc-player\"",
+   "issues": [
+    120
+   ]
+  }
+ ]
+}

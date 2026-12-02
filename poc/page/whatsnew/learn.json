@@ -166,7 +166,7 @@
     "concept": "Mutual consent: a declarative NetworkPolicy opens only after both sides say yes, which is zero trust between tenants.",
     "id": "party",
     "real_world": "Two teams or companies sharing one service for a limited time, with no ticket to the platform team.",
-    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts."
+    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts. v0.9.0-poc: the house's party opens only under a nickname the player chose, and the host refuses carmack's when petersen already plays under it (poc-doom DM36)."
    },
    {
     "analogy": "romero hosts the server; carmack and petersen each cable into his machine, never into each other's.",
@@ -214,7 +214,7 @@
     "concept": "Mutual consent: a declarative NetworkPolicy opens only after both sides say yes, which is zero trust between tenants.",
     "id": "party",
     "real_world": "Two teams or companies sharing one service for a limited time, with no ticket to the platform team.",
-    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts."
+    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts. v0.9.0-poc: the house's party opens only under a nickname the player chose, and the host refuses carmack's when petersen already plays under it (poc-doom DM36)."
    },
    {
     "analogy": "romero hosts the server; carmack and petersen each cable into his machine, never into each other's.",
@@ -237,7 +237,7 @@
     "concept": "Mutual consent: a declarative NetworkPolicy opens only after both sides say yes, which is zero trust between tenants.",
     "id": "party",
     "real_world": "Two teams or companies sharing one service for a limited time, with no ticket to the platform team.",
-    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts."
+    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts. v0.9.0-poc: the house's party opens only under a nickname the player chose, and the host refuses carmack's when petersen already plays under it (poc-doom DM36)."
    },
    {
     "analogy": "romero hosts the server; carmack and petersen each cable into his machine, never into each other's.",
@@ -251,7 +251,7 @@
     "concept": "Broadcast only what everyone in it agreed to, and push it out from the inside: the public side never connects in and keeps nothing.",
     "id": "live-page",
     "real_world": "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it.",
-    "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38)."
+    "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38). v0.9.0-poc: /live shows four views at once, one per robot and one per player in the house, each named by the in-game name it follows; petersen and carmack play under their nicknames eagle-eye and rocket and get a view each, romero who never accepted is never shown (poc-doom DM35-DM37)."
    }
   ],
   "v0.8.0-poc": [
@@ -267,7 +267,7 @@
     "concept": "Broadcast only what everyone in it agreed to, and push it out from the inside: the public side never connects in and keeps nothing.",
     "id": "live-page",
     "real_world": "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it.",
-    "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38)."
+    "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38). v0.9.0-poc: /live shows four views at once, one per robot and one per player in the house, each named by the in-game name it follows; petersen and carmack play under their nicknames eagle-eye and rocket and get a view each, romero who never accepted is never shown (poc-doom DM35-DM37)."
    },
    {
     "analogy": "A stadium scoreboard: everyone sees the score and the clock, nobody sees the players' phone numbers, and a blank board means it is off, not 0-0.",
@@ -275,6 +275,22 @@
     "id": "panel",
     "real_world": "Public status pages and usage dashboards that expose counts and health from inside a private system through an outbound feed, with an allowlist of what may leave.",
     "seen_in": "poc-doom DM39: the running cluster's nodes, CPU, memory and WireGuard read as numbers with no name, and a profile narrowing them."
+   }
+  ],
+  "v0.9.0-poc": [
+   {
+    "analogy": "Two friends at a LAN party agree to plug a cable between their machines; either one can pull it.",
+    "concept": "Mutual consent: a declarative NetworkPolicy opens only after both sides say yes, which is zero trust between tenants.",
+    "id": "party",
+    "real_world": "Two teams or companies sharing one service for a limited time, with no ticket to the platform team.",
+    "seen_in": "v0.3.0-poc: romero invites carmack, carmack accepts, and only then the Doom match starts. v0.9.0-poc: the house's party opens only under a nickname the player chose, and the host refuses carmack's when petersen already plays under it (poc-doom DM36)."
+   },
+   {
+    "analogy": "A shop window that shows the house band playing: the band chose the window, and the street sees through the glass but cannot walk in.",
+    "concept": "Broadcast only what everyone in it agreed to, and push it out from the inside: the public side never connects in and keeps nothing.",
+    "id": "live-page",
+    "real_world": "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it.",
+    "seen_in": "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38). v0.9.0-poc: /live shows four views at once, one per robot and one per player in the house, each named by the in-game name it follows; petersen and carmack play under their nicknames eagle-eye and rocket and get a view each, romero who never accepted is never shown (poc-doom DM35-DM37)."
    }
   ]
  }
