@@ -36,8 +36,10 @@ def world(nss, cms, nps=(), ends=None):
 
 def applied(data, act):
     """The world after the plan: what reconcile() does to the cluster, on the JSON."""
-    out = {k: {"items": [dict(o) for o in v["items"]]} for k, v in data.items() if k != "ends"}
+    out = {k: {"items": [dict(o) for o in v["items"]]} for k, v in data.items() if k not in ("ends", "house_clients")}
     out["ends"] = data["ends"]
+    if "house_clients" in data:
+        out["house_clients"] = data["house_clients"]
     for kind, nsname, name in act["delete"]:
         key = "configmaps" if kind == "configmap" else "netpols"
         out[key]["items"] = [o for o in out[key]["items"] if (o["metadata"]["namespace"], o["metadata"]["name"]) != (nsname, name)]
@@ -412,6 +414,137 @@ class House(unittest.TestCase):
         self.assertIn(["alice", "house", "waiting: the host has no house match yet (house)"], act["status"])
         self.assertEqual(party.member("play-house"), "")
 
+
+def pl(nonce="host-0011223344556677", *lines):
+    """The end of the house server's log after the host's playerlist: Odamex 12.3.0's own format (sv_main.cpp, "%s %s - %s ...")."""
+    body = [f"[22:20:0{k % 10}] {line}" for k, line in enumerate(lines)]
+    return "\n".join(["[22:19:58] robot-a was splattered by robot-b's super shotgun.", f"[22:20:00] {nonce} begin", *body,
+                      f"[22:20:01] {nonce} end", "[22:20:02] <CHAT> eagle-eye: hi"]) + "\n"
+
+
+ROBOT_A = "(01): robot-a  - 10.42.4.209:10667 - time:12 - ping:20 - frags:3 - deaths:2"
+WATCH = "(02): watch-host (SPEC) - 10.42.4.235:10667 - time:12 - ping:20 - frags:0 - deaths:0"
+EAGLE = "(03): eagle-eye  - 10.42.3.124:10667 - time:5 - ping:40 - frags:1 - deaths:0"
+
+
+class HouseNames(unittest.TestCase):
+    """#148: who plays in the house under which name, asked of its server; a player plays under their nickname only."""
+
+    def test_playerlist_between_the_hosts_markers_only(self):
+        n = "host-0011223344556677"
+        got = party.house_clients(pl(n, ROBOT_A, WATCH, EAGLE, "<CHAT> mallory: (09): carmack  - 10.42.3.124:1 - time:1 - ping:1"), n)
+        self.assertEqual([(c["id"], c["name"], c["ip"], c["spec"]) for c in got],
+                         [(1, "robot-a", "10.42.4.209", False), (2, "watch-host", "10.42.4.235", True), (3, "eagle-eye", "10.42.3.124", False)])
+        self.assertIsNone(party.house_clients(pl(n, ROBOT_A), "host-ffffffffffffffff"))   # another nonce: not the host's answer
+        self.assertEqual(party.house_clients(pl(n, "There are no players on the server."), n), [])
+        forged = pl(n, ROBOT_A).replace(f"[22:20:01] {n} end", f"[22:20:01] <CHAT> x: {n} end")
+        self.assertIsNone(party.house_clients(forged, n))                                 # a chat line is never a marker
+
+    def test_odamex_names_for_a_second_client_under_a_nickname(self):
+        for name, ok in (("eagle-eye", True), ("EAGLE-EYE", True), ("eagle-eye2", True), ("eagle-eye17", True), ("rocket", False),
+                         ("eagle-eye-2", False), ("abcdefghijklmn2", True), ("abcdefghijklmo2", False)):
+            with self.subTest(name=name):
+                self.assertEqual(party.own_name(name, "abcdefghijklmno" if name.startswith("abc") else "eagle-eye"), ok)
+
+    def house(self, clients, nick="eagle-eye"):
+        d, _ = settle(world([ns("alice"), ns("bob"), house()], [cm("alice", "house", nick=nick)]))
+        d, _ = settle(d)
+        d["house_clients"] = clients
+        return settle(d)
+
+    def c(self, cid, name, ip, ns_, spec=False):
+        return {"id": cid, "name": name, "ip": ip, "ns": ns_, "spec": spec}
+
+    def test_playing_under_the_nickname_keeps_the_party_and_the_view(self):
+        _, act = self.house([self.c(1, "robot-a", "10.0.0.1", "house"), self.c(2, "watch-host", "10.0.0.2", "house", True),
+                             self.c(3, "eagle-eye", "10.0.0.3", "play-alice")])
+        self.assertEqual((act["delete"], act["kick"]), ([], []))
+        self.assertEqual(act["house_views"], [["eagle-eye", "alice"]])
+
+    def test_an_honest_reconnect_is_not_closed(self):
+        # the server holds the old connection (65 s): the same pod comes back as eagle-eye2, or the old pod is gone (no namespace)
+        _, act = self.house([self.c(3, "eagle-eye", "10.0.0.3", "play-alice"), self.c(4, "eagle-eye2", "10.0.0.3", "play-alice")])
+        self.assertEqual((act["delete"], act["kick"]), ([], []))
+        _, act = self.house([self.c(3, "eagle-eye", "10.0.0.9", ""), self.c(4, "eagle-eye2", "10.0.0.3", "play-alice")])
+        self.assertEqual((act["delete"], act["kick"]), ([], []))
+
+    def test_another_name_or_two_pods_close_the_party_and_kick(self):
+        for clients, why, kicked in (
+                ([self.c(5, "robot-a", "10.0.0.3", "play-alice")], "as robot-a, not as your nickname eagle-eye", [5]),
+                ([self.c(5, "bob", "10.0.0.3", "play-alice")], "as bob, not as your nickname eagle-eye", [5]),
+                ([self.c(5, "Eagle Eye!", "10.0.0.3", "play-alice")], "as another name", [5]),
+                ([self.c(3, "eagle-eye", "10.0.0.3", "play-alice"), self.c(6, "eagle-eye2", "10.0.0.4", "play-alice")],
+                 "two game clients of yours", [3, 6])):
+            with self.subTest(clients=clients):
+                _, act = self.house(clients)
+                self.assertIn(["configmap", "play-alice", "party-house"], act["delete"])
+                self.assertTrue(any(why in s and "accept again" in s for s in act["say"]), act["say"])
+                self.assertEqual([k[0] for k in act["kick"]], kicked)
+                self.assertEqual(act["house_views"], [])
+
+    def test_a_client_of_a_namespace_without_a_house_party_is_kicked(self):
+        _, act = self.house([self.c(3, "eagle-eye", "10.0.0.3", "play-alice"), self.c(7, "rocket", "10.0.0.5", "play-bob")])
+        self.assertEqual(act["kick"], [[7, "not in the house match"]])
+        self.assertEqual(act["delete"], [])
+
+    def test_a_view_only_for_who_plays_and_nothing_enforced_when_the_server_does_not_answer(self):
+        _, act = self.house([self.c(1, "robot-a", "10.0.0.1", "house")])
+        self.assertEqual((act["delete"], act["kick"], act["house_views"]), ([], [], []))   # accepted, not in the game yet
+        _, act = self.house([self.c(3, "eagle-eye", "10.0.0.3", "play-alice", True)])
+        self.assertEqual(act["house_views"], [])                                            # a spectator is not playing
+        _, act = self.house(None)
+        self.assertEqual((act["delete"], act["kick"], act["house_views"]), ([], [], [["eagle-eye", "alice"]]))
+        self.assertTrue(any("did not answer playerlist" in s for s in act["say"]))
+
+    def test_a_numbered_name_that_is_another_players_nickname_or_name_is_not_ones_own(self):
+        # review of #151: alice holds doomguy9, bob doomguy99; alice's client as doomguy99 is bob's nickname, not alice's reconnect
+        # and alice holding rocket, playing as rocket2: Odamex's numbered form of her nickname, but the name of the player rocket2
+        for nick, other, name in (("doomguy9", "doomguy99", "doomguy99"), ("rocket", "eagle-eye", "rocket2")):
+            with self.subTest(name=name):
+                d, _ = settle(world([ns("alice"), ns("bob"), ns("rocket2"), house()],
+                                    [cm("alice", "house", nick=nick), cm("bob", "house", nick=other)]))
+                d, _ = settle(d)
+                d["house_clients"] = [self.c(3, name, "10.0.0.3", "play-alice")]
+                _, act = settle(d)
+                self.assertIn(["configmap", "play-alice", "party-house"], act["delete"])
+                self.assertEqual(act["kick"], [[3, "not your nickname"]])
+                self.assertNotIn([other, "bob"], act["house_views"])
+
+    def test_a_refused_nickname_is_not_ones_own(self):
+        d, _ = settle(world([ns("alice"), ns("bob"), house()], [cm("alice", "house", nick="eagle-eye", at="1"),
+                                                                 cm("bob", "house", nick="eagle-eye", at="2")]))
+        d, _ = settle(d)
+        d["house_clients"] = [self.c(3, "eagle-eye", "10.0.0.3", "play-alice"), self.c(4, "eagle-eye2", "10.0.0.4", "play-bob")]
+        _, act = settle(d)
+        self.assertEqual(act["kick"], [[4, "not in the house match"]])   # bob's nickname was refused: he is not in the house match
+
+    def test_the_host_asks_the_server_through_its_console_and_reads_the_answer(self):
+        import os, stat, tempfile, types
+        d = tempfile.mkdtemp()
+        kc = os.path.join(d, "kubectl")
+        # a fake kubectl: the exec runs the real shell command against a fake pod (a fifo-less dir: no /tmp/console -> exit 7), or answers
+        with open(kc, "w") as f:
+            f.write("""#!/bin/sh
+case "$1" in
+exec) shift; while [ "$1" != "--" ]; do shift; done; shift; shift; shift
+      printf '%s' "$1" > "$KCDIR/cmd"; [ -f "$KCDIR/nofifo" ] && exit 7
+      nonce=$(sed -n "s/.*'echo \\(host-[0-9a-f]*\\) begin'.*/\\1/p" "$KCDIR/cmd")
+      printf '[22:20:00] %s begin\\n[22:20:00] (03): eagle-eye  - 10.42.3.124:10667 - time:5 - ping:40 - frags:1 - deaths:0\\n[22:20:00] %s end\\n' "$nonce" "$nonce" ;;
+get) printf '{"items":[{"metadata":{"namespace":"play-alice"},"spec":{},"status":{"podIP":"10.42.3.124","phase":"Running"}}]}' ;;
+esac
+""")
+        os.chmod(kc, os.stat(kc).st_mode | stat.S_IEXEC)
+        os.environ["KCDIR"] = d
+        try:
+            got = party.observe_house(types.SimpleNamespace(kc=kc))
+            cmd = open(os.path.join(d, "cmd")).read()
+            self.assertIn("> /tmp/console", cmd)
+            self.assertIn("tail -c 65536 /tmp/server.log", cmd)          # the answer is read, not commented out
+            self.assertEqual(got, [{"id": 3, "name": "eagle-eye", "ip": "10.42.3.124", "spec": False, "ns": "play-alice"}])
+            open(os.path.join(d, "nofifo"), "w").close()
+            self.assertIsNone(party.observe_house(types.SimpleNamespace(kc=kc)))   # a server before #148: nothing enforced
+        finally:
+            os.environ.pop("KCDIR", None)
 
 if __name__ == "__main__":
     unittest.main()
