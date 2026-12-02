@@ -318,7 +318,7 @@ features:
       real_world: "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it."
       seen_in: "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38). v0.9.0-poc: /live shows four views at once, one per robot and one per player in the house, each named by the in-game name it follows; petersen and carmack play under their nicknames eagle-eye and rocket and get a view each, romero who never accepted is never shown (poc-doom DM35-DM37)."
     proven_by:
-      - {suite: poc-doom, steps: [DM34-DM38, DM41]}
+      - {suite: poc-doom, steps: [DM34-DM38, DM40, DM41]}
     paths: [poc/page/live.py, poc/page/drive.py, poc/page/streamer.py, poc/page/autolive.py, poc/page/static/live.js, poc/page/deploy/emesh-live-*.service]
     components: [Odamex, FreeDM, ffmpeg, Caddy, Python stdlib]
     docs: [docs/LIVE-PAGE.md, docs/PUBLIC-PAGE.md, docs/CONSOLE-BOTS.md]
