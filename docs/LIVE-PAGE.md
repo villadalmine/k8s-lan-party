@@ -49,7 +49,7 @@ with each frame (`X-Live-View-Name`; the page takes only `a-z`, digits and `-`, 
 address: the in-game name is what everyone in the match already sees. At most 4 views (`live_max_views`).
 
 **A view per player (#120).** Views 2 and 3 (`doom-watch-house-c`, `-d`) are the players' own: every tick (and `mesh host house start`
-and `open`/`close`) the host asks `party.py house-views` who plays in the house now (both halves of the party active, a good nickname, and, when its server answers, that nickname playing in the game now, #148)
+and `open`/`close`) the host asks `party.py house-views` who plays in the house now (both halves of the party active, a good nickname, and, when its server answers, the player's own pod playing under that nickname now, #148)
 and gives each a spectator that follows their **nickname**; a player who left, was closed out or changed nickname loses theirs at the same
 tick. Two, because the server holds 4 players and the robots are two. Only a player who accepted the house is ever shown: a spectator
 in those slots exists only for a nickname `house-views` names, and the streamer takes a view 2 or 3 only when it follows a nickname

@@ -498,16 +498,17 @@ class HouseNames(unittest.TestCase):
 
     def test_a_numbered_name_that_is_another_players_nickname_or_name_is_not_ones_own(self):
         # review of #151: alice holds doomguy9, bob doomguy99; alice's client as doomguy99 is bob's nickname, not alice's reconnect
-        d, _ = settle(world([ns("alice"), ns("bob"), ns("rocket2"), house()],
-                            [cm("alice", "house", nick="doomguy9"), cm("bob", "house", nick="doomguy99")]))
-        d, _ = settle(d)
-        for name, ip in (("doomguy99", "10.0.0.3"), ("rocket2", "10.0.0.3")):
+        # and alice holding rocket, playing as rocket2: Odamex's numbered form of her nickname, but the name of the player rocket2
+        for nick, other, name in (("doomguy9", "doomguy99", "doomguy99"), ("rocket", "eagle-eye", "rocket2")):
             with self.subTest(name=name):
-                d["house_clients"] = [self.c(3, name, ip, "play-alice")]
+                d, _ = settle(world([ns("alice"), ns("bob"), ns("rocket2"), house()],
+                                    [cm("alice", "house", nick=nick), cm("bob", "house", nick=other)]))
+                d, _ = settle(d)
+                d["house_clients"] = [self.c(3, name, "10.0.0.3", "play-alice")]
                 _, act = settle(d)
                 self.assertIn(["configmap", "play-alice", "party-house"], act["delete"])
                 self.assertEqual(act["kick"], [[3, "not your nickname"]])
-                self.assertNotIn(["doomguy99", "bob"], act["house_views"])
+                self.assertNotIn([other, "bob"], act["house_views"])
 
     def test_a_refused_nickname_is_not_ones_own(self):
         d, _ = settle(world([ns("alice"), ns("bob"), house()], [cm("alice", "house", nick="eagle-eye", at="1"),
