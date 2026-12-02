@@ -121,10 +121,16 @@ house's half of the party (annotation `edge-mesh/house-nick`, in the `house` nam
 nickname in play does not take it over. A nickname is held only while that party is active: a player refused or waiting holds none.
 Between two accepts that hold nothing, the older consent wins (its ConfigMap's creation; accepting again keeps it).
 
-**Known gap (#148).** The server does not check who connects under which name: a player with an active house party can start a client
-of their own under another nickname, a robot's name in its reconnect gap, or another player's real name, and the views follow names.
-The host shows only nicknames it accepted, and only players in the house reach its server; tying each connection to its namespace is
-#148. The server holds 8 clients (4 players, 4 views): a reconnect that the server still holds (up to 65 s) may find it full.
+**Who plays under which name (#148).** At every reconcile the host reads the house's server log (`/tmp/server.log` in `doom-server`,
+Odamex 12.3.0's own lines): an address "is trying to connect", then its name "has connected"; "changed <their> name to"; "disconnected"
+or "timed out". Odamex keeps names unique, so each name is one client, and the host maps its address to the pod, so to the namespace,
+it came from. A player plays under their nickname only, with one client: a client from their namespace under any other name (another
+player's nickname, which Odamex turns into `eagle-eye2`; a robot's; their player name) or a second client closes their house party
+(`closed: you played in the house match as ..., not as your nickname ...; accept again to play`), and its network policy goes, so the
+client drops. With the log read, a player's view is made only while their nickname is in the game, so with more players than views
+the views go to those playing. Two connects at the same instant are not attributed to either address; a log that cannot be read
+enforces nothing and the views follow v0.9's rule. The server holds 8 clients (4 players, 4 views): a reconnect that the server still
+holds (up to 65 s) may find it full.
 
 ## On its own, and its switch (#119)
 
@@ -169,8 +175,8 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | LV09 | the house's offer opens a party alone | the player must accept; one consent opens nothing | party unit test; lab |
 | LV10 | the stream token leaks | it can push pictures only (the puller's endpoints refuse it); rotate: delete the token file, `page-server.sh stream-token` again | page unit test |
 | LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; views 0 and 1 follow a house robot only, 2 and 3 a player's nickname only (never a robot's, a spectator's or a reserved name), and the host makes those only for players who accepted | page unit test (bad names); streamer unit test (which name in which view); lab DM35, DM36 |
-| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it; Watch of the house is refused; the host refuses a nickname that is a player's name or taken, and holds a nickname in play on the house's side; known gap: a player's own client under another name (#148) | `test_edge_mesh.py`, `test_console_player.py`, `test_party.py`; lab DM36 (no accept without a nickname or with the player name; the server log never has `petersen`; carmack's taken nickname refused; `/live` never carries a player name) |
-| LV13 | a player is shown who did not accept, or after leaving (#120) | a player's view exists only for a nickname `party.py house-views` names (both halves of the house party active); each tick removes the others, and a view being deleted is not streamed; known gap: a client of a player's own under a nickname not theirs (#148) | `test_party.py` (views of who plays only); lab DM36 (romero never shown; carmack's view goes when he leaves), DM37 (close: the players' views go) |
+| LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it; Watch of the house is refused; the host refuses a nickname that is a player's name or taken, and holds a nickname in play on the house's side; a client of a player's own under another name or a second client closes their house party (#148) | `test_edge_mesh.py`, `test_console_player.py`, `test_party.py`; lab DM36 (no accept without a nickname or with the player name; the server log never has `petersen`; carmack's taken nickname refused; `/live` never carries a player name) |
+| LV13 | a player is shown who did not accept, or after leaving (#120) | a player's view exists only for a nickname `party.py house-views` names (both halves of the house party active); each tick removes the others, and a view being deleted is not streamed; a client under a nickname not theirs closes that player's party (#148) | `test_party.py` (views of who plays only); lab DM36 (romero never shown; carmack under petersen's nickname: his party and view go, #148), DM37 (close: the players' views go) |
 
 ## The pieces, in order
 

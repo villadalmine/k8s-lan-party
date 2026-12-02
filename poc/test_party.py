@@ -36,8 +36,10 @@ def world(nss, cms, nps=(), ends=None):
 
 def applied(data, act):
     """The world after the plan: what reconcile() does to the cluster, on the JSON."""
-    out = {k: {"items": [dict(o) for o in v["items"]]} for k, v in data.items() if k != "ends"}
+    out = {k: {"items": [dict(o) for o in v["items"]]} for k, v in data.items() if k not in ("ends", "house_clients")}
     out["ends"] = data["ends"]
+    if "house_clients" in data:
+        out["house_clients"] = data["house_clients"]
     for kind, nsname, name in act["delete"]:
         key = "configmaps" if kind == "configmap" else "netpols"
         out[key]["items"] = [o for o in out[key]["items"] if (o["metadata"]["namespace"], o["metadata"]["name"]) != (nsname, name)]
@@ -415,3 +417,66 @@ class House(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+LOG = """[22:13:50] 10.42.4.209:10667 is trying to connect...
+[22:13:50] robot-a has connected.
+[22:13:53] robot-a joined the game.
+[22:13:53] watch-host disconnected. (SPECTATOR)
+[22:13:58] 10.42.4.235:10667 is trying to connect...
+[22:13:58] watch-host has connected.
+[22:14:25] robot-a was splattered by robot-b's super shotgun.
+[22:15:08] 10.42.3.124:10667 is trying to connect...
+[22:15:08] eagle-eye has connected.
+[22:15:10] eagle-eye joined the game.
+[22:16:00] 10.42.2.7:10667 is trying to connect...
+[22:16:00] 10.42.2.7:10667 disconnected (server full).
+[22:16:30] <CHAT> eagle-eye: robot-b has connected.
+"""
+
+
+class HouseNames(unittest.TestCase):
+    """#148: who plays in the house under which name, from the server's log; a player plays under their nickname only."""
+
+    def test_the_log_says_who_is_connected_from_where(self):
+        self.assertEqual(party.house_clients(LOG), {"robot-a": "10.42.4.209", "watch-host": "10.42.4.235", "eagle-eye": "10.42.3.124"})
+
+    def test_a_rename_moves_the_name_and_a_leave_removes_it(self):
+        log = LOG + ("[22:17:00] eagle-eye changed her name to robot-b.\n"
+                     "[22:18:00] robot-a disconnected. (PLAYER)\n[22:18:01] watch-host timed out. (SPECTATOR)\n")
+        self.assertEqual(party.house_clients(log), {"robot-b": "10.42.3.124"})
+
+    def test_two_connects_at_once_are_not_pinned_on_either_address(self):
+        log = ("[22:00:00] 10.42.3.1:10667 is trying to connect...\n[22:00:00] 10.42.3.2:10667 is trying to connect...\n"
+               "[22:00:01] mallory has connected.\n")
+        self.assertEqual(party.house_clients(log), {})
+
+    def house(self, clients, nick="eagle-eye"):
+        d, _ = settle(world([ns("alice"), ns("bob"), house()], [cm("alice", "house", nick=nick)]))
+        d, _ = settle(d)
+        d["house_clients"] = clients
+        return settle(d)
+
+    def test_playing_under_the_nickname_keeps_the_party_and_the_view(self):
+        d, act = self.house({"eagle-eye": "play-alice", "robot-a": "house", "watch-host": "house"})
+        self.assertEqual(act["delete"], [])
+        self.assertEqual(act["house_views"], [["eagle-eye", "alice"]])
+
+    def test_another_name_or_a_second_client_closes_the_house_party(self):
+        for clients, why in (({"robot-a": "play-alice"}, "as robot-a, not as your nickname eagle-eye"),
+                             ({"bob": "play-alice"}, "as bob, not as your nickname eagle-eye"),
+                             ({"Eagle Eye!": "play-alice"}, "as another name"),
+                             ({"eagle-eye": "play-alice", "eagle-eye2": "play-alice"}, "as eagle-eye2")):
+            with self.subTest(clients=clients):
+                _, act = self.house(clients)
+                self.assertIn(["configmap", "play-alice", "party-house"], act["delete"])
+                self.assertTrue(any(why in s and "accept again" in s for s in act["say"]), act["say"])
+                self.assertEqual(act["house_views"], [])
+
+    def test_a_view_only_for_who_is_in_the_game_and_nothing_enforced_when_the_log_is_unknown(self):
+        _, act = self.house({"robot-a": "house"})
+        self.assertEqual((act["delete"], act["house_views"]), ([], []))                 # accepted, not connected yet: no view
+        _, act = self.house(None)
+        self.assertEqual((act["delete"], act["house_views"]), ([], [["eagle-eye", "alice"]]))   # no log: v0.9's rule
+        _, act = self.house({"EAGLE-EYE": "play-alice"})                                # Odamex compares names ignoring case
+        self.assertEqual(act["delete"], [])

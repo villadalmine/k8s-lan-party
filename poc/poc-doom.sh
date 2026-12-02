@@ -542,8 +542,12 @@ house_offer() { # L8 (LV09): open, the house offers a party to every player; not
   echo "the page's views: $(live_views)" || return 1
   # romero never accepted the house: no view of him, and no player name anywhere on the page
   ! live_get /api/v1/live | grep -Eq "romero|petersen|carmack" || { echo "the page carries a player name"; return 1; }
-  say player "carmack leaves the house: his view goes at the next tick, petersen's stays"
-  out_has "left" P carmack party leave house && tick >/dev/null && tick >/dev/null && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye" &&
+  say player "carmack starts a client of his own under petersen's nickname: the host closes his house party at the next tick (#148)"
+  K carmack delete pod doom-play-house --wait=true >/dev/null &&
+  WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house eagle-eye | K carmack apply -f - >/dev/null &&
+  K carmack wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined eagle-eye2 || return 1
+  out_has "carmack -> house: closed: you played in the house match as eagle-eye2, not as your nickname rocket" show host "mesh host auto --once" tick &&
+  [ -z "$(K carmack get configmap party-house --ignore-not-found -o name)" ] && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye" &&
   K carmack delete pod doom-play-house --ignore-not-found --wait=false >/dev/null || return 1
   show host "kubectl get pods -n house" HouseK get pods
   [ "$(K petersen get pod doom-play-house -o jsonpath='{.spec.nodeName}')" = petersen ] && wait_for 40 live_players 1 &&
@@ -674,7 +678,7 @@ step DM32 "#102: from her node her keys move her game (frames change with keys, 
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
-step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown, and a player who leaves loses the view" dumped house_offer
+step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real

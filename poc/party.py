@@ -143,6 +143,24 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
         elif peer == HOUSE and not house_open and c["status"].startswith("active"):
             # the player's half too: reopening the house must ask again, never reopen a party on an old accept (PR #117 review)
             gone.add((me, peer, "closed: the house match is closed; accept again to play when it reopens"))
+    # #148: who plays in the house under which name, from the server's own log (house_clients: name -> namespace, None when unknown).
+    # A player plays under their nickname only, with one client: any other name from their namespace (another player's nickname, a
+    # robot's, their player name), or a second client, closes their house party; their client then drops. Unknown: nothing is enforced.
+    clients = data.get("house_clients")
+    if clients is not None:
+        by_ns = {}
+        for name, ns_ in clients.items():
+            by_ns.setdefault(ns_, []).append(name)
+        for (me, peer), c in sorted(cons.items()):
+            if peer != HOUSE or me == HOUSE:
+                continue
+            names = sorted(by_ns.get(nsof(me), []))
+            bad = [n for n in names if n.lower() != c["nick"].lower()]
+            if bad or len(names) > 1:
+                shown = bad[0] if bad and NICK.fullmatch(bad[0].lower()) else "another name"
+                why = (f"closed: two game clients of yours in the house match" if not bad else
+                       f"closed: you played in the house match as {shown}, not as your nickname {c['nick']}")
+                gone.add((me, peer, why + "; accept again to play"))
     if house_open:
         for who, (_, live, _) in sorted(players.items()):
             if who not in HOST_PEERS and live and ends.get(who, 0) > now and (HOUSE, who) not in cons:
@@ -219,8 +237,11 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
             act["label"].append([nsof(who), key + "=yes"])
     act["status"] = sorted([me, peer, s] for (me, peer), s in status.items())
     # #120: who plays in the house now, by nickname: both halves active. The host's spectators of players follow these, and only these.
+    # with the server's log read, only who is in the game now gets a view (with more players than views, the views go to those playing)
+    in_game = {n.lower() for n in clients} if clients is not None else None
     act["house_views"] = sorted([cons[(me, HOUSE)]["nick"], me] for (me, peer) in want
-                                if peer == HOUSE and (HOUSE, me) in want and me in taken.values())
+                                if peer == HOUSE and (HOUSE, me) in want and me in taken.values()
+                                and (in_game is None or cons[(me, HOUSE)]["nick"].lower() in in_game))
     return act
 
 
@@ -242,6 +263,57 @@ def lease_ends(a) -> dict:
     return out
 
 
+LOG_LINE = re.compile(r"\[\d\d:\d\d:\d\d\] (.*)")
+CONNECTING = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3}):\d+ is trying to connect\.\.\.")
+REFUSED = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3}):\d+ disconnected \(.*\)\.")
+CONNECTED = re.compile(r"(.+) has connected\.")
+RENAMED = re.compile(r"(.+) changed (?:his|her|its|their) name to (.+)\.")
+LEFT = re.compile(r"(.+?) (?:disconnected\. \(.*\)|timed out\. \(.*\)|was kicked from the server!)")
+
+
+def house_clients(log: str) -> dict[str, str]:
+    """Who is connected to the house's server now, name -> address, from its log (Odamex 12.3.0 server/src/sv_main.cpp): an address
+    "is trying to connect", then its name "has connected"; "changed <their> name to"; "disconnected." / "timed out." / "was kicked".
+    Odamex keeps names unique (a second one is enumerated: name2), so a name is one client. A connect while another is pending is not
+    attributed (two at once): that client is left out rather than pinned on the wrong address."""
+    on, pending = {}, []
+    for raw in log.splitlines():
+        m = LOG_LINE.fullmatch(raw.rstrip())
+        if not m:
+            continue
+        line = m.group(1)
+        if c := CONNECTING.fullmatch(line):
+            pending.append(c.group(1))
+        elif r := REFUSED.fullmatch(line):
+            if r.group(1) in pending:
+                pending.remove(r.group(1))
+        elif c := CONNECTED.fullmatch(line):
+            if len(pending) == 1:
+                on[c.group(1)] = pending[0]
+            pending = []
+        elif r := RENAMED.fullmatch(line):
+            if r.group(1) in on:
+                on[r.group(2)] = on.pop(r.group(1))
+        elif d := LEFT.fullmatch(line):
+            on.pop(d.group(1), None)
+    return on
+
+
+def observe_house(a) -> dict | None:
+    """name -> namespace of every client in the house's game now (#148), or None when it cannot be read (no house, no server)."""
+    try:
+        log = kc(a, "exec", "-n", HOUSE, "doom-server", "--", "cat", "/tmp/server.log")
+        pods = json.loads(kc(a, "get", "pods", "-A", "-o", "json"))
+    except RuntimeError:
+        return None
+    ns_of_ip = {}
+    for pod in pods.get("items", []):
+        ip = (pod.get("status") or {}).get("podIP")
+        if ip and (pod.get("status") or {}).get("phase") in ("Running", "Pending"):
+            ns_of_ip[ip] = pod["metadata"]["namespace"]
+    return {name: ns_of_ip.get(ip, "") for name, ip in house_clients(log).items()}
+
+
 def observe(a, cfg: dict) -> dict:
     """The plan for the cluster as it is, from reads only (kubectl get, nebula-cert print): nothing is applied."""
     players = json.loads(kc(a, "get", "namespaces", "-l", "edge-mesh/participant", "-o", "json"))
@@ -252,6 +324,8 @@ def observe(a, cfg: dict) -> dict:
     data = {"namespaces": players,
             "configmaps": json.loads(kc(a, "get", "configmaps", "-A", "-l", CONSENT, "-o", "json")),
             "netpols": json.loads(kc(a, "get", "networkpolicies", "-A", "-l", PARTY, "-o", "json")), "ends": lease_ends(a)}
+    if any(n["metadata"]["name"] == HOUSE for n in players.get("items", [])):
+        data["house_clients"] = observe_house(a)
     return plan(cfg, a.now or int(dt.datetime.now(dt.timezone.utc).timestamp()), data)
 
 
