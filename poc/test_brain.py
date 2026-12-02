@@ -78,11 +78,11 @@ class Reflex(unittest.TestCase):
         self.assertIn(brain.FIRE, keys)
         self.assertEqual(b.count["hits"], 1)
 
-    def test_dead_it_presses_fire_again_and_again_to_respawn(self):
+    def test_dead_it_presses_use_again_and_again_to_respawn(self):   # Use: the only key that respawns (server.sh, DESIGN.md)
         b = reflex()
         b.decide(rec("a8"))
         presses = [b.decide(rec("a9")) for _ in range(4)]
-        self.assertEqual(presses, [{brain.FIRE}, set(), {brain.FIRE}, set()])
+        self.assertEqual(presses, [{brain.USE}, set(), {brain.USE}, set()])
 
     def test_no_frames_falls_back_to_the_pattern(self):
         b = reflex()
@@ -96,7 +96,7 @@ class Pattern(unittest.TestCase):
         keys = [b.decide(None) for _ in range(turn + fwd)]
         self.assertEqual(keys[:turn], [{brain.FIRE, brain.RIGHT}] * turn)
         self.assertEqual(keys[turn:-1], [{brain.FIRE, brain.FWD}] * (fwd - 1))
-        self.assertEqual(keys[-1], {brain.FWD}, "fire let go: a dead robot respawns on the next press")
+        self.assertEqual(keys[-1], {brain.FWD}, "fire let go once a cycle, as the old loop did")
         self.assertEqual((turn, fwd), (12, 4))
 
     def test_random_changes_its_keys_every_three_ticks_and_a_bad_profile_is_refused(self):

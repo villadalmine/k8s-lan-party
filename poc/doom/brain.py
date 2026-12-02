@@ -37,7 +37,7 @@ HIT_RED = 14.0           # a jump of the mean red-over-green this big from one f
 TARGET_MIN = 4           # samples of enemy colour that make a target (one sample is 4 x 4 pixels)
 CENTRE = 24              # a target this close (in pixels) to the middle column is centred: fire
 
-FIRE, FWD, LEFT, RIGHT, STRAFE = "ctrl", "Up", "Left", "Right", "alt"
+FIRE, FWD, LEFT, RIGHT, STRAFE, USE = "ctrl", "Up", "Left", "Right", "alt", "space"   # Odamex's default binds (c_bind.cpp)
 PATTERNS = {"a": (RIGHT, 2.5, 0.8), "b": (LEFT, 2.0, 1.2), "c": (RIGHT, 1.5, 1.5)}   # turn, its seconds, then forward seconds
 
 
@@ -92,7 +92,8 @@ class Brain:
 
     def pattern(self) -> set:
         t = (self.tick - 1) % sum(self.cycle)
-        if t == sum(self.cycle) - 1:   # fire let go once a cycle: a dead robot respawns only on a new press (as client.sh's keyup did)
+        if t == sum(self.cycle) - 1:   # fire let go once a cycle, as client.sh's keyup did (a dead pattern robot is brought back by the
+                                       # server's sv_forcerespawn after 3 s: only Use respawns, and the pattern never presses it)
             return {FWD}
         return {FIRE, self.turn} if t < self.cycle[0] else {FIRE, FWD}
 
@@ -104,9 +105,9 @@ class Brain:
     def reflex(self, frame: bytes) -> set:
         f = features(frame, self.prev)
         self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
-        if f["red"] >= DEAD_RED:                 # dead: press fire again and again to respawn (a held key is one press)
-            self.mode = ""
-            return set() if FIRE in self.keys else {FIRE}
+        if f["red"] >= DEAD_RED:                 # dead: press Use, the only key that respawns (Odamex 12.3.0 P_DeathThink, BT_USE),
+            self.mode = ""                        # again and again (a held key is one press), before the server's own 3 s
+            return set() if USE in self.keys else {USE}
         if self.mode and self.left > 0:          # finishing a turn or a strafe
             self.left -= 1
             return {self.side, FIRE} if self.mode == "turn" else {STRAFE, self.side, FIRE}

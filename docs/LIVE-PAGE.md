@@ -143,7 +143,7 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 
 | Brain | What it does |
 | :--- | :--- |
-| `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses fire to respawn; otherwise it runs forward, sweeping now and then |
+| `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
 
@@ -153,7 +153,8 @@ environment. The brain's thresholds were set on recorded frames of the house mat
 of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
 (`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits`). Not yet: chasing items, the file, API and panel for profiles (#129).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
-have none); lab `poc-doom` DM40 (over 5 minutes, reflex against pattern: frags from the server's log, the house's CPU against its quota).
+have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
+frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).
 
 ## On its own, and its switch (#119)
 
