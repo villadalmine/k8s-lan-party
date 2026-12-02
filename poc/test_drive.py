@@ -43,7 +43,7 @@ class DriveAlone(unittest.TestCase):
 
     def setUp(self):
         self.c = Clock()
-        self.d = drivemod.Drive(clock=self.c)
+        self.d = drivemod.Drive({"drive_rest_seconds": 0, "drive_state_per_second": 10 ** 6}, clock=self.c)   # rest and the pull limit: their own tests
         self.d.state(True)
 
     def test_lv17_a_held_set_goes_stale_and_the_lease_ends(self):
@@ -58,13 +58,17 @@ class DriveAlone(unittest.TestCase):
     def test_lv17_a_renew_only_while_active_and_never_past_the_maximum(self):
         tok, _ = self.d.claim("1.1.1.1", "robot-a", True)
         for _ in range(3):                                    # active: renewed for 3 more minutes each time, up to 600 s in all
-            self.c.t += 150
-            self.d.state(True)
-            self.d.hold(tok, "1.1.1.1", ["up"])
+            for _ in range(5):                                # a key every 30 s (60 s without one ends the session)
+                self.c.t += 30
+                self.d.state(True)
+                self.d.hold(tok, "1.1.1.1", ["up"])
             st = self.d.renew(tok, "1.1.1.1")
         self.assertEqual(st["left"], 600 - 450, "capped at 600 s from the start")
-        self.c.t += 150
-        self.d.state(True)
+        for _ in range(5):
+            self.c.t += 30
+            self.d.state(True)
+            if self.c.t < 1600:
+                self.d.hold(tok, "1.1.1.1", ["up"])
         with self.assertRaises(drivemod.DriveRefusal):         # at 600 s the session ends, whatever was pressed
             self.d.hold(tok, "1.1.1.1", ["up"])
         tok2, _ = self.d.claim("2.2.2.2", "robot-b", True)
@@ -84,6 +88,22 @@ class DriveAlone(unittest.TestCase):
         self.assertEqual(self.d.status(None, "1.1.1.1"), {"open": False, "robots": ["robot-a", "robot-b"], "busy": [],
                                                           "keys": list(drivemod.DRIVE_KEYS), "session": None})
 
+    def test_lv15_after_a_session_the_address_rests_and_an_idle_session_ends(self):
+        self.d = drivemod.Drive({"drive_state_per_second": 10 ** 6}, clock=self.c)
+        self.d.state(True)
+        tok, _ = self.d.claim("1.1.1.1", "robot-a", True)
+        self.d.release(tok, "1.1.1.1")
+        with self.assertRaises(drivemod.DriveRefusal) as e:
+            self.d.claim("1.1.1.1", "robot-a", True)
+        self.assertEqual(e.exception.error, "rest")
+        self.c.t += 121
+        self.d.state(True)
+        tok, _ = self.d.claim("1.1.1.1", "robot-a", True)
+        self.c.t += 10; self.d.state(True); self.d.hold(tok, "1.1.1.1", ["up"])
+        for _ in range(7):                            # no key for over a minute: the robot is free again
+            self.c.t += 10; self.d.state(True)
+        self.assertEqual(self.d.status(None, "2.2.2.2")["busy"], [])
+
     def test_lv14_zero_claims_an_hour_turns_driving_off(self):
         d = drivemod.Drive({"drive_claims_per_origin_hour": 0}, clock=self.c)
         d.state(True)
@@ -98,7 +118,8 @@ class DrivePage(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="drive-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.page = pagemod.Page(self.tmp / "page", {"socket_timeout_seconds": 2, "access_log": 0, "difficulty": 4,
-                                                      "puller_stale_seconds": 10 ** 8})
+                                                      "puller_stale_seconds": 10 ** 8, "drive_rest_seconds": 0,
+                                                      "drive_state_per_second": 10 ** 6})
         (self.tmp / "page" / "stream.sha256").write_text(hashlib.sha256(STREAM.encode()).hexdigest() + "\n")
         self.srv = pagemod.make_server(self.page, "127.0.0.1:0")
         self.port = self.srv.server_address[1]
@@ -211,6 +232,23 @@ class DrivePage(unittest.TestCase):
         if self.page.operator_closed():
             self.on_air()
             self.assertEqual(self.http("POST", "/api/v1/live/drive/keys", {"hold": ["up"]}, self.cookie(h))[0], 401)
+
+    def test_lv18_the_hosts_pulls_never_spend_the_frames_budget(self):
+        for _ in range(3):
+            self.assertEqual(self.on_air()[0], 200)
+        codes = [self.http("POST", "/api/v1/live/frame?view=0", jpeg(), {"Content-Type": "image/jpeg", "X-Live-Players": "2",
+                                                                          "Authorization": "Bearer " + STREAM})[0] for _ in range(4)]
+        self.assertEqual(codes, [204] * 4, "8 frames a second are the frames'")
+        self.page.drive.cfg["drive_state_per_second"] = 4
+        codes = [self.http("GET", "/api/v1/live/drive/state?open=1", headers={"Authorization": "Bearer " + STREAM})[0] for _ in range(6)]
+        self.assertIn(429, codes, "the pulls have their own limit")
+
+    def test_lv15_a_refusal_for_this_address_comes_before_the_puzzle_is_spent(self):
+        self.assertEqual(self.claim("robot-a")[0], 201)
+        c = self.http("GET", "/api/v1/challenge")[2]
+        self.assertEqual(self.claim("robot-b", challenge=c)[2]["error"], "one-each")
+        self.page.drive.cut(); self.page.drive.ended.clear(); self.on_air()
+        self.assertEqual(self.claim("robot-b", challenge=c)[0], 201, "the refused claim did not spend the puzzle")
 
     def test_lv17_release_lets_go_at_once(self):
         _, h, _ = self.claim()

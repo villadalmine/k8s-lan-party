@@ -550,9 +550,9 @@ live_on() { # L3/L4: a page server here (as on the public server, without Caddy)
   ! pgrep -af 'exec -i -n (play-|watch-host)' >/dev/null &&
   # LV03: no picture on the page's disk (a JPEG's JFIF or Exif header anywhere under its state directory)
   python3 -c 'import pathlib,sys; sys.exit(any(b"JFIF" in f.read_bytes() or b"Exif" in f.read_bytes() for f in pathlib.Path(sys.argv[1]).rglob("*") if f.is_file()))' "$d"; }
-drive_page() { # #122: a visitor drives robot-a through the page: puzzle, session cookie, held keys; the host's streamer hands them to the robot
-  python3 - "$LIVE" "$1" <<'PYEOF'
-import hashlib, http.client, json, sys, time, urllib.parse
+drive_page() { # #122: a visitor of the page: open? | drive <stop-file>: claim robot-a, hold fire+up until the stop file exists, then let go
+  python3 - "$LIVE" "$@" <<'PYEOF'
+import hashlib, http.client, json, os, sys, time, urllib.parse
 u = urllib.parse.urlsplit(sys.argv[1]); what = sys.argv[2]
 def call(method, path, body=None, cookie=None):
     c = http.client.HTTPConnection(u.hostname, u.port, timeout=20)
@@ -564,48 +564,46 @@ def call(method, path, body=None, cookie=None):
     return r.status, r.getheader("Set-Cookie") or "", json.loads(data) if data else None
 def claim(robot):
     _, _, ch = call("GET", "/api/v1/challenge"); n = 0
-    while True:
-        d = hashlib.sha256(f"{ch['challenge']}:{n}".encode()).digest()
-        if int.from_bytes(d, "big") >> (256 - ch["difficulty"]) == 0:
-            break
+    while int.from_bytes(hashlib.sha256(f"{ch['challenge']}:{n}".encode()).digest(), "big") >> (256 - ch["difficulty"]):
         n += 1
     return call("POST", "/api/v1/live/drive", {"robot": robot, "challenge": ch["challenge"], "nonce": str(n)})
-st = call("GET", "/api/v1/live/drive")[2]
 if what == "open":
-    sys.exit(0 if st["open"] else 1)
+    sys.exit(0 if call("GET", "/api/v1/live/drive")[2]["open"] else 1)
+stop = sys.argv[3]
 code, ck, body = claim("robot-a")
 if code != 201:
     sys.exit(f"claim robot-a: {code} {body}")
-cookie = ck.split(";")[0]
-print(f"a visitor drives robot-a: {body['session']['left']} s of lease; cookie flags: {'; '.join(x.strip() for x in ck.split(';')[1:])}")
+cookie, flags = ck.split(";")[0], {x.strip() for x in ck.split(";")[1:]}
+print(f"a visitor drives robot-a: {body['session']['left']} s of lease; cookie flags: {', '.join(sorted(flags))}", flush=True)
+if not {"HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1/live/drive"} <= flags:
+    sys.exit("the session cookie lacks a flag")
 code2, _, b2 = claim("robot-b")
-print(f"a second robot from the same address: {code2} {b2['error']}")
 bad = call("POST", "/api/v1/live/drive/keys", {"hold": ["say hello"]}, cookie)[0]
-print(f"a key not in the list: {bad}")
-end = time.time() + 8
-while time.time() < end:   # held for 8 s, sent again each second as the browser does
-    call("POST", "/api/v1/live/drive/keys", {"hold": ["fire", "up"]}, cookie); time.sleep(1)
-print("cookie=" + cookie)
-sys.exit(0 if (code2, b2["error"], bad) == (409, "one-each", 400) else 1)
-PYEOF
-}
-drive_release() { python3 - "$LIVE" "$1" <<'PYEOF'
-import http.client, sys, urllib.parse
-u = urllib.parse.urlsplit(sys.argv[1]); c = http.client.HTTPConnection(u.hostname, u.port, timeout=20)
-c.request("POST", "/api/v1/live/drive/release", "{}", {"Content-Type": "application/json", "Cookie": sys.argv[2]})
-sys.exit(0 if c.getresponse().status == 204 else 1)
+print(f"a second robot from the same address: {code2} {b2['error']}; a key not in the list: {bad}", flush=True)
+if (code2, b2["error"], bad) != (409, "one-each", 400):
+    sys.exit(1)
+end = time.time() + 90
+while not os.path.exists(stop) and time.time() < end:   # held, sent again every half second as the browser does every second
+    call("POST", "/api/v1/live/drive/keys", {"hold": ["fire", "up"]}, cookie); time.sleep(0.5)
+rel = call("POST", "/api/v1/live/drive/release", {}, cookie)[0]          # while the keys are fresh: the release itself ends it
+busy = call("GET", "/api/v1/live/drive")[2]["busy"]
+print(f"let go: release {rel}, robots driven now: {busy or 'none'}", flush=True)
+sys.exit(0 if rel == 204 and busy == [] and os.path.exists(stop) else 1)
 PYEOF
 }
 robot_holds() { [ "$(HouseK exec doom-bot-a -- cat /tmp/drive 2>/dev/null)" = "$1" ]; }
-drive() { # LV15, LV16, LV18, LV19 (#122): with the house open and on the air, a visitor drives robot-a from the page; the keys reach only that robot
+drive() { # LV15-LV19 (#122): with the house open and on the air, a visitor drives robot-a from the page; the keys reach only that robot
   say host "a visitor of the live page takes robot-a and drives it: the page gives keys held now, from a fixed list; the host's streamer pulls them and hands them to the robot"
+  local r stop="$OUTD/drive.stop" out="$OUTD/drive.out" pid rc
+  for r in a b; do HouseK exec "doom-bot-$r" -- rm -f /tmp/drive || { echo "doom-bot-$r: exec failed"; return 1; }; done   # nothing left from before
   wait_for 60 drive_page open || { echo "driving is not open (house open, on the air)"; return 1; }
-  local out cookie; out=$(drive_page drive) || { echo "$out"; return 1; }
-  printf '%s\n' "$out" | grep -v '^cookie='; cookie=$(printf '%s\n' "$out" | sed -n 's/^cookie=//p')
-  wait_for 10 robot_holds '{"hold": ["fire", "up"]}' || { echo "robot-a's /tmp/drive: $(HouseK exec doom-bot-a -- cat /tmp/drive 2>&1)"; return 1; }
-  echo "robot-a holds what the visitor held: $(HouseK exec doom-bot-a -- cat /tmp/drive)"
-  [ -z "$(HouseK exec doom-bot-b -- cat /tmp/drive 2>/dev/null)" ] || { echo "robot-b got keys"; return 1; }
-  drive_release "$cookie" && wait_for 10 robot_holds '{"hold": []}' && echo "let go: robot-a holds nothing, its brain plays again"; }
+  rm -f "$stop"; drive_page drive "$stop" >"$out" 2>&1 & pid=$!
+  wait_for 60 robot_holds '{"hold": ["fire", "up"]}'; rc=$?
+  [ "$rc" = 0 ] && echo "robot-a holds what the visitor holds: $(HouseK exec doom-bot-a -- cat /tmp/drive)"
+  r=$(HouseK exec doom-bot-b -- sh -c 'cat /tmp/drive 2>/dev/null; echo end') || { echo "doom-bot-b: exec failed"; rc=1; }
+  [ "$r" = end ] || { echo "robot-b got keys: $r"; rc=1; }
+  touch "$stop"; wait "$pid" || rc=1; cat "$out"
+  [ "$rc" = 0 ] && wait_for 10 robot_holds '{"hold": []}' && echo "robot-a holds nothing: its brain plays again"; }
 house_offer() { # L8 (LV09): open, the house offers a party to every player; nothing opens until one accepts; petersen accepts and plays it
   say host "the host opens the house: every player is offered a party with it, and told it is broadcast"
   out_has "house: open" show host "mesh host house open" "$MESH" host house open && tick >/dev/null &&

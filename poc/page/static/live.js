@@ -118,12 +118,15 @@
     if (alt) { if (k.delete("left")) k.add("strafe-left"); if (k.delete("right")) k.add("strafe-right"); }
     return [...k].sort();
   }
-  async function send(force) {
+  let chain = Promise.resolve();
+  function send(force) { chain = chain.then(() => sendNow(force)).catch(() => {}); return chain; }   // in order, one at a time
+  async function sendNow(force) {
     if (!mine) return;
-    const k = keys(), s = k.join(",");
+    const k = keys(), s = k.join(",");   // read when its turn comes: the latest held set, never an older one after a newer
     if (!force && s === lastSent) return;
-    lastSent = s;
     const r = await post("/api/v1/live/drive/keys", { hold: k });
+    if (r.status === 429) { lastSent = ""; setTimeout(() => send(true), 300); return; }   // said again: a dropped [] must not hold a key
+    lastSent = s;
     if (r.status === 401 || r.status === 403) return ended("Your drive ended (time up, or the match went off the air).");
     if (r.status === 200 && Date.now() > renewAt && k.length) {
       renewAt = Date.now() + 60000;

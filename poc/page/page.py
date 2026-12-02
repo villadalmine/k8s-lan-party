@@ -306,7 +306,8 @@ class Page:
         if not isinstance(body, dict) or set(body) != {"robot", "challenge", "nonce"}:
             raise Refusal(400, "bad-request", "send exactly: robot, challenge, nonce")
         on_air = self.live.status(self.operator_closed())["live"]
-        self.drive.check(body["robot"], on_air)   # nothing to drive: refused before the challenge is spent
+        self.drive.check(body["robot"], on_air)   # nothing to drive, or this address may not now: refused before the challenge is spent
+        self.drive.precheck(ident, body["robot"])
         with locked_state(self.dir) as st:
             self.prune(st, now)
             if len(st["pow_used"]) >= self.cfg["max_pow_used"]:
@@ -764,7 +765,7 @@ class Handler(BaseHTTPRequestHandler):
         """#122: drive a house robot (drive.py). The visitor's verbs carry the session cookie; the host's pull carries the stream token."""
         page, dv = self.page, self.page.drive
         if method == "GET" and p == "/api/v1/live/drive/state":
-            page.live.auth(page.who(self._peer(), xff), self.headers.get("Authorization"))
+            page.live.auth(page.who(self._peer(), xff), self.headers.get("Authorization"), push=False)
             return self._json(200, {"robots": dv.state(self._query().get("open") == "1" and not page.operator_closed())})
         ident = page.who(self._peer(), xff)
         token = self._cookie(drive.COOKIE)
@@ -785,9 +786,11 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"session": dv.hold(token, ident, body["hold"])})
         elif p == "/api/v1/live/drive/renew":
             self._json(200, {"session": dv.renew(token, ident)})
-        else:
+        elif p == "/api/v1/live/drive/release":
             dv.release(token, ident)
             self._send(204, b"", "text/plain; charset=utf-8", {"Set-Cookie": DRIVE_COOKIE.format("").replace("Max-Age=600", "Max-Age=0")})
+        else:
+            self._other()
 
     def _cookie(self, name: str) -> str | None:
         for part in (self.headers.get("Cookie") or "").split(";")[:16]:

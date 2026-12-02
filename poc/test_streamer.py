@@ -229,8 +229,43 @@ class Drive(Base):
         s = self.drv([(200, {"robots": {"petersen": {"hold": ["up"]}, "robot-a": {"hold": ["up"]}}}), (401, None)])
         s.drive_step(True)
         self.assertEqual([r for r, _ in self.handed], ["robot-a"])
+        self.t[0] += 0.6
         with self.assertRaises(st.Stop):
             s.drive_step(True)
+
+    def test_lv19_a_page_hiccup_keeps_the_keys_and_a_bad_answer_never_crashes(self):
+        s = self.drv([(200, {"robots": {"robot-a": {"hold": ["up"]}}}), (429, None), (500, None), (200, {"robots": "x"}), (200, [1])])
+        s.drive_step(True)
+        for _ in range(4):   # refused, failed, garbage: nothing handed (no flicker); the robot drops stale keys on its own after 1.5 s
+            self.t[0] += 0.6
+            s.drive_step(True)
+        self.assertEqual(self.handed, [("robot-a", ["up"])])
+
+    def test_lv19_the_page_is_asked_at_most_twice_a_second(self):
+        s = self.drv([])
+        for _ in range(8):
+            s.drive_step(True)
+            self.t[0] += 0.125
+        self.assertEqual(len(self.asked), 2)
+
+    def test_lv18_the_live_switch_stops_a_driven_robot_on_the_next_tick(self):
+        s = self.drv([(200, {"robots": {"robot-a": {"hold": ["up"]}}})])
+        s.drive_open = True
+        s.drive_step(True)
+        (self.tmp / st.LIVE_OFF).write_text("")
+        s.views = lambda: []
+        s.run(once=True)   # the fake gate never reads the switch: only the per-tick read while someone drives can stop it
+        self.assertEqual(self.handed[-1], ("robot-a", []))
+
+    def test_lv18_closed_is_said_again_until_the_page_heard_it(self):
+        s = self.drv([(200, {"robots": {"robot-a": {"hold": ["up"]}}}), (0, None), (200, {"robots": {}})])
+        s.drive_step(True)
+        s.drive_step(False)                       # the page did not answer: the robot lets go anyway
+        self.assertEqual(self.handed[-1], ("robot-a", []))
+        s.drive_step(False)                       # said again, heard
+        n = len(self.asked)
+        s.drive_step(False)
+        self.assertEqual(len(self.asked), n)
 
 if __name__ == "__main__":
     unittest.main()

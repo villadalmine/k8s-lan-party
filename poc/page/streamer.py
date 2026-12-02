@@ -37,6 +37,8 @@ HERE = Path(__file__).resolve().parent
 DRIVE_KEYS = ("up", "down", "left", "right", "fire", "use", "strafe-left", "strafe-right")   # drive.py's list, checked again here (#122)
 DRIVE_ROBOTS = {"robot-a": "doom-bot-a", "robot-b": "doom-bot-b"}
 DRIVE_REFRESH = 0.5     # a held set is written again this often: the robot lets go of keys older than 1.5 s
+DRIVE_PULL = 0.5        # the page is asked for the held keys at most this often
+DRIVE_CHECK = 2.0       # while someone drives, panic and the house's state are read this often (not every --check)
 LIVE_OFF = "live.off"   # the live switch, in the state directory (not under house/: it outlives `house down`)
 REFUSED = 4
 sys.path.insert(0, str(HERE.parent))
@@ -95,6 +97,7 @@ class Streamer:
         self.sent = self.failed = 0
         self.driven: dict[str, tuple[tuple, float]] = {}   # #122: robot -> (keys written, when), so only changes and refreshes go out
         self.drive_open = self.drive_said_open = False
+        self.drive_pulled = -1e18
 
     # --- the host -------------------------------------------------------------------------------------------------------
     def _mesh(self, *args: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -159,7 +162,7 @@ class Streamer:
         try:
             r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "exec", "-i", "-n", HOUSE, pod, "--", "sh", "-c",
                                 "cat > /tmp/drive.new && mv /tmp/drive.new /tmp/drive"], input=body, capture_output=True, text=True,
-                               timeout=10)
+                               timeout=3)   # short: a hung exec must not stop the frames; the robot drops stale keys by itself
         except (OSError, subprocess.TimeoutExpired):
             return False
         return r.returncode == 0
@@ -203,16 +206,26 @@ class Streamer:
         robot that had keys gets none at once. While closed it asks the page once (to say so), then not again until it opens."""
         if not open_ and not self.drive_said_open:
             return
-        self.drive_said_open = open_
+        now = self.clock()
+        if open_ and now - self.drive_pulled < DRIVE_PULL:
+            return
+        self.drive_pulled = now
         code, body = self.get(f"/api/v1/live/drive/state?open={1 if open_ else 0}")
         if code == 401:
             raise Stop("the page refused the stream token")
-        robots = (body or {}).get("robots") if code == 200 and isinstance(body, dict) else None
+        robots = body.get("robots") if code == 200 and isinstance(body, dict) else None
+        if not isinstance(robots, dict):
+            robots = None
+        if open_:
+            if robots is None:   # the page did not answer well this time: keys stay as written; the robot drops them after 1.5 s
+                return
+            self.drive_said_open = True
+        else:   # closed: the robots let go now, whatever the page answered; "closed" is said again until the page has heard it
+            self.drive_said_open, robots = robots is None, None
         want = {r: tuple(sorted(k for k in (x.get("hold") or []) if k in DRIVE_KEYS))   # only keys of the list, whatever the page says
                 for r, x in (robots or {}).items() if r in DRIVE_ROBOTS and isinstance(x, dict) and isinstance(x.get("hold") or [], list)}
-        if robots is None or not open_:
+        if robots is None:
             want = {}
-        now = self.clock()
         for robot in DRIVE_ROBOTS:
             keys = want.get(robot)
             had = self.driven.get(robot)
@@ -265,11 +278,15 @@ class Streamer:
                         for pod in set(self.taps) - {p for _, p, _ in self.shown}:   # a spectator gone: its channel closed
                             self.taps.pop(pod).close()
                     self.drive_open = blocked is None and self.house_open()   # #122: driving only while on the air and the house open
-                    next_check = now + self.a.check
+                    next_check = now + (min(self.a.check, DRIVE_CHECK) if self.driven else self.a.check)
                     if blocked:
                         self.offline(blocked)
+                if self.driven and (Path(self.a.state) / LIVE_OFF).exists():   # the switch is local: read on every tick while driven
+                    blocked = "the live switch is off"
+                    self.offline(blocked)
                 self.drive_step(self.drive_open and not blocked)
-                driven = {r for r, (k, _) in self.driven.items()}
+                # only a robot with keys held now goes faster, and only while the page's 8 pushes a second hold it (3 views: 2 + 2 + 4)
+                driven = {r for r, (k, _) in self.driven.items() if k} if len(self.shown) <= 3 else set()
                 if not blocked:   # #122: a driven robot's view at 4 frames a second, the others at --fps (L5)
                     if not driven or tick % max(1, round(4 * period)) == 0:
                         self.step()

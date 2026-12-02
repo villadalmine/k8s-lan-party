@@ -31,7 +31,10 @@ DRIVE_DEFAULTS = {
     "drive_max_seconds": 600,           # one session's whole life, renewals included
     "drive_hold_seconds": 1.5,          # a held set this old is no keys (the browser repeats it every second while keys are held)
     "drive_inputs_per_second": 20,      # held-set updates a second, per session
-    "drive_claims_per_origin_hour": 6,  # sessions an address may start in an hour
+    "drive_claims_per_origin_hour": 3,  # sessions an address may start in an hour (each 10 minutes at most)
+    "drive_rest_seconds": 120,          # after its session ends, an address waits this long: the robot goes to someone else first
+    "drive_idle_seconds": 60,           # a session with no key for this long ends (a closed tab frees the robot in a minute)
+    "drive_state_per_second": 4,        # the host's pulls a second (their own budget, never the frames')
     "drive_open_seconds": 15,           # the host said "open" within this, or driving is closed (the streamer asks every second or so)
 }
 
@@ -58,6 +61,8 @@ class Drive:
         self.sessions: dict[str, dict] = {}   # sha256(token) -> {robot, origin, started, until, last_key, hold, held_at, inputs}
         self.claims: dict[str, list[float]] = {}
         self.open_at: float | None = None      # when the host last said "open"
+        self.ended: dict[str, float] = {}      # address -> when its last session ended (drive_rest_seconds)
+        self.pulls: list[float] = []
 
     # --- the visitor ---------------------------------------------------------------------------------------------------
     def check(self, robot, on_air: bool) -> None:
@@ -69,19 +74,33 @@ class Drive:
         if not on_air or not self._open(self.clock()):
             raise DriveRefusal(503, "closed", "driving is closed now (the house match is off the air, or the host closed it)")
 
+    def precheck(self, origin: str, robot) -> None:
+        """Before the challenge is spent (it is spent once): every refusal claim() would give for this address and robot now."""
+        with self.lock:
+            now = self.clock()
+            self._prune(now)
+            self._refuse(origin, robot, now)
+
+    def _refuse(self, origin: str, robot, now: float) -> None:
+        mine = [t for t in self.claims.get(origin, []) if now - t < 3600]
+        if len(mine) >= self.cfg["drive_claims_per_origin_hour"]:
+            raise DriveRefusal(429, "rate", "too many drives from your address this hour", int(min(mine) + 3600 - now) + 1)
+        rest = self.ended.get(origin, -1e18) + self.cfg["drive_rest_seconds"] - now
+        if rest > 0:
+            raise DriveRefusal(429, "rest", "you drove a moment ago: the robots go to someone else first", int(rest) + 1)
+        if any(s["origin"] == origin for s in self.sessions.values()):
+            raise DriveRefusal(409, "one-each", "your address drives a robot already: one at a time")
+        if any(s["robot"] == robot for s in self.sessions.values()):
+            raise DriveRefusal(409, "busy", f"{robot} is driven by someone else now; try the other robot or later")
+
     def claim(self, origin: str, robot, on_air: bool) -> tuple[str, dict]:
         """A new session for `robot` (the caller checked the challenge first). Returns the token (for the cookie) and the status."""
         self.check(robot, on_air)
         now = self.clock()
         with self.lock:
             self._prune(now)
+            self._refuse(origin, robot, now)
             mine = [t for t in self.claims.get(origin, []) if now - t < 3600]
-            if len(mine) >= self.cfg["drive_claims_per_origin_hour"]:
-                raise DriveRefusal(429, "rate", "too many drives from your address this hour", int(min(mine) + 3600 - now) + 1)
-            if any(s["origin"] == origin for s in self.sessions.values()):
-                raise DriveRefusal(409, "one-each", "your address drives a robot already: one at a time")
-            if any(s["robot"] == robot for s in self.sessions.values()):
-                raise DriveRefusal(409, "busy", f"{robot} is driven by someone else now; try the other robot or later")
             token = secrets.token_hex(32)
             self.sessions[_h(token)] = {"robot": robot, "origin": origin, "started": now, "until": now + self.cfg["drive_lease_seconds"],
                                         "last_key": now, "hold": [], "held_at": 0.0, "inputs": []}
@@ -131,6 +150,7 @@ class Drive:
         with self.lock:
             s = self._session(token, origin, now)
             self.sessions = {k: v for k, v in self.sessions.items() if v is not s}
+            self.ended[origin] = now
 
     def status(self, token, origin: str) -> dict:
         now = self.clock()
@@ -153,8 +173,13 @@ class Drive:
         now (fresh only), nothing about who drives."""
         now = self.clock()
         with self.lock:
+            self.pulls = [t for t in self.pulls if now - t < 1.0]
+            if len(self.pulls) >= self.cfg["drive_state_per_second"]:
+                raise DriveRefusal(429, "rate", "at most %d pulls a second" % self.cfg["drive_state_per_second"], 1)
+            self.pulls.append(now)
             self.open_at = now if open_ else None
             if not open_:
+                self._end(self.sessions.values(), now)
                 self.sessions = {}
             self._prune(now)
             out = {}
@@ -170,14 +195,23 @@ class Drive:
         """Panic, offline, the page closed: every session ends now; the robots go back to their brains."""
         with self.lock:
             n = len(self.sessions)
+            self._end(self.sessions.values(), self.clock())
             self.sessions, self.open_at = {}, None
             return n
 
     # --- inside ----------------------------------------------------------------------------------------------------------
+    def _end(self, sessions, now: float) -> None:
+        for s in sessions:
+            self.ended[s["origin"]] = now
+
     def _prune(self, now: float) -> None:
         if not self._open(now):   # the host stopped saying open (it stopped, or lost the page): nobody drives
+            self._end(self.sessions.values(), now)
             self.sessions = {}
-        self.sessions = {k: v for k, v in self.sessions.items() if v["until"] > now}
+        gone = {k for k, v in self.sessions.items() if v["until"] <= now or now - v["last_key"] > self.cfg["drive_idle_seconds"]}
+        self._end([self.sessions[k] for k in gone], now)
+        self.sessions = {k: v for k, v in self.sessions.items() if k not in gone}
+        self.ended = {o: t for o, t in self.ended.items() if now - t < self.cfg["drive_rest_seconds"]}
         self.claims = {o: [t for t in ts if now - t < 3600] for o, ts in self.claims.items() if any(now - t < 3600 for t in ts)}
 
     def _status(self, s: dict, now: float) -> dict:
