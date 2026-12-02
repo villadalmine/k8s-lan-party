@@ -441,6 +441,25 @@ house_dump() { # a failed house step says what the house looked like: its pods, 
   local p; for p in doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b; do echo "-- $p"; HouseK logs "$p" --tail=12 2>&1; done
   echo "-- streamer"; tail -n 15 "$STATE/house/streamer.log" 2>&1; [ ! -f "$STATE/livepage/page.log" ] || { echo "-- page"; tail -n 10 "$STATE/livepage/page.log"; }; }
 dumped() { "$@" || { house_dump; return 1; }; }   # step DMxx "..." dumped <the step's function>
+# #121: the house's robots get different brains, so a match compares them: robot-a reflex (it looks at its screen), robot-b the old pattern
+export HOUSE_BRAIN_A="${HOUSE_BRAIN_A:-reflex}" HOUSE_BRAIN_B="${HOUSE_BRAIN_B:-pattern}"
+brains() { # #121: over BRAIN_SECONDS (300) the reflex robot scores more frags than the pattern one; the house's CPU stays in its quota
+  local secs="${BRAIN_SECONDS:-300}" a0 b0 a1 b1 u1 u2 p cpu=0 quota
+  say host "the robots' brains: robot-a looks at its own screen (reflex), robot-b plays the old pattern; ${secs} s of the match, frags counted from the server's log"
+  [ "$(HouseK get pod doom-bot-a -o jsonpath='{.spec.containers[0].command[2]}' | grep -o 'BRAIN=[a-z]*')" = "BRAIN=$HOUSE_BRAIN_A" ] &&
+    [ "$(HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -o 'BRAIN=[a-z]*')" = "BRAIN=$HOUSE_BRAIN_B" ] || { echo "the robots' brains are not $HOUSE_BRAIN_A and $HOUSE_BRAIN_B"; return 1; }
+  frags() { house_log | grep -c "by $1's"; }   # Odamex's obituary: "<victim> was <verb> by <killer>'s <weapon>."
+  a0=$(frags robot-a); b0=$(frags robot-b)
+  u1=$(for p in doom-server doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b; do HouseK exec "$p" -- sh -c 'grep usage_usec /sys/fs/cgroup/cpu.stat' | awk '{print $2}'; done | awk '{s += $1} END {print s}')
+  sleep "$secs"
+  u2=$(for p in doom-server doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b; do HouseK exec "$p" -- sh -c 'grep usage_usec /sys/fs/cgroup/cpu.stat' | awk '{print $2}'; done | awk '{s += $1} END {print s}')
+  a1=$(frags robot-a); b1=$(frags robot-b); cpu=$(( (u2 - u1) / (secs * 1000) ))
+  quota=$(HouseK get resourcequota -o json | python3 -c 'import json, sys
+h = json.load(sys.stdin)["items"][0]["spec"]["hard"]; q = h.get("limits.cpu") or h.get("cpu") or h.get("requests.cpu")
+print(int(float(q[:-1])) if q.endswith("m") else int(float(q) * 1000))')
+  echo "brains over ${secs} s: robot-a ($HOUSE_BRAIN_A) $((a1 - a0)) frags, robot-b ($HOUSE_BRAIN_B) $((b1 - b0)) frags; the house's CPU ${cpu}m (quota ${quota}m)"
+  echo "robot-a's brain, its last session: $(HouseK logs doom-bot-a 2>/dev/null | grep -o 'brain [a-z]*: .*' | tail -1)"
+  [ $((a1 - a0)) -gt $((b1 - b0)) ] && [ "$cpu" -le "$quota" ]; }
 house_up() { # LV08: house is the host's like watch-host (own node, never the control plane, no credential); its match runs there
   say host "the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows"
   out_has "house: namespace house ready" show host "mesh host house init" "$MESH" host house init &&
@@ -679,6 +698,7 @@ step DM31 "#102: petersen plays romero's game from her browser's path: her own g
 step DM32 "#102: from her node her keys move her game (frames change with keys, hardly without); no secret, the console key, Enter and another node are refused; latency measured" play_keys
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
+step DM40 "#121: the robots' brains: over 5 minutes of the house match robot-a (reflex, it looks at its own screen) scores more frags than robot-b (the old pattern), and the house's CPU stays within its quota" dumped brains
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close

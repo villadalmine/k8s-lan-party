@@ -359,8 +359,9 @@ case "$1 ${2:-}" in
           "$POC/doom/pod.sh" server "$img" | k apply -n "$h" -f - >/dev/null || exit 1
         fi
         [ -n "$(k get service doom -n "$h" --ignore-not-found -o name)" ] || k expose pod doom-server -n "$h" --name doom --port 10666 --protocol UDP >/dev/null || exit 1
-        for b in a b; do
-          [ -n "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || "$POC/doom/pod.sh" bot "$img" "$b" | k apply -n "$h" -f - >/dev/null || exit 1
+        for b in a b; do   # each robot's brain (#121): HOUSE_BRAIN_A / HOUSE_BRAIN_B = reflex (default), pattern or random
+          brain=$( [ "$b" = a ] && echo "${HOUSE_BRAIN_A:-reflex}" || echo "${HOUSE_BRAIN_B:-reflex}")
+          [ -n "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || "$POC/doom/pod.sh" bot "$img" "$b" "$brain" | k apply -n "$h" -f - >/dev/null || exit 1
         done
         # one spectator per robot (#120): the live page shows each as a view named by the player it follows; one token for the house's spectators
         if [ ! -s "$HD/spectator.token" ]; then
