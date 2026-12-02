@@ -105,6 +105,47 @@ def nodes(data: dict) -> list[str]:
     return sorted(out)
 
 
+def _cpu_millis(q: str) -> int:
+    """A Kubernetes CPU quantity in millicores: "2", "1.5", "1900m", "250000000n"."""
+    q = str(q).strip()
+    for suffix, div in (("n", 1_000_000), ("u", 1_000), ("m", 1)):
+        if q.endswith(suffix):
+            return int(float(q[:-1]) / div)
+    return int(float(q) * 1000)
+
+
+def _mem_mib(q: str) -> int:
+    """A Kubernetes memory quantity in MiB: "2843Mi", "2911256Ki", "3Gi", "3G", "3000000000" (bytes)."""
+    q = str(q).strip()
+    units = {"Ki": 2 ** 10, "Mi": 2 ** 20, "Gi": 2 ** 30, "Ti": 2 ** 40, "k": 10 ** 3, "M": 10 ** 6, "G": 10 ** 9, "T": 10 ** 12}
+    for suffix in ("Ki", "Mi", "Gi", "Ti", "k", "M", "G", "T"):
+        if q.endswith(suffix):
+            return int(float(q[:-len(suffix)]) * units[suffix] / 2 ** 20)
+    return int(float(q) / 2 ** 20)
+
+
+def capacity(data: dict, cfg: dict) -> str | None:
+    """#143: the house's quota against what the nodes it may run on can give (their allocatable, summed). None when it fits; else one
+    line for the host: the pods' limits may then add up to more than the machine, which works while they use less than their limits
+    (docs/CAPACITY.md has what each pod uses), and is the first thing to look at when the match stutters."""
+    names = set(nodes(data))
+    if not names:
+        return None
+    cpu = mem = 0
+    for n in data.get("items", []):
+        if n["metadata"]["name"] in names:
+            a = n.get("status", {}).get("allocatable") or {}
+            cpu += _cpu_millis(a.get("cpu", "0"))
+            mem += _mem_mib(a.get("memory", "0"))
+    q_cpu = int(cfg.get("house_quota_cpu_millis", HOUSE_QUOTA["cpu_millis"]))
+    q_mem = int(cfg.get("house_quota_memory_mib", HOUSE_QUOTA["memory_mib"]))
+    if q_cpu <= cpu and q_mem <= mem:
+        return None
+    return (f"its quota ({q_cpu}m of CPU, {q_mem} MiB) is more than the machine{'s' if len(names) > 1 else ''} it runs on can give "
+            f"({', '.join(sorted(names))}: {cpu}m, {mem} MiB allocatable). It runs while the pods use less than their limits; if the match "
+            f"stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has what each pod uses)")
+
+
 POD = re.compile(r"doom-watch-[a-z][a-z0-9-]{1,19}")
 TOKEN = re.compile(r"[a-f0-9]{64}")
 MAX_FRAME = 2_000_000
@@ -248,7 +289,7 @@ class Tap:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["manifests", "nodes", "affinity", "status", "frame"])
+    ap.add_argument("cmd", choices=["manifests", "nodes", "affinity", "status", "frame", "capacity"])
     ap.add_argument("--config", default=str(Path(__file__).resolve().parent / "pool.yaml"))
     ap.add_argument("--kc", default="kubectl")
     ap.add_argument("--parties", default="[]", help="status: party.py list --read-only --json")
@@ -277,6 +318,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if a.cmd == "affinity":
         print(json.dumps(affinity(), sort_keys=True))
+        return 0
+    if a.cmd == "capacity":   # #143: nodes JSON on stdin; prints a warning line, or nothing
+        try:
+            said = capacity(json.load(sys.stdin), load_config(a.config))
+        except (ValueError, KeyError, TypeError) as e:
+            print(f"watcher: {e}", file=sys.stderr); return 3
+        if said:
+            print(said)
         return 0
     found = nodes(json.load(sys.stdin))
     if not found:
