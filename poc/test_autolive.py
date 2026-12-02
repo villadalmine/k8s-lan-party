@@ -119,6 +119,25 @@ class AutoTest(unittest.TestCase):
         self.assertFalse([c for c in self.cluster.calls if c[:2] in (["host", "auto"], ["host", "reap"], ["host", "kick"])])
         self.assertEqual(len(self.children), 1, "the streamer runs anyway")
 
+    def test_152_a_line_that_repeats_or_a_failure_that_stays_is_said_once(self):
+        self.cluster.sync = ("house: its server did not answer playerlist: in-game names not checked this time (#148)", 0)
+        for _ in range(3):
+            self.auto.step()
+        self.assertEqual(sum("did not answer playerlist" in x for x in self.said), 1)
+        self.cluster.sync = ("", 3)
+        for _ in range(3):
+            self.auto.step()
+        self.assertEqual(self.said.count("house sync: exit 3"), 1)
+
+    def test_152_the_streamer_is_seen_to_before_the_sync(self):
+        order = []
+        spawn = self.auto.spawn
+        self.auto.spawn = lambda: (order.append("streamer"), spawn())[1]
+        run = self.auto.run_cmd
+        self.auto.run_cmd = lambda argv, timeout=60: (order.append("sync") if argv[1:] == ["host", "house", "sync"] else None, run(argv, timeout))[1]
+        self.auto.step()
+        self.assertEqual(order, ["streamer", "sync"], "a sync waiting on the engine's lock never delays the streamer")
+
     def test_152_no_house_or_a_cluster_down_syncs_nothing(self):
         self.cluster.house = False
         self.auto.step()

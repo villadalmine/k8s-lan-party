@@ -146,7 +146,8 @@ The live page should not need anyone to start it. **`mesh host live auto --url <
 - **The parties and the players' views (#152).** Then, while the house runs, it runs `mesh host house sync` at every check: the
   parties (a player's `party accept house --nick ...` or `leave`, a close, the in-game name check of #148) and the players' views (#120)
   move within one check, with nobody typing a tick. It prints only what changed (the unit's journal). It is **never the admission
-  tick**: no lease ends, no player is expelled, no machine is removed (below).
+  tick**: no lease ends, no player is expelled, no machine is removed (below); the most it does to a player is #148's kick of a game
+  client from the house server and the close of their house party.
 - **The streamer** runs as its child. It looks at it at each check: a dead one starts again at the next check after a pause of 5 s,
   doubling up to 5 min (short again once one has lived a minute), so within 30 s to 60 s at first. A streamer the page refused (a wrong
   stream token, exit 4) is not started again, and the unit does not restart on it: that needs `page-server.sh stream-token`.

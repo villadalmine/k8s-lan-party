@@ -621,8 +621,10 @@ live_auto() { # #119: on the air whenever the cluster is up, nobody starting it;
     echo "the streamer died: live auto started it again" || return 1
   say host "#152: live auto also syncs the players' views, with no tick typed: a view nobody accepted goes within a check"
   ghost_gone() { [ -z "$(HouseK get pod doom-watch-house-c --ignore-not-found -o name)" ] && grep -q "house: ghost left the house match" "$STATE/house/auto.log"; }
-  WATCH_TOKEN=none "$POC/doom/pod.sh" watcher "$(HouseK get pod doom-watch-house -o jsonpath='{.spec.containers[0].image}')" house host-c ghost c |
-    HouseK apply -f - >/dev/null && wait_for 60 ghost_gone && ! grep -qE "expelled|reaped|approved" "$STATE/house/auto.log" &&
+  ev() { cat "$STATE/admission/events.jsonl" 2>/dev/null | grep -cE '"type": *"(expelled|approved)"'; }   # admission's own record of every expel
+  local ev0; ev0=$(ev)
+  WATCH_TOKEN="$(cat "$STATE/house/spectator.token")" "$POC/doom/pod.sh" watcher "$(HouseK get pod doom-watch-house -o jsonpath='{.spec.containers[0].image}')" house host-c ghost c |
+    HouseK apply -f - >/dev/null && wait_for 60 ghost_gone && [ "$(ev)" = "$ev0" ] &&
     echo "a player's view that nobody accepted was removed by live auto's sync, and it expelled nobody" || return 1
   say host "the host's bot switches the live page through the console's API: off is off the air, not down"
   "$MESH" host console --web "$web" >>"$LOG" 2>&1 & pid=$!
