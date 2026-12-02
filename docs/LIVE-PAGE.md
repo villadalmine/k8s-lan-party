@@ -135,6 +135,26 @@ players than views the views go to those playing. A server that does not answer 
 reconcile's output, and the views follow v0.9's rule. Enforcement is at the next reconcile: until then the client plays. The server holds
 8 clients (4 players, 4 views): a reconnect that the server still holds (up to 65 s) may find it full.
 
+## The robots' brains (#121)
+
+The house's two robots play with a **brain**: `poc/doom/brain.py`, in the Doom image, one loop per robot. Each tick (5 a second) it reads a
+frame of the robot's own screen (ffmpeg from its Xvfb, 320x200, never sent anywhere), decides, and presses keys (xdotool). It is the first
+rung of the robot brains ladder (#128): every later level changes only its decision.
+
+| Brain | What it does |
+| :--- | :--- |
+| `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses fire to respawn; otherwise it runs forward, sweeping now and then |
+| `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
+| `random` | a random key set every 3 ticks |
+
+**Choosing.** `HOUSE_BRAIN_A` and `HOUSE_BRAIN_B` (`reflex`, `pattern` or `random`; `reflex` when unset) at `mesh host house start`, which
+makes a robot that is missing; to change one, delete its pod (`doom-bot-a`) and start again. Under `live auto`, set them in its unit's
+environment. The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
+of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
+(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits`). Not yet: chasing items, the file, API and panel for profiles (#129).
+Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
+have none); lab `poc-doom` DM40 (over 5 minutes, reflex against pattern: frags from the server's log, the house's CPU against its quota).
+
 ## On its own, and its switch (#119)
 
 The live page should not need anyone to start it. **`mesh host live auto --url <page>`** (in the foreground: the unit
