@@ -10,7 +10,10 @@
 # #120: spectators count as clients (sv_maxclients, 4 by default in server/src/sv_cvarlist.cpp), not as players: the house's two robots and
 # a spectator for each filled it and a player who accepted the house got "server full" (poc-doom DM36). 8 clients: 4 players (sv_maxplayers)
 # and up to 4 spectators (the live page's views).
+# #148: the host's console into the running server, a named pipe (Odamex 12.3.0 -confile, common/m_consolecommandstream.cpp: a fifo is
+# opened again after each writer, so it is a live console). Only who can exec into this pod writes to it: the host, never a player.
 cd /opt/odamex || exit 1
-exec ./odasrv -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers 4 +sv_maxclients 8 \
+rm -f /tmp/console && mkfifo -m 600 /tmp/console || exit 1
+exec ./odasrv -confile /tmp/console -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers 4 +sv_maxclients 8 \
   +sv_hostname "k8s-lan-party doom" +sv_gametype 1 +sv_nomonsters 1 +sv_warmup 0 \
   +sv_infiniteammo 1 +sv_weapondamage 3 +sv_forcerespawn 1 +sv_forcerespawntime 3 +map MAP15 2>&1 | tee /tmp/server.log

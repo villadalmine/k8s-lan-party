@@ -434,6 +434,7 @@ host_watch_closes() { # romero's second robot ended; the host leaves (the party 
 HouseK() { k -n house "$@"; }
 house_log() { HouseK exec doom-server -- cat /tmp/server.log; }
 house_joined() { [ "$(house_log | grep -c "$1 joined the game")" -gt 0 ]; }
+house_kicked() { house_log | grep -q "$1 was kicked from the server"; }
 house_dump() { # a failed house step says what the house looked like: its pods, Service, the server's and robots' last lines, the streamer's
   echo "---- the house when the step failed"; HouseK get pods,services,endpoints -o wide 2>&1
   echo "-- server log"; house_log 2>&1 | tail -n 15
@@ -547,7 +548,8 @@ house_offer() { # L8 (LV09): open, the house offers a party to every player; not
   WATCH_TOKEN="$PLAY_TOKEN" "$POC/doom/pod.sh" player "$DOOM_IMG" house eagle-eye | K carmack apply -f - >/dev/null &&
   K carmack wait --for=condition=Ready pod/doom-play-house --timeout=240s && wait_for 120 house_joined eagle-eye2 || return 1
   out_has "carmack -> house: closed: you played in the house match as eagle-eye2, not as your nickname rocket" show host "mesh host auto --once" tick &&
-  [ -z "$(K carmack get configmap party-house --ignore-not-found -o name)" ] && wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye" &&
+  [ -z "$(K carmack get configmap party-house --ignore-not-found -o name)" ] && wait_for 30 house_kicked eagle-eye2 &&
+  wait_for 90 views_is "0:robot-a 1:robot-b 2:eagle-eye" &&
   K carmack delete pod doom-play-house --ignore-not-found --wait=false >/dev/null || return 1
   show host "kubectl get pods -n house" HouseK get pods
   [ "$(K petersen get pod doom-play-house -o jsonpath='{.spec.nodeName}')" = petersen ] && wait_for 40 live_players 1 &&

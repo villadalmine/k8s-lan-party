@@ -49,7 +49,7 @@ with each frame (`X-Live-View-Name`; the page takes only `a-z`, digits and `-`, 
 address: the in-game name is what everyone in the match already sees. At most 4 views (`live_max_views`).
 
 **A view per player (#120).** Views 2 and 3 (`doom-watch-house-c`, `-d`) are the players' own: every tick (and `mesh host house start`
-and `open`/`close`) the host asks `party.py house-views` who plays in the house now (both halves of the party active, a good nickname)
+and `open`/`close`) the host asks `party.py house-views` who plays in the house now (both halves of the party active, a good nickname, and, when its server answers, that nickname playing in the game now, #148)
 and gives each a spectator that follows their **nickname**; a player who left, was closed out or changed nickname loses theirs at the same
 tick. Two, because the server holds 4 players and the robots are two. Only a player who accepted the house is ever shown: a spectator
 in those slots exists only for a nickname `house-views` names, and the streamer takes a view 2 or 3 only when it follows a nickname
@@ -121,16 +121,18 @@ house's half of the party (annotation `edge-mesh/house-nick`, in the `house` nam
 nickname in play does not take it over. A nickname is held only while that party is active: a player refused or waiting holds none.
 Between two accepts that hold nothing, the older consent wins (its ConfigMap's creation; accepting again keeps it).
 
-**Who plays under which name (#148).** At every reconcile the host reads the house's server log (`/tmp/server.log` in `doom-server`,
-Odamex 12.3.0's own lines): an address "is trying to connect", then its name "has connected"; "changed <their> name to"; "disconnected"
-or "timed out". Odamex keeps names unique, so each name is one client, and the host maps its address to the pod, so to the namespace,
-it came from. A player plays under their nickname only, with one client: a client from their namespace under any other name (another
-player's nickname, which Odamex turns into `eagle-eye2`; a robot's; their player name) or a second client closes their house party
-(`closed: you played in the house match as ..., not as your nickname ...; accept again to play`), and its network policy goes, so the
-client drops. With the log read, a player's view is made only while their nickname is in the game, so with more players than views
-the views go to those playing. Two connects at the same instant are not attributed to either address; a log that cannot be read
-enforces nothing and the views follow v0.9's rule. The server holds 8 clients (4 players, 4 views): a reconnect that the server still
-holds (up to 65 s) may find it full.
+**Who plays under which name (#148).** At every reconcile the host asks the house's server itself: `doom-server` reads a console from a
+named pipe (`odasrv -confile /tmp/console`, Odamex 12.3.0), which only who can exec into the pod (the host) writes. The host sends
+`echo <nonce> begin`, `playerlist`, `echo <nonce> end` and reads the answer between its own markers in the log (a chat line starts with
+`<CHAT>`, so a player cannot forge one): each client's id, name and address, mapped to the namespace of the pod with that address. A
+player plays under their nickname, or the name Odamex gives a reconnect of theirs while the old connection is still held (`eagle-eye2`),
+from one pod. A client from their namespace under any other name (a robot's, their player name, another player's nickname, which Odamex
+turns into `eagle-eye2`), or clients from two of their pods, close their house party (`closed: you played in the house match as ..., not
+as your nickname ...; accept again to play`) and the host kicks those clients from the server at once; a client from a namespace with no
+house party is kicked too. With the answer, a player's view is made only while their nickname plays (not as a spectator), so with more
+players than views the views go to those playing. A server that does not answer (an image before #148) enforces nothing, says so in the
+reconcile's output, and the views follow v0.9's rule. Enforcement is at the next reconcile: until then the client plays. The server holds
+8 clients (4 players, 4 views): a reconnect that the server still holds (up to 65 s) may find it full.
 
 ## On its own, and its switch (#119)
 
