@@ -59,7 +59,11 @@ class Cluster:
         elif argv[1:] == ["host", "house", "start"]:
             self.pods = list(ALL)
             out = "house: the match runs"
+        elif argv[1:] == ["host", "house", "sync"]:
+            out, code = self.sync
         return subprocess.CompletedProcess(argv, code, out, "")
+
+    sync = ("", 0)   # what `mesh host house sync` prints and its exit code (#152)
 
 
 class AutoTest(unittest.TestCase):
@@ -84,7 +88,7 @@ class AutoTest(unittest.TestCase):
     def test_up_with_its_house_streams(self):
         self.auto.step()
         self.assertEqual(len(self.children), 1)
-        self.assertEqual(self.mesh_calls(), [], "a house that runs is left alone")
+        self.assertEqual(self.mesh_calls(), [["host", "house", "sync"]], "a house that runs is only synced (#152), never started")
         self.assertEqual((self.dir / "house" / "streamer.pid").read_text().strip(), str(self.children[0].pid),
                          "the pid is where mesh host live status and live off look")
         self.auto.step()
@@ -93,9 +97,53 @@ class AutoTest(unittest.TestCase):
     def test_a_missing_pod_is_started_again(self):
         self.cluster.pods = ["doom-server"]
         self.auto.step()
-        self.assertEqual(self.mesh_calls(), [["host", "house", "start"]])
+        self.assertEqual(self.mesh_calls(), [["host", "house", "start"], ["host", "house", "sync"]])
         self.auto.step()
-        self.assertEqual(self.mesh_calls(), [["host", "house", "start"]], "only while something is missing")
+        self.assertEqual([c for c in self.mesh_calls() if c[2] == "start"], [["host", "house", "start"]], "only while something is missing")
+
+    def test_152_every_check_syncs_the_parties_and_views_and_says_only_what_changed(self):
+        self.cluster.sync = ("party: alice -> house: active: ports 10666/UDP\nhouse: eagle-eye gets a view", 0)
+        self.auto.step()
+        self.assertIn("party: alice -> house: active: ports 10666/UDP", self.said)
+        self.assertIn("house: eagle-eye gets a view", self.said)
+        self.cluster.sync = ("", 0)
+        n = len(self.said)
+        self.auto.step()
+        self.assertEqual(self.mesh_calls().count(["host", "house", "sync"]), 2)
+        self.assertEqual(self.said[n:], [], "nothing changed: nothing said")
+
+    def test_152_a_failed_sync_is_said_and_never_runs_the_admission_tick(self):
+        self.cluster.sync = ("", 1)
+        self.auto.step()
+        self.assertIn("house sync: exit 1", self.said)
+        self.assertFalse([c for c in self.cluster.calls if c[:2] in (["host", "auto"], ["host", "reap"], ["host", "kick"])])
+        self.assertEqual(len(self.children), 1, "the streamer runs anyway")
+
+    def test_152_a_line_that_repeats_or_a_failure_that_stays_is_said_once(self):
+        self.cluster.sync = ("house: its server did not answer playerlist: in-game names not checked this time (#148)", 0)
+        for _ in range(3):
+            self.auto.step()
+        self.assertEqual(sum("did not answer playerlist" in x for x in self.said), 1)
+        self.cluster.sync = ("", 3)
+        for _ in range(3):
+            self.auto.step()
+        self.assertEqual(self.said.count("house sync: exit 3"), 1)
+
+    def test_152_the_streamer_is_seen_to_before_the_sync(self):
+        order = []
+        spawn = self.auto.spawn
+        self.auto.spawn = lambda: (order.append("streamer"), spawn())[1]
+        run = self.auto.run_cmd
+        self.auto.run_cmd = lambda argv, timeout=60: (order.append("sync") if argv[1:] == ["host", "house", "sync"] else None, run(argv, timeout))[1]
+        self.auto.step()
+        self.assertEqual(order, ["streamer", "sync"], "a sync waiting on the engine's lock never delays the streamer")
+
+    def test_152_no_house_or_a_cluster_down_syncs_nothing(self):
+        self.cluster.house = False
+        self.auto.step()
+        self.cluster.house, self.cluster.up = True, False
+        self.auto.step()
+        self.assertNotIn(["host", "house", "sync"], self.mesh_calls())
 
     def test_it_never_makes_or_opens_a_house(self):
         self.cluster.house = False

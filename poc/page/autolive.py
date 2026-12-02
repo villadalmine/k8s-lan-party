@@ -8,6 +8,8 @@ It runs on the HOST, in the foreground (a systemd unit, `emesh-live-auto.service
 - when it is, and the operator has made the house once (`mesh host house init`: the namespace `house` exists), makes sure the house's
   match runs: if one of its pods (server, robots, a spectator per robot) is missing it runs `mesh host house start` (which only creates what is missing). It never makes
   the house and never opens it: broadcasting players stays the operator's choice (`house open`) and each player's (their accept);
+- then runs `mesh host house sync` (#152): the parties (a player's accept or leave, a close; #148 who plays under which name) and the
+  players' views move within one check, with no tick typed. It is never the admission tick: no lease, machine or player is expelled;
 - keeps the streamer (`streamer.py run`) running as its child, and starts it again if it stops (with a growing pause: 5 s to 5 min),
   unless the live switch is off (`mesh host live off`, or the console's `live-off`): then it stops the streamer and keeps it stopped,
   while the house match and the demo keep running, until `live on`. Its pid is in the same file `mesh host live status` reads.
@@ -41,6 +43,7 @@ HERE = Path(__file__).resolve().parent
 HOUSE = "house"
 HOUSE_PODS = ("doom-server", "doom-bot-a", "doom-bot-b", "doom-watch-house", "doom-watch-house-b")   # a spectator per robot (#120)
 BACKOFF_MIN, BACKOFF_MAX = 5.0, 300.0
+SYNC_TIMEOUT = 120   # #152: a sync longer than this (the engine's lock held by a long job) is cut; the next check tries again
 HEALTHY_SECONDS = 60.0   # a streamer that lived this long earns the short pause again
 
 
@@ -61,6 +64,7 @@ class Auto:
         self.refused = False
         self.started_at = 0.0
         self.last = None   # the last thing said about the cluster, so the log says each change once
+        self.synced, self.house_runs, self.sync_err = set(), False, None   # #152: the previous sync's lines; does the house run this check
 
     # --- the host -------------------------------------------------------------------------------------------------------
     def _env(self) -> dict:
@@ -128,6 +132,27 @@ class Auto:
             self.say(what)
             self.last = what
 
+    def sync(self) -> None:
+        """#152: the parties and the players' views now (`mesh host house sync`). Only what changed is said: a line the previous sync
+        printed too (a server that keeps not answering, #148) is not said again, nor a failure that stays the same."""
+        try:
+            r = self.run_cmd([self.a.mesh, "host", "house", "sync"], timeout=SYNC_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.sync_failed(f"house sync failed: {e}")
+            return
+        lines = (r.stdout or "").strip().splitlines()
+        for line in lines:
+            if line not in self.synced:
+                self.say(line)
+        self.synced = set(lines)
+        self.sync_failed(None if r.returncode == 0 else
+                         f"house sync: exit {r.returncode}" + (f": {r.stderr.strip().splitlines()[-1]}" if (r.stderr or "").strip() else ""))
+
+    def sync_failed(self, why: str | None) -> None:
+        if why is not None and why != self.sync_err:
+            self.say(why)
+        self.sync_err = why
+
     def ensure_house(self) -> None:
         try:
             pods = self.house_pods()
@@ -140,6 +165,7 @@ class Auto:
         missing = [p for p in HOUSE_PODS if p not in pods]
         if not missing:
             self.tell("the cluster is up and the house match runs")
+            self.house_runs = True
             return
         self.say(f"the house misses {', '.join(missing)}: mesh host house start")
         try:
@@ -147,6 +173,8 @@ class Auto:
             self.say((r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else f"house start: exit {r.returncode}")
         except (OSError, subprocess.TimeoutExpired) as e:
             self.say(f"house start failed: {e}")
+            return
+        self.house_runs = True
 
     def ensure_streamer(self) -> None:
         if self.refused:
@@ -178,11 +206,14 @@ class Auto:
         self.say("the streamer started")
 
     def step(self) -> None:
+        self.house_runs = False
         if self.cluster_up():
             self.ensure_house()
         else:
             self.tell("the cluster does not answer: the page goes offline by itself (no frames); waiting")
         self.ensure_streamer()
+        if self.house_runs:   # after the streamer (#153 review): a sync waiting on the engine's lock never delays a restart or live on
+            self.sync()
         if self.child is not None and self.child.poll() is None and self.clock() - self.started_at >= HEALTHY_SECONDS:
             self.backoff = BACKOFF_MIN
 

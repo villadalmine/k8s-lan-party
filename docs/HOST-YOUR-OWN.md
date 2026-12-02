@@ -194,6 +194,10 @@ tail -f .state/admission/events.jsonl   # every fact, one JSON line: request, ap
 (`approved "alice: approved automatically (public) until 2026-10-27T16:02:11Z"`), never through a shell, without IPs (`ADMISSION_NOTIFY_IP=1` adds
 them), keys or tokens. If it fails the tick goes on; the event stays in the log. The repository knows no chat service: the command is yours.
 
+**The live page does not need this timer** (#152): its own unit, `mesh host live auto`, keeps the house match, the parties and the
+players' views moving by itself and never expels anyone ([LIVE-PAGE.md](LIVE-PAGE.md), "What runs on its own"). This timer is admission:
+it expels, and an expel removes the player's machine.
+
 **The timer** (the repository has no loop of its own). Every tick starts with `mesh host burn`, which rewrites the node guard, so this one timer
 every minute is also the guard refresh of section 2, with auto on, off or in panic (no separate `reap` timer is needed while it runs). A tick that
 cannot read its ledger or its switch exits 1 before the burn: alert on `emesh_admission_last_tick_timestamp_seconds`, or keep the `reap` line too. A systemd unit and timer, every minute, as
