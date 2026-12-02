@@ -550,6 +550,60 @@ live_on() { # L3/L4: a page server here (as on the public server, without Caddy)
   ! pgrep -af 'exec -i -n (play-|watch-host)' >/dev/null &&
   # LV03: no picture on the page's disk (a JPEG's JFIF or Exif header anywhere under its state directory)
   python3 -c 'import pathlib,sys; sys.exit(any(b"JFIF" in f.read_bytes() or b"Exif" in f.read_bytes() for f in pathlib.Path(sys.argv[1]).rglob("*") if f.is_file()))' "$d"; }
+drive_page() { # #122: a visitor of the page: open? | drive <stop-file>: claim robot-a, hold fire+up until the stop file exists, then let go
+  python3 - "$LIVE" "$@" <<'PYEOF'
+import hashlib, http.client, json, os, sys, time, urllib.parse
+u = urllib.parse.urlsplit(sys.argv[1]); what = sys.argv[2]
+def call(method, path, body=None, cookie=None):
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=20)
+    h = {"Content-Type": "application/json"} if body is not None else {}
+    if cookie:
+        h["Cookie"] = cookie
+    c.request(method, path, None if body is None else json.dumps(body), h)
+    r = c.getresponse(); data = r.read(); c.close()
+    return r.status, r.getheader("Set-Cookie") or "", json.loads(data) if data else None
+def claim(robot):
+    _, _, ch = call("GET", "/api/v1/challenge"); n = 0
+    while int.from_bytes(hashlib.sha256(f"{ch['challenge']}:{n}".encode()).digest(), "big") >> (256 - ch["difficulty"]):
+        n += 1
+    return call("POST", "/api/v1/live/drive", {"robot": robot, "challenge": ch["challenge"], "nonce": str(n)})
+if what == "open":
+    sys.exit(0 if call("GET", "/api/v1/live/drive")[2]["open"] else 1)
+stop = sys.argv[3]
+code, ck, body = claim("robot-a")
+if code != 201:
+    sys.exit(f"claim robot-a: {code} {body}")
+cookie, flags = ck.split(";")[0], {x.strip() for x in ck.split(";")[1:]}
+print(f"a visitor drives robot-a: {body['session']['left']} s of lease; cookie flags: {', '.join(sorted(flags))}", flush=True)
+if not {"HttpOnly", "Secure", "SameSite=Strict", "Path=/api/v1/live/drive"} <= flags:
+    sys.exit("the session cookie lacks a flag")
+code2, _, b2 = claim("robot-b")
+bad = call("POST", "/api/v1/live/drive/keys", {"hold": ["say hello"]}, cookie)[0]
+print(f"a second robot from the same address: {code2} {b2['error']}; a key not in the list: {bad}", flush=True)
+if (code2, b2["error"], bad) != (409, "one-each", 400):
+    sys.exit(1)
+end = time.time() + 90
+while not os.path.exists(stop) and time.time() < end:   # held, sent again every half second as the browser does every second
+    call("POST", "/api/v1/live/drive/keys", {"hold": ["fire", "up"]}, cookie); time.sleep(0.5)
+rel = call("POST", "/api/v1/live/drive/release", {}, cookie)[0]          # while the keys are fresh: the release itself ends it
+busy = call("GET", "/api/v1/live/drive")[2]["busy"]
+print(f"let go: release {rel}, robots driven now: {busy or 'none'}", flush=True)
+sys.exit(0 if rel == 204 and busy == [] and os.path.exists(stop) else 1)
+PYEOF
+}
+robot_holds() { [ "$(HouseK exec doom-bot-a -- cat /tmp/drive 2>/dev/null)" = "$1" ]; }
+drive() { # LV15-LV19 (#122): with the house open and on the air, a visitor drives robot-a from the page; the keys reach only that robot
+  say host "a visitor of the live page takes robot-a and drives it: the page gives keys held now, from a fixed list; the host's streamer pulls them and hands them to the robot"
+  local r stop="$OUTD/drive.stop" out="$OUTD/drive.out" pid rc
+  for r in a b; do HouseK exec "doom-bot-$r" -- rm -f /tmp/drive || { echo "doom-bot-$r: exec failed"; return 1; }; done   # nothing left from before
+  wait_for 60 drive_page open || { echo "driving is not open (house open, on the air)"; return 1; }
+  rm -f "$stop"; drive_page drive "$stop" >"$out" 2>&1 & pid=$!
+  wait_for 60 robot_holds '{"hold": ["fire", "up"]}'; rc=$?
+  [ "$rc" = 0 ] && echo "robot-a holds what the visitor holds: $(HouseK exec doom-bot-a -- cat /tmp/drive)"
+  r=$(HouseK exec doom-bot-b -- sh -c 'cat /tmp/drive 2>/dev/null; echo end') || { echo "doom-bot-b: exec failed"; rc=1; }
+  [ "$r" = end ] || { echo "robot-b got keys: $r"; rc=1; }
+  touch "$stop"; wait "$pid" || rc=1; cat "$out"
+  [ "$rc" = 0 ] && wait_for 10 robot_holds '{"hold": []}' && echo "robot-a holds nothing: its brain plays again"; }
 house_offer() { # L8 (LV09): open, the house offers a party to every player; nothing opens until one accepts; petersen accepts and plays it
   say host "the host opens the house: every player is offered a party with it, and told it is broadcast"
   out_has "house: open" show host "mesh host house open" "$MESH" host house open && tick >/dev/null &&
@@ -732,6 +786,7 @@ step DM34 "LV08: the house match (#113): house is the host's (own node, no crede
 step DM40 "#121: the robots' brains: robot-a plays reflex (it reads its own screen) and robot-b the old pattern, as asked; over 5 minutes each robot's CPU and throttling are measured and the frags counted (data, not a condition)" dumped brains
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
+step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real

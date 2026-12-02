@@ -100,8 +100,9 @@ class Live:
             q.popleft()
         return q
 
-    def auth(self, ident: str, header: str | None) -> None:
-        """The stream token, before any body is read (LV01); wrong tries are counted per origin, in memory."""
+    def auth(self, ident: str, header: str | None, push: bool = True) -> None:
+        """The stream token, before any body is read (LV01); wrong tries are counted per origin, in memory. push=False: the token
+        only (the drive pull, #122, has its own rate in drive.py and never spends the frames' budget)."""
         now = self.clock()
         with self.lock:
             want = self.stream_hash()
@@ -121,6 +122,8 @@ class Live:
                 fails.append(now)
                 self.fails[ident] = fails
                 raise LiveRefusal(401, "unauthorized", "not the streamer")
+            if not push:
+                return
             if len(self._window(self.pushes, now, 1)) >= self.cfg["live_push_per_second"]:
                 raise LiveRefusal(429, "rate", "at most %d frames a second" % self.cfg["live_push_per_second"], 1)
             self.pushes.append(now)

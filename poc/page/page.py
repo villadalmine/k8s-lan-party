@@ -49,6 +49,7 @@ for _p in (HERE.parent, HERE):   # the repository layout (poc/page) and the depl
 from admission import NAME, RESERVED, AdmissionError, clean_text, locked_state  # noqa: E402
 from pool import client_ip, identity, load_config, _norm as pool_norm  # noqa: E402
 import live  # noqa: E402
+import drive  # noqa: E402
 import panelspec  # noqa: E402
 import seal as keys  # noqa: E402
 import news  # noqa: E402
@@ -155,6 +156,7 @@ class Page:
         self.clock = clock or (lambda: int(time.time()))
         self.pow_key = self._secret("pow.key")
         self.live = live.Live(self.control, self.cfg)   # the live page (#113): the last frame of the house match, in memory only
+        self.drive = drive.Drive({k: v for k, v in self.cfg.items() if k.startswith("drive_")})   # #122: drive a robot, in memory only
 
     # --- files of this server -------------------------------------------------------------------------------------------
     def _secret(self, name: str) -> bytes:
@@ -296,6 +298,23 @@ class Page:
         if leading_zero_bits(hashlib.sha256(f"{challenge}:{nonce}".encode()).digest()) < int(m.group(3)):
             raise Refusal(403, "bad-pow", "the nonce does not solve the challenge")
         return key
+
+    def drive_claim(self, peer: str, xff: str | None, body) -> tuple[str, dict]:
+        """#122: a solved challenge (one use, like a request's) buys a drive session for one house robot."""
+        now = self.clock()
+        ident = self.who(peer, xff)
+        if not isinstance(body, dict) or set(body) != {"robot", "challenge", "nonce"}:
+            raise Refusal(400, "bad-request", "send exactly: robot, challenge, nonce")
+        on_air = self.live.status(self.operator_closed())["live"]
+        self.drive.check(body["robot"], on_air)   # nothing to drive, or this address may not now: refused before the challenge is spent
+        self.drive.precheck(ident, body["robot"])
+        with locked_state(self.dir) as st:
+            self.prune(st, now)
+            if len(st["pow_used"]) >= self.cfg["max_pow_used"]:
+                raise Refusal(503, "busy", "the page is busy; try later")
+            used = self._pow(st, body["challenge"], body["nonce"], now)
+            st["pow_used"][used] = int(body["challenge"].split(".")[1])
+        return self.drive.claim(ident, body["robot"], on_air)
 
     def create(self, peer: str, xff: str | None, body) -> dict:
         now = self.clock()
@@ -583,7 +602,9 @@ watch is your list of parties (<code>sudo edge-mesh party list</code>), since a 
 """
 
 
-LIVE_PATHS = ("/live", "/api/v1/live", "/api/v1/live/frame", "/api/v1/live/offline")
+LIVE_PATHS = ("/live", "/api/v1/live", "/api/v1/live/frame", "/api/v1/live/offline", "/api/v1/live/drive", "/api/v1/live/drive/keys",
+              "/api/v1/live/drive/renew", "/api/v1/live/drive/release", "/api/v1/live/drive/state")
+DRIVE_COOKIE = "drive={}; Path=/api/v1/live/drive; Max-Age=600; HttpOnly; Secure; SameSite=Strict"
 LIVE_TEMPLATE = """<!doctype html>
 <html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
 <title>k8s-lan-party: the house match, live</title><link rel=stylesheet href=/static/page.css></head>
@@ -595,6 +616,15 @@ LIVE_TEMPLATE = """<!doctype html>
 <p class=note>Each picture is one player's eyes in the <b>house match</b>, named by their in-game name: a Doom deathmatch (Odamex,
 FreeDM) the host runs on its own machine, played by robots and by whoever joins it. <b>This match is broadcast</b>: everyone who plays in
 it was told so before agreeing to. A player's own game is never shown here. No sound; about two frames a second.</p>
+<section id=drive hidden>
+<h2>Drive a robot</h2>
+<p class=note>Take one of the house's two robots for up to ten minutes. Your browser solves a small puzzle first (a few seconds), then
+your keys move the robot: arrows to move and turn, Ctrl to fire, Space to open doors, Alt with an arrow to sidestep. Or use the buttons.
+Only these keys reach the robot: no text, no chat. Let go for a while and the robot plays on its own again. One robot per visitor.</p>
+<p id=drivestate class=onair></p>
+<p id=drivepick></p>
+<div id=pad class=pad hidden></div>
+</section>
 <h2>What is running right now</h2>
 <p class=note id=panelstate>Asking the host&hellip;</p>
 <p>This match is a game, and every piece under it is a platform engineering idea running for real: a mesh, encryption, tenancy,
@@ -722,11 +752,52 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "POST" and p == "/api/v1/live/offline":
                 lv.auth(page.who(self._peer(), xff), self.headers.get("Authorization"))
                 lv.offline()
+                page.drive.cut()   # off the air: nobody drives (#122)
                 self._send(204, b"", "text/plain; charset=utf-8")
+            elif p.startswith("/api/v1/live/drive"):
+                self._drive(method, p, xff)
             else:
                 self._other()
-        except live.LiveRefusal as e:
+        except (live.LiveRefusal, drive.DriveRefusal) as e:
             self._refuse(Refusal(e.status, e.error, e.message, e.retry_after))
+
+    def _drive(self, method: str, p: str, xff) -> None:
+        """#122: drive a house robot (drive.py). The visitor's verbs carry the session cookie; the host's pull carries the stream token."""
+        page, dv = self.page, self.page.drive
+        if method == "GET" and p == "/api/v1/live/drive/state":
+            page.live.auth(page.who(self._peer(), xff), self.headers.get("Authorization"), push=False)
+            return self._json(200, {"robots": dv.state(self._query().get("open") == "1" and not page.operator_closed())})
+        ident = page.who(self._peer(), xff)
+        token = self._cookie(drive.COOKIE)
+        if method == "GET" and p == "/api/v1/live/drive":
+            return self._json(200, dv.status(token, ident))
+        if method != "POST":
+            return self._other()
+        origin = self.headers.get("Origin")   # a cross-site POST: SameSite=Strict already drops the cookie; this refuses the rest
+        if origin is not None and origin.split("://", 1)[-1] != (self.headers.get("Host") or ""):
+            raise Refusal(403, "cross-origin", "only this page drives")
+        body = self._body(1024)
+        if p == "/api/v1/live/drive":
+            new, st = page.drive_claim(self._peer(), xff, body)
+            self._json(201, {"session": st, "keys": list(drive.DRIVE_KEYS)}, {"Set-Cookie": DRIVE_COOKIE.format(new)})
+        elif p == "/api/v1/live/drive/keys":
+            if not isinstance(body, dict) or set(body) != {"hold"}:
+                raise Refusal(400, "bad-request", "send exactly: hold (a list of keys)")
+            self._json(200, {"session": dv.hold(token, ident, body["hold"])})
+        elif p == "/api/v1/live/drive/renew":
+            self._json(200, {"session": dv.renew(token, ident)})
+        elif p == "/api/v1/live/drive/release":
+            dv.release(token, ident)
+            self._send(204, b"", "text/plain; charset=utf-8", {"Set-Cookie": DRIVE_COOKIE.format("").replace("Max-Age=600", "Max-Age=0")})
+        else:
+            self._other()
+
+    def _cookie(self, name: str) -> str | None:
+        for part in (self.headers.get("Cookie") or "").split(";")[:16]:
+            k, _, v = part.strip().partition("=")
+            if k == name and re.fullmatch(r"[a-f0-9]{64}", v):
+                return v
+        return None
 
     def _peer(self) -> str:
         return self.client_address[0]

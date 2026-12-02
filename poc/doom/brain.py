@@ -12,6 +12,10 @@ Profiles (BRAIN, or --profile):
   - otherwise it runs forward, sweeping left and right now and then.
   Item colours are not chased yet (the ladder's next rungs).
 
+Driven (#122): while /tmp/drive holds keys newer than DRIVE_FRESH seconds (a visitor of the live page drives this robot: the host's
+streamer writes them), those keys are pressed instead of the brain's; when they stop coming the brain plays again. Only the names of
+DRIVE_MAP become keys: never text, never the console.
+
 Free software only (Odamex, FreeDM, Xvfb, ffmpeg, xdotool, Python's standard library); CPU only. The frames never leave the pod.
 
     brain.py --profile reflex --seconds 600 [--pattern a] [--fps 5] [--display :99]
@@ -19,6 +23,8 @@ Free software only (Odamex, FreeDM, Xvfb, ffmpeg, xdotool, Python's standard lib
 It prints one summary line at the end: the profile, the frames read and what it did (`walls`, `aims`, `hits`). Exit 0.
 """
 import argparse
+import json
+import os
 import random
 import subprocess
 import sys
@@ -38,6 +44,9 @@ TARGET_MIN = 4           # samples of enemy colour that make a target (one sampl
 CENTRE = 24              # a target this close (in pixels) to the middle column is centred: fire
 
 FIRE, FWD, LEFT, RIGHT, STRAFE, USE = "ctrl", "Up", "Left", "Right", "alt", "space"   # Odamex's default binds (c_bind.cpp)
+DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
+             "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
+DRIVE_FRESH = 1.5
 PATTERNS = {"a": (RIGHT, 2.5, 0.8), "b": (LEFT, 2.0, 1.2), "c": (RIGHT, 1.5, 1.5)}   # turn, its seconds, then forward seconds
 
 
@@ -132,6 +141,23 @@ class Brain:
         return {FWD}
 
 
+def driven(path: str, now: float | None = None) -> set | None:
+    """The keys a visitor holds (#122), or None: no file, or older than DRIVE_FRESH, or not what the streamer writes."""
+    try:
+        if (now if now is not None else time.time()) - os.stat(path).st_mtime > DRIVE_FRESH:
+            return None
+        with open(path, "rb") as f:
+            hold = json.loads(f.read(4096)).get("hold")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(hold, list):
+        return None
+    keys: set = set()
+    for k in hold:
+        keys |= DRIVE_MAP.get(k, set()) if isinstance(k, str) else set()
+    return keys
+
+
 def press(old: set, new: set, display: str) -> None:
     args = [a for k in sorted(old - new) for a in ("keyup", k)] + [a for k in sorted(new - old) for a in ("keydown", k)]
     if args:
@@ -145,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seconds", type=float, required=True)
     ap.add_argument("--fps", type=float, default=5)
     ap.add_argument("--display", default=":99")
+    ap.add_argument("--drive-file", default="/tmp/drive")   # #122
     a = ap.parse_args(argv)
     brain = Brain(a.profile, a.pattern, a.fps)
     grab = None
@@ -152,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
                                  "-video_size", f"{W}x{H}", "-i", a.display, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
-    end, frames, keys = time.monotonic() + a.seconds, 0, set()
+    end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
     try:
         while time.monotonic() < end:
             frame = None
@@ -165,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 time.sleep(1 / a.fps)
             new = brain.decide(frame)
+            held = driven(a.drive_file)
+            if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
+                new, ticks_driven = held, ticks_driven + 1
             press(keys, new, a.display)
             keys = new
     finally:
@@ -172,7 +202,8 @@ def main(argv: list[str] | None = None) -> int:
         if grab is not None:
             grab.kill()
     c = brain.count
-    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits", flush=True)
+    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven",
+          flush=True)
     return 0
 
 

@@ -41,3 +41,4 @@ figure.live{margin:1em 0}figure.live img{display:block;width:min(100%,640px);hei
 .panel .off{color:var(--muted);font-style:italic}
 .panel details{font-size:.92em}.panel details p{margin:.3rem 0}
 .views{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}.views figure{margin:0}.views img{width:100%;height:auto;image-rendering:pixelated;background:#111}.views figcaption{font-weight:600;font-family:monospace}
+.pad{display:grid;grid-template-columns:repeat(4,minmax(60px,1fr));gap:8px;max-width:420px;user-select:none;touch-action:none}.pad button{padding:14px 4px;font:inherit}.pad button.on{background:#c62828;color:#fff}

@@ -88,8 +88,9 @@ server keeps holding no credential of the cluster: it keeps the SHA-256 of the s
 
 ## L7: what is out
 
-- **Playing without installing** (#113's option 2): a public input path into the host's lab, anonymous game clients on the host's machines,
-  strangers' keys and frames crossing the VPS. Out of v0.7; it would need its own RFC.
+- **Playing without installing** (#113's option 2): anonymous game clients on the host's machines, a stranger's own game streamed. Still
+  out. What came instead, narrower, is driving one of the house's robots ("Drive a robot (#122)" below): no new client, only a held set of
+  keys from a fixed list, to a robot that is already playing.
 - **Sound.** As in v0.6.0.
 - **A player's own server on the live page.** Never (L1).
 - **Publishing the consoles** (#116): after v0.7.
@@ -151,10 +152,52 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 makes a robot that is missing; to change one, delete its pod (`doom-bot-a`) and start again. Under `live auto`, set them in its unit's
 environment. The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
 of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
-(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits`). Not yet: chasing items, the file, API and panel for profiles (#129).
+(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits, 0 ticks driven`). Not yet: chasing items, the file, API and panel for profiles (#129).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
 frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).
+
+## Drive a robot (#122)
+
+A visitor of `/live` takes one of the house's two robots (`robot-a`, `robot-b`) and plays it with their keys, while everyone watches its
+view. It is the page's first public write path, so it is narrow on purpose:
+
+- **What can be sent.** The set of keys held right now, from a fixed list: `up down left right fire use strafe-left strafe-right`. Never
+  text, never chat, never the console, never a cluster verb. The page refuses anything else (400); the streamer filters again; the robot's
+  brain maps only those names to game keys (`poc/doom/brain.py` `DRIVE_MAP`). A player is never driven: only the two robots.
+- **Who.** The browser solves the page's puzzle (the same one-use challenge as a request for a place). That buys a session: a random token
+  in a cookie (`HttpOnly`, `Secure`, `SameSite=Strict`, path `/api/v1/live/drive`) that the page's own script cannot read; the page keeps
+  only its SHA-256, in memory. The session is bound to the visitor's address (a cookie used from another address: 403). One session per
+  address, one driver per robot, 3 sessions per address an hour, and after a session ends the address rests 2 minutes, so the robot goes to
+someone else first. Every refusal for the address (one at a time, busy, rest, rate) comes before the puzzle is spent. A POST from another
+site is refused (`Origin` checked, and the JSON body needs a CORS preflight anyway). The cookie is `Secure`: a self-hosted page must be
+served over https (browsers count only localhost as secure over plain http).
+- **How long.** 3 minutes, renewed while keys come (a key in the last 30 s), never past 10 minutes in all; a minute without a key ends it
+  (a closed tab frees the robot). "Let go of the robot" ends it at once. A held set older than 1.5 s counts as no keys (the browser repeats
+  it every second while held, one update at a time and in order), so a closed tab or a lost network never leaves a key held. At most 20 key
+  updates a second.
+- **The host decides when.** The streamer, twice a second while it streams, pulls the held keys with its stream token
+  (`GET /api/v1/live/drive/state?open=1`) and in the same call says whether driving is open: only while the house is open, the live switch
+  is on and there is no panic. The pulls have their own limit (4 a second) and never spend the frames' 8 a second. While someone drives,
+  the streamer reads panic and the house's state every 2 seconds (instead of every `--check`) and the local live switch on every tick; when
+  one says stop, the robot gets no keys at once and the page hears `open=0`, which ends every session. So a stop reaches the robot within
+  about 2 seconds (the live switch: half a second). The streamer's `offline`, the operator closing the page, or no pull for 15 s end every
+  session too; a page that answers badly once leaves the keys as written, and the robot drops them 1.5 s later by itself. The page never
+  connects to the host (as for the frames, L3).
+- **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`, one `kubectl exec -i`, the JSON
+  on stdin), again every half second while held. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision
+  otherwise: when the visitor stops, the robot plays on its own again, nobody has to undo anything. The host never learns who drives (the
+  pull carries the robots' keys only).
+- **What it looks like.** The driven robot's view goes at 4 frames a second while keys are held (the others stay at 2, L5), when at most 3
+  views are on the air: 2 + 2 + 4 frames keep within the page's 8 pushes a second.
+
+Endpoints: `GET /api/v1/live/drive` (open or not, the robots, which are busy, the visitor's own session), `POST /api/v1/live/drive`
+(`robot`, `challenge`, `nonce`; sets the cookie), `POST /api/v1/live/drive/keys` (`hold`), `/renew`, `/release`; the host's `GET
+/api/v1/live/drive/state`. Code: `poc/page/drive.py` (the page's state), `poc/page/streamer.py` (`drive_step`), `poc/doom/brain.py`
+(`driven`). Tests: `poc/test_drive.py`, `poc/test_streamer.py` (Drive), `poc/test_brain.py` (Driven), lab `poc-doom` DM41. Rows LV14-LV19.
+
+**Turning it off.** Driving needs nothing to turn on: it follows the house and the live switch. To keep the live page but not the driving,
+set `drive_claims_per_origin_hour: 0` in the page's config (`page.yaml`): nobody can start a session.
 
 ## On its own, and its switch (#119)
 
@@ -216,13 +259,19 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
 | LV04 | viewers exhaust the VPS | per-origin and global frame limits (L5) | page unit test |
 | LV05 | a player is broadcast without knowing | only the house is shown; its offer, the console card and the live page say so | lab: a player's own server never reaches the page |
 | LV06 | the stream keeps going after panic | the streamer stops and sends `offline`; 15 s without a frame is offline anyway | streamer unit test; lab |
-| LV07 | a visitor reaches the lab through the live page | no input path but which view to read (`?view=`: a number 0-3, else 400); the page never connects to the host | page unit test (no visitor POST on `/api/v1/live*`; `?view=` bounds) |
+| LV07 | a visitor reaches the lab through the live page | to watch, no input but which view to read (`?view=`: a number 0-3, else 400); the one input is driving a robot (LV14-LV19); the page never connects to the host | page unit test (no visitor POST on `/live`, `/api/v1/live`, `/api/v1/live/frame`; `?view=` bounds) |
 | LV08 | the house runs on the control plane or holds credentials | `house` like `watch-host`: own node, guard, no credential | lab (as DM28) |
 | LV09 | the house's offer opens a party alone | the player must accept; one consent opens nothing | party unit test; lab |
 | LV10 | the stream token leaks | it can push pictures only (the puller's endpoints refuse it); rotate: delete the token file, `page-server.sh stream-token` again | page unit test |
 | LV11 | a view's caption names more than the game, or carries code (#120) | the caption is the followed player's in-game name, read from the spectator pod's own argument; the page takes only `a-z`, digits and `-` (2-20) and the page script writes it as text; views 0 and 1 follow a house robot only, 2 and 3 a player's nickname only (never a robot's, a spectator's or a reserved name), and the host makes those only for players who accepted | page unit test (bad names); streamer unit test (which name in which view); lab DM35, DM36 |
 | LV12 | the broadcast carries a player's name (#120) | the house is accepted only under a nickname that is not the player name; Play in the house plays under it; Watch of the house is refused; the host refuses a nickname that is a player's name or taken, and holds a nickname in play on the house's side; a client of a player's own under another name, or clients from two of their pods, close their house party and are kicked (#148) | `test_edge_mesh.py`, `test_console_player.py`, `test_party.py`; lab DM36 (no accept without a nickname or with the player name; the server log never has `petersen`; carmack's taken nickname refused; `/live` never carries a player name) |
 | LV13 | a player is shown who did not accept, or after leaving (#120) | a player's view exists only for a nickname `party.py house-views` names (both halves of the house party active); each tick removes the others, and a view being deleted is not streamed; a client under a nickname not theirs closes that player's party (#148) | `test_party.py` (views of who plays only); lab DM36 (romero never shown; carmack under petersen's nickname: his party and view go, #148), DM37 (close: the players' views go) |
+| LV14 | anyone drives, or a script floods sessions (#122) | a solved one-use challenge per session; 3 sessions per address an hour, 2 minutes' rest after one; nothing to drive (closed, off the air, not a robot) is refused before the challenge is spent | `test_drive.py` LV14 |
+| LV15 | one visitor takes both robots, or two fight over one (#122) | one session per address, one driver per robot (409) | `test_drive.py` LV15; lab DM41 |
+| LV16 | a visitor sends text, a console command or any key (#122) | a list from the 8 names, else 400; the session cookie is HttpOnly, Secure, SameSite=Strict and bound to the address; `Origin` checked; 20 updates a second | `test_drive.py` LV16 |
+| LV17 | a key stays held, or a robot stays taken (#122) | a held set older than 1.5 s is none; a 3-minute lease renewed only while active, 10 minutes at most, a minute without a key ends it; release at once | `test_drive.py` LV17; `test_brain.py` Driven |
+| LV18 | driving goes on after panic, the live switch off or the house closed (#122) | the host says `open` on each pull, rechecking panic and the house every 2 s while driven (the live switch every tick); `open=0`, `offline`, the operator's close or 15 s without a pull end every session; the pulls never spend the frames' budget | `test_drive.py` LV18; lab DM41 |
+| LV19 | the page reaches more than the robots' keys (#122) | the host pulls; the streamer takes only the two robots and the 8 names, writes them on stdin of `kubectl exec`; the page's answer names no visitor | `test_streamer.py` Drive |
 
 ## The pieces, in order
 

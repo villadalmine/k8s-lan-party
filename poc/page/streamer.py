@@ -34,6 +34,11 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+DRIVE_KEYS = ("up", "down", "left", "right", "fire", "use", "strafe-left", "strafe-right")   # drive.py's list, checked again here (#122)
+DRIVE_ROBOTS = {"robot-a": "doom-bot-a", "robot-b": "doom-bot-b"}
+DRIVE_REFRESH = 0.5     # a held set is written again this often: the robot lets go of keys older than 1.5 s
+DRIVE_PULL = 0.5        # the page is asked for the held keys at most this often
+DRIVE_CHECK = 2.0       # while someone drives, panic and the house's state are read this often (not every --check)
 LIVE_OFF = "live.off"   # the live switch, in the state directory (not under house/: it outlives `house down`)
 REFUSED = 4
 sys.path.insert(0, str(HERE.parent))
@@ -71,7 +76,8 @@ def views_of(items: list) -> list[tuple[int, str, str]]:
 
 
 class Streamer:
-    def __init__(self, a, fetch=None, gate=None, players=None, post=None, sleep=time.sleep, clock=time.monotonic, views=None):
+    def __init__(self, a, fetch=None, gate=None, players=None, post=None, sleep=time.sleep, clock=time.monotonic, views=None,
+                 get=None, hand=None, house_open=None):
         self.a = a
         token = Path(a.token_file).read_text().strip()
         if not re.fullmatch(r"[A-Za-z0-9._~-]{32,128}", token):
@@ -82,12 +88,16 @@ class Streamer:
         self.players = players or self._players
         self.post = post or self._post
         self.views = views or self._views
+        self.get, self.hand, self.house_open = get or self._get, hand or self._hand, house_open or self._house_open
         self.shown: list[tuple[int, str, str]] = []   # (view, pod, followed player), read every --check seconds
         self.taps: dict[str, watcher.Tap] = {}
         self.sleep, self.clock = sleep, clock
         self.on_air = None     # None: not said yet; True: frames going; False: the page was told offline
         self.n_players = 0
         self.sent = self.failed = 0
+        self.driven: dict[str, tuple[tuple, float]] = {}   # #122: robot -> (keys written, when), so only changes and refreshes go out
+        self.drive_open = self.drive_said_open = False
+        self.drive_pulled = -1e18
 
     # --- the host -------------------------------------------------------------------------------------------------------
     def _mesh(self, *args: str, timeout: int = 60) -> subprocess.CompletedProcess:
@@ -136,7 +146,39 @@ class Streamer:
             self.taps[pod] = watcher.Tap(str(Path(self.a.mesh).parent / "kc"), pod, Path(self.a.state) / "house" / "spectator.token", HOUSE)
         return self.taps[pod].fetch()
 
+    def _house_open(self) -> bool:
+        try:
+            r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "get", "namespace", HOUSE, "--ignore-not-found", "-o",
+                                "jsonpath={.metadata.labels.edge-mesh/house-open}"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return r.returncode == 0 and r.stdout.strip() == "yes"
+
+    def _hand(self, robot: str, keys: list) -> bool:
+        """#122: the keys a visitor holds, into that robot's pod (/tmp/drive, which its brain reads): one `kubectl exec -i`, the JSON on
+        stdin (never in the command line). Only the house's robots, only keys of the list."""
+        pod = DRIVE_ROBOTS[robot]
+        body = json.dumps({"hold": [k for k in keys if k in DRIVE_KEYS]})
+        try:
+            r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "exec", "-i", "-n", HOUSE, pod, "--", "sh", "-c",
+                                "cat > /tmp/drive.new && mv /tmp/drive.new /tmp/drive"], input=body, capture_output=True, text=True,
+                               timeout=3)   # short: a hung exec must not stop the frames; the robot drops stale keys by itself
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return r.returncode == 0
+
     # --- the page -------------------------------------------------------------------------------------------------------
+    def _get(self, path: str) -> tuple[int, dict | None]:
+        req = urllib.request.Request(self.a.url.rstrip("/") + path, method="GET", headers={"Authorization": f"Bearer {self.token}"})
+        ctx = ssl.create_default_context(cafile=self.a.cacert) if self.a.url.startswith("https://") else None
+        try:
+            with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+                return r.status, json.loads(r.read(65536) or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, None
+        except (urllib.error.URLError, OSError, ValueError):
+            return 0, None
+
     def _post(self, path: str, body: bytes, players: int, name: str | None = None) -> int:
         headers = {"Authorization": f"Bearer {self.token}", "Content-Type": "image/jpeg", "X-Live-Players": str(min(players, 99))}
         if name:
@@ -159,10 +201,50 @@ class Streamer:
             print(f"streamer: offline ({why})", file=sys.stderr)
             self.on_air = False
 
+    def drive_step(self, open_: bool) -> None:
+        """#122: pull the held keys (and tell the page whether driving is open), hand changes and refreshes to the robots. Closed: every
+        robot that had keys gets none at once. While closed it asks the page once (to say so), then not again until it opens."""
+        if not open_ and not self.drive_said_open:
+            return
+        now = self.clock()
+        if open_ and now - self.drive_pulled < DRIVE_PULL:
+            return
+        self.drive_pulled = now
+        code, body = self.get(f"/api/v1/live/drive/state?open={1 if open_ else 0}")
+        if code == 401:
+            raise Stop("the page refused the stream token")
+        robots = body.get("robots") if code == 200 and isinstance(body, dict) else None
+        if not isinstance(robots, dict):
+            robots = None
+        if open_:
+            if robots is None:   # the page did not answer well this time: keys stay as written; the robot drops them after 1.5 s
+                return
+            self.drive_said_open = True
+        else:   # closed: the robots let go now, whatever the page answered; "closed" is said again until the page has heard it
+            self.drive_said_open, robots = robots is None, None
+        want = {r: tuple(sorted(k for k in (x.get("hold") or []) if k in DRIVE_KEYS))   # only keys of the list, whatever the page says
+                for r, x in (robots or {}).items() if r in DRIVE_ROBOTS and isinstance(x, dict) and isinstance(x.get("hold") or [], list)}
+        if robots is None:
+            want = {}
+        for robot in DRIVE_ROBOTS:
+            keys = want.get(robot)
+            had = self.driven.get(robot)
+            if keys is None:
+                if had is not None and had[0]:
+                    self.hand(robot, [])
+                self.driven.pop(robot, None)
+                continue
+            if had is None or had[0] != keys or (keys and now - had[1] >= DRIVE_REFRESH):
+                if self.hand(robot, list(keys)):
+                    self.driven[robot] = (keys, now)
+
     # --- the loop -------------------------------------------------------------------------------------------------------
-    def step(self) -> None:
-        """One frame of each view: read it from its spectator and push it. A frame a spectator cannot give is skipped, never invented."""
+    def step(self, only: set | None = None) -> None:
+        """One frame of each view (or of `only`'s): read it from its spectator and push it. A frame a spectator cannot give is skipped,
+        never invented."""
         for view, pod, name in self.shown:
+            if only is not None and name not in only:
+                continue
             try:
                 frame = self.fetch(pod)
             except (watcher.NoFrame, RuntimeError, OSError, ValueError):
@@ -183,6 +265,7 @@ class Streamer:
         period = 1.0 / max(0.2, min(2.0, self.a.fps))   # L5: never more than 2 frames a second
         next_check = 0.0
         blocked = None
+        tick = 0
         try:
             while True:
                 now = self.clock()
@@ -194,14 +277,25 @@ class Streamer:
                         self.shown = self.shown if seen is None else seen   # a failed read keeps the views (and their channels) as they were
                         for pod in set(self.taps) - {p for _, p, _ in self.shown}:   # a spectator gone: its channel closed
                             self.taps.pop(pod).close()
-                    next_check = now + self.a.check
+                    self.drive_open = blocked is None and self.house_open()   # #122: driving only while on the air and the house open
+                    next_check = now + (min(self.a.check, DRIVE_CHECK) if self.driven else self.a.check)
                     if blocked:
                         self.offline(blocked)
-                if not blocked:
-                    self.step()
+                if self.driven and (Path(self.a.state) / LIVE_OFF).exists():   # the switch is local: read on every tick while driven
+                    blocked = "the live switch is off"
+                    self.offline(blocked)
+                self.drive_step(self.drive_open and not blocked)
+                # only a robot with keys held now goes faster, and only while the page's 8 pushes a second hold it (3 views: 2 + 2 + 4)
+                driven = {r for r, (k, _) in self.driven.items() if k} if len(self.shown) <= 3 else set()
+                if not blocked:   # #122: a driven robot's view at 4 frames a second, the others at --fps (L5)
+                    if not driven or tick % max(1, round(4 * period)) == 0:
+                        self.step()
+                    else:
+                        self.step(driven)
+                tick += 1
                 if once:
                     return 0
-                self.sleep(period if not blocked else min(self.a.check, 5))
+                self.sleep((min(period, 0.25) if driven else period) if not blocked else min(self.a.check, 5))
         except Stop as e:
             print(f"streamer: {e}", file=sys.stderr)
             return REFUSED

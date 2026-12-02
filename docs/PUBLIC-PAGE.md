@@ -217,6 +217,12 @@ cookies, no CORS headers (a browser on another site cannot call it), no CAPTCHA:
 | `GET /api/v1/live/frame` | anyone | `?view=N` (0-3; none is 0) | 200 that view's last frame (`image/jpeg`, kept in memory only) | 400 `bad-view`; 404 `offline` (or that view is not on the air); 429 `rate` (4 a second per origin for each view on the air), `busy` (120 a second in total) |
 | `POST /api/v1/live/frame` | your streamer (`Authorization: Bearer <stream token>`, not the puller's) | a JPEG (`Content-Type: image/jpeg`, at most 256 KiB and 640x400); `?view=N`; `X-Live-Players`: a count; `X-Live-View-Name`: the in-game name it follows | 204 | 400 `not-a-jpeg`, `too-big-picture`, `bad-view`, `bad-name`; 401; 411; 413; 415; 429; 503 `no-stream` |
 | `POST /api/v1/live/offline` | your streamer | | 204 | 401, 429, 503 |
+| `GET /api/v1/live/drive` | anyone (#122, [LIVE-PAGE.md](LIVE-PAGE.md) "Drive a robot") | the `drive` cookie, if any | 200 `open`, `robots`, `busy`, `keys`, `session` (the caller's own: `robot`, `left`, `renewable_until`, `hold`; else null) | |
+| `POST /api/v1/live/drive` | a visitor | `robot` (`robot-a` or `robot-b`), `challenge`, `nonce` | 201 `session`, `keys`; sets the `drive` cookie (HttpOnly, Secure, SameSite=Strict, path `/api/v1/live/drive`) | 400 `bad-request`, `bad-robot`; 403 (challenge, or another site's `Origin`); 409 `one-each`, `busy`; 429 `rate`, `rest`; 503 `closed`, `off` |
+| `POST /api/v1/live/drive/keys` | the visitor (cookie, same address) | `hold`: a list from `up down left right fire use strafe-left strafe-right` | 200 `session` | 400 `bad-keys`; 401 `no-session`; 403 `other-address`; 429 |
+| `POST /api/v1/live/drive/renew` | the visitor | `{}` | 200 `session` (3 more minutes, 10 in all) | 401, 403, 409 `idle` |
+| `POST /api/v1/live/drive/release` | the visitor | `{}` | 204; the cookie is cleared | 401, 403 |
+| `GET /api/v1/live/drive/state` | your streamer (stream token) | `?open=1` or `0` (driving open or not: house open, live on, no panic) | 200 `robots`: each driven robot's `hold` (fresh only) and `left`; never who drives | 401; 429 (4 a second, not the frames' budget) |
 
 The states a visitor sees: `received` (the control plane has not read it yet), `waiting` / `deferred` (in the list; deferred = not eligible yet),
 `ready` (collect now), `claimed`, `refused` (with a `reason`), `ended` (the lease is over), `expired` (not taken or not collected in time),
