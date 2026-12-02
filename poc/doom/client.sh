@@ -1,5 +1,5 @@
 #!/bin/bash
-# The automated player (issue #75 part B): joins an Odamex server, runs and shoots for N seconds, quits. A virtual screen (Xvfb) holds the game;
+# The automated player (issue #75 part B): joins an Odamex server, plays for N seconds with its brain (BRAIN, #121: brain.py), quits. A virtual screen (Xvfb) holds the game;
 # nothing is shown to anybody. With RECORD=1 the first RECORD_SECONDS of play are also written to /tmp/doom/match.gif (ffmpeg, 320x200).
 #   client.sh <host> <port> <seconds> [name]      exit 0 played; 3 no server answered (the party is not open); 4 other failure
 #   client.sh --probe <host> <port>               exit 0 when a UDP "hostname" is answered (poc/doom/pod.sh probe), 3 when not: a party open or closed
@@ -37,13 +37,9 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
   ( sleep "${RECORD_AFTER:-0}"; exec ffmpeg -loglevel error -y -draw_mouse 0 -f x11grab -framerate 6 -video_size 320x200 -t "$RECSECS" -i :99 \
     -vf "split[a][b];[a]palettegen=max_colors=40:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$OUT/match.gif" 2>"$OUT/ffmpeg.log" ) & REC_PID=$!
 fi
-end=$(( $(date +%s) + SECS ))
-case "${PATTERN:-a}" in   # each player spins firing, then runs a little: fixed patterns (no model), different for each, so they cross
-  a) turn=Right; turn_s=2.5; fwd=0.8 ;; b) turn=Left; turn_s=2.0; fwd=1.2 ;; *) turn=Right; turn_s=1.5; fwd=1.5 ;;
-esac
-while [ "$(date +%s)" -lt "$end" ]; do
-  xdotool keydown ctrl keydown "$turn"; sleep "$turn_s"; xdotool keyup "$turn"; xdotool keydown Up; sleep "$fwd"; xdotool keyup Up keyup ctrl
-done
+# the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
+# its own screen); it prints one line of what it did
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done
