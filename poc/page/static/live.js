@@ -1,6 +1,7 @@
 "use strict";
-// The live page (docs/LIVE-PAGE.md): the house match's last frame of each view, about twice a second, while it is on the air. No input,
-// no cookie: the page only reads /api/v1/live and /api/v1/live/frame?view=N (an <img> of this server; t= only defeats caches).
+// The live page (docs/LIVE-PAGE.md): the house match's last frame of each view, about twice a second, while it is on the air. Viewing
+// needs no cookie (/api/v1/live and /api/v1/live/frame?view=N, an <img> of this server; t= only defeats caches); the one input is driving a
+// house robot (#122, below).
 (function () {
   // #120: one picture per view (one spectator per player of the house), each named by the player's in-game name. Only text nodes and
   // <img> of this server are made: nothing the server sends is read as HTML.
@@ -85,4 +86,114 @@
     setTimeout(loadPanel, 30000);
   }
   loadPanel();
+
+  // #122: drive a house robot (docs/LIVE-PAGE.md "Drive a robot"). A puzzle solved in this browser buys a session; the session lives in a
+  // cookie this script cannot read (HttpOnly). Only the held set of keys from a fixed list is sent, again every second while held, and []
+  // when let go; the page drops a set older than 1.5 s, so a closed tab never leaves a key held.
+  const dsec = document.getElementById("drive"), dstate = document.getElementById("drivestate"),
+        pick = document.getElementById("drivepick"), pad = document.getElementById("pad");
+  const KEYMAP = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Control: "fire", " ": "use"};
+  const held = new Set();
+  let mine = null, alt = false, repeat = null, renewAt = 0, lastSent = "";
+  function zeroBits(buf) { const b = new Uint8Array(buf); let n = 0; for (const x of b) { if (x === 0) { n += 8; continue; } return n + Math.clz32(x) - 24; } return n; }
+  async function solve(challenge, bits) {
+    const enc = new TextEncoder();
+    for (let start = 0; start < 1e12; start += 4096) {
+      const tries = [];
+      for (let n = start; n < start + 4096; n++) tries.push(crypto.subtle.digest("SHA-256", enc.encode(challenge + ":" + n)));
+      const res = await Promise.all(tries);
+      for (let i = 0; i < res.length; i++) if (zeroBits(res[i]) >= bits) return String(start + i);
+      dstate.textContent = `Solving the puzzle... ${start + 4096} tries`;
+    }
+    throw new Error("no nonce found");
+  }
+  async function post(path, body) {
+    const r = await fetch(path, { method: "POST", cache: "no-store", credentials: "same-origin",
+                                  headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    let j = null; try { j = await r.json(); } catch (_) { /* 204 */ }
+    return { status: r.status, body: j };
+  }
+  function keys() {
+    const k = new Set(held);
+    if (alt) { if (k.delete("left")) k.add("strafe-left"); if (k.delete("right")) k.add("strafe-right"); }
+    return [...k].sort();
+  }
+  async function send(force) {
+    if (!mine) return;
+    const k = keys(), s = k.join(",");
+    if (!force && s === lastSent) return;
+    lastSent = s;
+    const r = await post("/api/v1/live/drive/keys", { hold: k });
+    if (r.status === 401 || r.status === 403) return ended("Your drive ended (time up, or the match went off the air).");
+    if (r.status === 200 && Date.now() > renewAt && k.length) {
+      renewAt = Date.now() + 60000;
+      const n = await post("/api/v1/live/drive/renew", {});
+      if (n.status === 200) mine = n.body.session;
+    }
+    if (r.status === 200) { mine = r.body.session; dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. Keys: ${k.join(" ") || "none"}`; }
+  }
+  function ended(why) {
+    mine = null; held.clear(); alt = false; clearInterval(repeat); repeat = null;
+    pad.hidden = true; dstate.textContent = why; dstate.className = "onair"; loadDrive();
+  }
+  function startPad() {
+    const buttons = [["strafe-left", "Sidestep L"], ["up", "Forward"], ["strafe-right", "Sidestep R"], ["fire", "Fire"],
+                     ["left", "Turn L"], ["down", "Back"], ["right", "Turn R"], ["use", "Use"]];
+    pad.replaceChildren(...buttons.map(([k, label]) => {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+      const on = (e) => { e.preventDefault(); held.add(k); b.className = "on"; send(); };
+      const off = (e) => { e.preventDefault(); held.delete(k); b.className = ""; send(); };
+      b.addEventListener("pointerdown", on); b.addEventListener("pointerup", off); b.addEventListener("pointerleave", off);
+      b.addEventListener("pointercancel", off);
+      return b;
+    }));
+    const stop = document.createElement("button"); stop.type = "button"; stop.textContent = "Let go of the robot";
+    stop.addEventListener("click", async () => { await post("/api/v1/live/drive/release", {}); ended("You let go: the robot plays on its own again."); });
+    pad.append(stop);
+    pad.hidden = false;
+    repeat = setInterval(() => { if (held.size) send(true); }, 1000);
+  }
+  async function take(robot) {
+    pick.replaceChildren();
+    dstate.textContent = "Asking for a puzzle...";
+    try {
+      const c = await (await fetch("/api/v1/challenge", { cache: "no-store", credentials: "omit" })).json();
+      const nonce = await solve(c.challenge, c.difficulty);
+      const r = await post("/api/v1/live/drive", { robot, challenge: c.challenge, nonce });
+      if (r.status !== 201) return ended((r.body && r.body.message) || "The page did not give you the robot.");
+      mine = r.body.session; renewAt = Date.now() + 60000; lastSent = "";
+      dstate.textContent = `You drive ${mine.robot}. Click here first if your keys do nothing.`; dstate.className = "onair on";
+      startPad();
+    } catch (_) { ended("The page did not answer; try again."); }
+  }
+  async function loadDrive() {
+    if (mine) return;
+    try {
+      const s = await (await fetch("/api/v1/live/drive", { cache: "no-store", credentials: "same-origin" })).json();
+      dsec.hidden = !s.open;
+      if (s.session) { mine = s.session; startPad(); return; }
+      pick.replaceChildren(...s.robots.map(rb => {
+        const b = document.createElement("button"); b.type = "button";
+        const busy = s.busy.includes(rb);
+        b.textContent = busy ? `${rb} (someone drives it)` : `Drive ${rb}`; b.disabled = busy;
+        b.addEventListener("click", () => take(rb));
+        return b;
+      }));
+    } catch (_) { dsec.hidden = true; }
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!mine) return;
+    if (e.key === "Alt") { alt = true; e.preventDefault(); return send(); }
+    const k = KEYMAP[e.key]; if (!k) return;
+    e.preventDefault(); if (!held.has(k)) { held.add(k); send(); }
+  });
+  document.addEventListener("keyup", (e) => {
+    if (!mine) return;
+    if (e.key === "Alt") { alt = false; e.preventDefault(); return send(); }
+    const k = KEYMAP[e.key]; if (!k) return;
+    e.preventDefault(); held.delete(k); send();
+  });
+  window.addEventListener("blur", () => { if (mine && (held.size || alt)) { held.clear(); alt = false; send(); } });
+  loadDrive();
+  setInterval(loadDrive, 15000);
 })();

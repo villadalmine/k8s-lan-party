@@ -17,3 +17,4 @@ max_body_bytes: 4096
 max_threads: 32
 socket_timeout_seconds: 10
 trusted_proxies: [127.0.0.1, ::1]  # only the reverse proxy on this machine may set X-Forwarded-For
+drive_claims_per_origin_hour: 6   # drive a house robot (docs/LIVE-PAGE.md "Drive a robot"): sessions an address may start an hour; 0 turns driving off

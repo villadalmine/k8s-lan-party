@@ -191,5 +191,46 @@ class EndToEnd(Base):
         self.assertEqual(self.make(None, url=url).run(once=True), 0)   # its fetch fails (no cluster): nothing pushed, no crash
 
 
+class Drive(Base):
+    """#122: the streamer pulls the held keys and hands them to the robots; it never takes anything else from the page."""
+
+    def drv(self, answers):
+        self.handed, self.asked = [], []
+
+        def get(path):
+            self.asked.append(path)
+            return answers.pop(0) if answers else (200, {"robots": {}})
+        s = self.make(None, get=get, hand=lambda r, k: self.handed.append((r, k)) or True, house_open=lambda: True)
+        return s
+
+    def test_lv19_keys_reach_only_their_robot_changes_and_refreshes_only(self):
+        s = self.drv([(200, {"robots": {"robot-a": {"hold": ["up", "fire"], "left": 100}}})] * 2 +
+                     [(200, {"robots": {"robot-a": {"hold": ["up", "fire", "Return"], "left": 99}}})])
+        s.drive_step(True)
+        self.assertEqual(self.handed, [("robot-a", ["fire", "up"])])
+        s.drive_step(True)
+        self.assertEqual(len(self.handed), 1, "the same keys within the refresh: not written again")
+        self.t[0] += 0.6
+        s.drive_step(True)
+        self.assertEqual(self.handed[-1][0], "robot-a")
+        self.assertNotIn("Return", self.handed[-1][1] if self.handed[-1][1] else [], "a key not in the list never reaches a robot")
+
+    def test_lv19_closed_lets_go_at_once_and_then_stops_asking(self):
+        s = self.drv([(200, {"robots": {"robot-b": {"hold": ["left"], "left": 100}}})])
+        s.drive_step(True)
+        s.drive_step(False)
+        self.assertEqual(self.handed, [("robot-b", ["left"]), ("robot-b", [])])
+        self.assertTrue(self.asked[-1].endswith("open=0"), "the page is told closed")
+        n = len(self.asked)
+        s.drive_step(False)
+        self.assertEqual(len(self.asked), n, "closed: no more pulls")
+
+    def test_lv19_a_refused_token_stops_and_a_player_is_never_handed_keys(self):
+        s = self.drv([(200, {"robots": {"petersen": {"hold": ["up"]}, "robot-a": {"hold": ["up"]}}}), (401, None)])
+        s.drive_step(True)
+        self.assertEqual([r for r, _ in self.handed], ["robot-a"])
+        with self.assertRaises(st.Stop):
+            s.drive_step(True)
+
 if __name__ == "__main__":
     unittest.main()

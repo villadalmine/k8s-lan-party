@@ -121,5 +121,32 @@ class Press(unittest.TestCase):
         self.assertEqual(calls, [["xdotool", "keyup", "Up", "keydown", "Left"]])
 
 
+class Driven(unittest.TestCase):
+    """#122: the keys a visitor holds, written by the host's streamer to /tmp/drive, replace the brain's while fresh."""
+
+    def setUp(self):
+        import tempfile
+        self.f = Path(tempfile.mkdtemp()) / "drive"
+
+    def write(self, hold):
+        self.f.write_text(__import__("json").dumps({"hold": hold}))
+
+    def test_fresh_keys_map_to_the_games_keys_and_nothing_else(self):
+        self.write(["up", "fire", "strafe-left", "Return", "say hi", 7])
+        self.assertEqual(brain.driven(str(self.f)), {"Up", "ctrl", "alt", "Left"})
+
+    def test_stale_absent_or_garbage_is_the_brain_again(self):
+        self.assertIsNone(brain.driven(str(self.f)))
+        self.write(["up"])
+        import os
+        st = os.stat(self.f)
+        self.assertIsNone(brain.driven(str(self.f), now=st.st_mtime + 2), "older than 1.5 s: let go")
+        self.f.write_text("not json")
+        self.assertIsNone(brain.driven(str(self.f)))
+        self.f.write_text('{"hold": "up"}')
+        self.assertIsNone(brain.driven(str(self.f)))
+        self.write([])
+        self.assertEqual(brain.driven(str(self.f)), set(), "driven with no key held: nothing pressed, not the brain")
+
 if __name__ == "__main__":
     unittest.main()
