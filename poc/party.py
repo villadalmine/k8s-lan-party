@@ -150,10 +150,13 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
     # player's namespace with no house party (a flow that outlived its policy) is kicked too. Unknown: nothing is enforced.
     clients = data.get("house_clients")
     act["kick"] = []
+    _, held_now = holders(cons, players)
+    # a numbered variant is never another's: not a nickname another player holds, not a player's name (Odamex compares ignoring case)
+    others = {n.lower() for n in held_now} | {p.lower() for p in players} | {p[:15].lower() for p in players}
     if clients is None and house_open and data.get("house_clients", 0) is None:
         act["say"].append(f"{HOUSE}: its server did not answer playerlist: in-game names not checked this time (#148)")
     if clients is not None:
-        nick_of = {me: c["nick"] for (me, peer), c in cons.items() if peer == HOUSE and me != HOUSE}
+        nick_of = {me: n for n, me in held_now.items()}   # only a nickname the player holds: not one waiting or refused
         for ns_ in sorted({c["ns"] for c in clients if c["ns"] and c["ns"] != HOUSE}):
             me = member(ns_)
             mine = [c for c in clients if c["ns"] == ns_]
@@ -161,7 +164,7 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
             if nick is None:
                 act["kick"] += [[c["id"], "not in the house match"] for c in mine]
                 continue
-            bad = [c for c in mine if not own_name(c["name"], nick)]
+            bad = [c for c in mine if not own_name(c["name"], nick) or (c["name"].lower() != nick.lower() and c["name"].lower() in others)]
             if bad or len({c["ip"] for c in mine}) > 1:
                 shown = next((c["name"] for c in bad if NICK.fullmatch(c["name"].lower())), "another name")
                 why = (f"closed: you played in the house match as {shown}, not as your nickname {nick}" if bad else
@@ -176,25 +179,7 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
     for me, peer, why in sorted(gone):
         act["delete"].append(["configmap", nsof(me), f"party-{peer}"]); act["say"].append(f"{me} -> {peer}: {why}")
         cons.pop((me, peer), None)
-    # #120: the house is broadcast under nicknames. A player's half opens only with a nickname that is an in-game name, not a reserved
-    # one, not any player's name (nobody is shown as another) and not taken by another player in the house (the earlier accept keeps it)
-    nick_why, taken = {}, {}
-    # who holds a nickname is written on the house's half (the house namespace: no player writes there), so a player who accepted earlier
-    # cannot take over a nickname another plays under by accepting again with it; then the earlier accept
-    def held(me):
-        return (cons.get((HOUSE, me)) or {}).get("held", "")
-    for (me, peer), c in sorted(cons.items(), key=lambda kv: (held(kv[0][0]) != kv[1]["nick"], kv[1]["at"], kv[0])):
-        if peer != HOUSE or me == HOUSE:
-            continue
-        n = c["nick"]
-        if not NICK.fullmatch(n) or NICK_RESERVED.fullmatch(n):
-            nick_why[me] = f"waiting: the house match is broadcast under a nickname: accept it again with edge-mesh party accept {HOUSE} --nick <nickname>"
-        elif n in players or n in {p[:15] for p in players}:   # Odamex shows 15 characters: a long player name's first 15 are that name
-            nick_why[me] = f"refused: the nickname {n} is a player's name; accept again with another"
-        elif n in taken:
-            nick_why[me] = f"refused: the nickname {n} is taken in the house match; accept again with another"
-        else:
-            taken[n] = me
+    nick_why, taken = holders(cons, players)
     for (me, peer), c in sorted(cons.items()):
         other, p = cons.get((peer, me)), players.get(peer)
         common = sorted(set(c["ports"] or []) & set((other or {}).get("ports") or []), key=lambda x: (int(x.split("/")[0]), x))
@@ -245,10 +230,11 @@ def plan(cfg: dict, now: int, data: dict) -> dict:
     act["status"] = sorted([me, peer, s] for (me, peer), s in status.items())
     # #120: who plays in the house now, by nickname: both halves active. The host's spectators of players follow these, and only these.
     # with the server's log read, only who is in the game now gets a view (with more players than views, the views go to those playing)
-    in_game = {c["name"].lower() for c in clients if not c["spec"]} if clients is not None else None
+    # a view follows a nickname only while its holder's own pod plays under it (not another player under it: review of #151)
+    in_game = {(c["name"].lower(), c["ns"]) for c in clients if not c["spec"]} if clients is not None else None
     act["house_views"] = sorted([cons[(me, HOUSE)]["nick"], me] for (me, peer) in want
                                 if peer == HOUSE and (HOUSE, me) in want and me in taken.values()
-                                and (in_game is None or cons[(me, HOUSE)]["nick"].lower() in in_game))
+                                and (in_game is None or (cons[(me, HOUSE)]["nick"].lower(), nsof(me)) in in_game))
     return act
 
 
@@ -299,7 +285,8 @@ def house_clients(out: str, nonce: str) -> list[dict] | None:
 def console(a, *commands: str, read: bool = False) -> str:
     """Commands to the house server's console (its fifo, #148), each line a command; with read, the end of its log after them."""
     script = "printf '%s\\n' " + " ".join("'" + c.replace("'", "") + "'" for c in commands) + " > /tmp/console"
-    sh = f"[ -p /tmp/console ] || exit 7; timeout 5 sh -c \"{script}\" || exit 7"   # a server before #148 has no fifo: write nothing + ("; sleep 2; tail -c 65536 /tmp/server.log" if read else "")
+    # a server before #148 has no fifo: write nothing (exit 7)
+    sh = f"[ -p /tmp/console ] || exit 7; timeout 5 sh -c \"{script}\" || exit 7" + ("; sleep 2; tail -c 65536 /tmp/server.log" if read else "")
     return kc(a, "exec", "-n", HOUSE, "doom-server", "--", "sh", "-c", sh, timeout=20)
 
 
@@ -333,6 +320,30 @@ def own_name(name: str, nick: str) -> bool:
         if name == (nick[:15 - len(num)] + num if len(nick) + len(num) >= 15 else nick + num):
             return True
     return False
+
+
+def holders(cons: dict, players: dict) -> tuple[dict, dict]:
+    """#120: the house is broadcast under nicknames. A player's half opens only with a nickname that is an in-game name, not a reserved
+    one, not any player's name (nobody is shown as another) and not taken by another player in the house (the earlier accept keeps it).
+    Who holds a nickname is written on the house's half (the house namespace: no player writes there), so a player who accepted earlier
+    cannot take over a nickname another plays under by accepting again with it. Returns (why a player's nickname is not theirs, nick -> me)."""
+    nick_why, taken = {}, {}
+
+    def held(me):
+        return (cons.get((HOUSE, me)) or {}).get("held", "")
+    for (me, peer), c in sorted(cons.items(), key=lambda kv: (held(kv[0][0]) != kv[1]["nick"], kv[1]["at"], kv[0])):
+        if peer != HOUSE or me == HOUSE:
+            continue
+        n = c["nick"]
+        if not NICK.fullmatch(n) or NICK_RESERVED.fullmatch(n):
+            nick_why[me] = f"waiting: the house match is broadcast under a nickname: accept it again with edge-mesh party accept {HOUSE} --nick <nickname>"
+        elif n in players or n in {p[:15] for p in players}:   # Odamex shows 15 characters: a long player name's first 15 are that name
+            nick_why[me] = f"refused: the nickname {n} is a player's name; accept again with another"
+        elif n in taken:
+            nick_why[me] = f"refused: the nickname {n} is taken in the house match; accept again with another"
+        else:
+            taken[n] = me
+    return nick_why, taken
 
 
 def observe(a, cfg: dict) -> dict:

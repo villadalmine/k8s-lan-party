@@ -496,5 +496,54 @@ class HouseNames(unittest.TestCase):
         self.assertEqual((act["delete"], act["kick"], act["house_views"]), ([], [], [["eagle-eye", "alice"]]))
         self.assertTrue(any("did not answer playerlist" in s for s in act["say"]))
 
+    def test_a_numbered_name_that_is_another_players_nickname_or_name_is_not_ones_own(self):
+        # review of #151: alice holds doomguy9, bob doomguy99; alice's client as doomguy99 is bob's nickname, not alice's reconnect
+        d, _ = settle(world([ns("alice"), ns("bob"), ns("rocket2"), house()],
+                            [cm("alice", "house", nick="doomguy9"), cm("bob", "house", nick="doomguy99")]))
+        d, _ = settle(d)
+        for name, ip in (("doomguy99", "10.0.0.3"), ("rocket2", "10.0.0.3")):
+            with self.subTest(name=name):
+                d["house_clients"] = [self.c(3, name, ip, "play-alice")]
+                _, act = settle(d)
+                self.assertIn(["configmap", "play-alice", "party-house"], act["delete"])
+                self.assertEqual(act["kick"], [[3, "not your nickname"]])
+                self.assertNotIn(["doomguy99", "bob"], act["house_views"])
+
+    def test_a_refused_nickname_is_not_ones_own(self):
+        d, _ = settle(world([ns("alice"), ns("bob"), house()], [cm("alice", "house", nick="eagle-eye", at="1"),
+                                                                 cm("bob", "house", nick="eagle-eye", at="2")]))
+        d, _ = settle(d)
+        d["house_clients"] = [self.c(3, "eagle-eye", "10.0.0.3", "play-alice"), self.c(4, "eagle-eye2", "10.0.0.4", "play-bob")]
+        _, act = settle(d)
+        self.assertEqual(act["kick"], [[4, "not in the house match"]])   # bob's nickname was refused: he is not in the house match
+
+    def test_the_host_asks_the_server_through_its_console_and_reads_the_answer(self):
+        import os, stat, tempfile, types
+        d = tempfile.mkdtemp()
+        kc = os.path.join(d, "kubectl")
+        # a fake kubectl: the exec runs the real shell command against a fake pod (a fifo-less dir: no /tmp/console -> exit 7), or answers
+        with open(kc, "w") as f:
+            f.write("""#!/bin/sh
+case "$1" in
+exec) shift; while [ "$1" != "--" ]; do shift; done; shift; shift; shift
+      printf '%s' "$1" > "$KCDIR/cmd"; [ -f "$KCDIR/nofifo" ] && exit 7
+      nonce=$(sed -n "s/.*'echo \\(host-[0-9a-f]*\\) begin'.*/\\1/p" "$KCDIR/cmd")
+      printf '[22:20:00] %s begin\\n[22:20:00] (03): eagle-eye  - 10.42.3.124:10667 - time:5 - ping:40 - frags:1 - deaths:0\\n[22:20:00] %s end\\n' "$nonce" "$nonce" ;;
+get) printf '{"items":[{"metadata":{"namespace":"play-alice"},"spec":{},"status":{"podIP":"10.42.3.124","phase":"Running"}}]}' ;;
+esac
+""")
+        os.chmod(kc, os.stat(kc).st_mode | stat.S_IEXEC)
+        os.environ["KCDIR"] = d
+        try:
+            got = party.observe_house(types.SimpleNamespace(kc=kc))
+            cmd = open(os.path.join(d, "cmd")).read()
+            self.assertIn("> /tmp/console", cmd)
+            self.assertIn("tail -c 65536 /tmp/server.log", cmd)          # the answer is read, not commented out
+            self.assertEqual(got, [{"id": 3, "name": "eagle-eye", "ip": "10.42.3.124", "spec": False, "ns": "play-alice"}])
+            open(os.path.join(d, "nofifo"), "w").close()
+            self.assertIsNone(party.observe_house(types.SimpleNamespace(kc=kc)))   # a server before #148: nothing enforced
+        finally:
+            os.environ.pop("KCDIR", None)
+
 if __name__ == "__main__":
     unittest.main()
