@@ -1,0 +1,133 @@
+0.000	note	three friends ask for a place; one tick of the host admits all three
+0.042	cmd	mesh host auto --once
+5.131	out	burned 0
+11.501	out	issued romero
+11.501	out	bundle: bundles/romero  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)
+11.501	out	namespace: play-romero  (the bundle's kubeconfig works there only, until 4500s from now)
+16.477	out	issued carmack
+16.477	out	bundle: bundles/carmack  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)
+16.477	out	namespace: play-carmack  (the bundle's kubeconfig works there only, until 4500s from now)
+21.127	out	issued petersen
+21.127	out	bundle: bundles/petersen  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)
+21.127	out	namespace: play-petersen  (the bundle's kubeconfig works there only, until 4500s from now)
+21.193	out	tick: auto on | expelled 0 | approved 3 | slots 3/3 used | 0 in the list (0 eligible now)
+416.568	note	the host's tick: both consents, both namespaces live, so it opens the party
+417.053	cmd	mesh host auto --once
+420.876	out	burned 0
+420.891	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+425.475	out	party: carmack -> romero: active: ports 10666/UDP
+425.475	out	party: romero -> carmack: active: ports 10666/UDP
+426.105	cmd	mesh host party
+427.830	out	PLAYER               PEER                 STATUS
+427.830	out	carmack              romero               active: ports 10666/UDP
+427.830	out	romero               carmack              active: ports 10666/UDP
+530.170	note	a second party, romero and petersen: another pair, another policy
+531.103	cmd	mesh host auto --once
+535.146	out	burned 0
+535.160	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+538.962	out	party: petersen -> romero: active: ports 10666/UDP
+538.962	out	party: romero -> petersen: active: ports 10666/UDP
+539.361	cmd	mesh host party
+541.719	out	PLAYER               PEER                 STATUS
+541.719	out	carmack              romero               active: ports 10666/UDP
+541.719	out	petersen             romero               active: ports 10666/UDP
+541.719	out	romero               carmack              active: ports 10666/UDP
+541.719	out	romero               petersen             active: ports 10666/UDP
+684.880	note	romero's server is the witness: who connected, joined and left, and when, with frags and deaths
+684.929	cmd	kubectl exec -n play-romero doom-server -- grep -E 'Masters|MAP15|connected|joined|disconnected' /tmp/server.log
+685.303	out	[23:42:49] Masters will not be contacted because sv_usemasters is 0
+685.303	out	[23:42:49] --- MAP15: "Shallow Complex" ---
+685.303	out	[23:45:05] romero has connected.
+685.303	out	[23:45:07] romero joined the game.
+685.303	out	[23:45:13] carmack has connected.
+685.303	out	[23:45:16] carmack joined the game.
+685.303	out	[23:45:27] watch-carmack has connected.
+685.303	out	[23:47:08] petersen has connected.
+685.303	out	[23:47:11] petersen joined the game.
+685.303	out	[23:47:50] carmack disconnected. (3 FRAGS, 1 DEATHS)
+685.303	out	[23:47:54] petersen disconnected. (0 FRAGS, 0 DEATHS)
+685.303	out	[23:48:40] romero disconnected. (0 FRAGS, 4 DEATHS)
+688.226	cmd	mesh host auto --once
+692.478	out	burned 0
+692.506	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+696.148	out	party: romero -> carmack: closed: carmack left the party
+722.836	cmd	mesh host party reconcile
+724.830	out	party: unchanged
+832.717	note	the host's own machine joins (trust own, not the control plane): the host can now have a watcher, watch-host
+832.764	cmd	mesh host watch init
+834.017	out	watcher: namespace watch-host ready; its pods run on: hostpc
+882.824	note	the host asks romero to let it watch: its half of a party, like any player's invite
+882.882	cmd	mesh host watch invite romero
+884.151	out	watcher: asked romero; the party opens when romero runs: edge-mesh party accept watch-host
+886.038	out	party: watch-host -> romero: waiting for romero to accept
+892.735	cmd	mesh host auto --once
+897.293	out	burned 1
+897.308	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+900.958	out	party: romero -> watch-host: active: ports 10666/UDP
+900.958	out	party: watch-host -> romero: active: ports 10666/UDP
+937.602	cmd	mesh host watch start romero
+940.190	out	watcher: spectator of romero's game, following romero (pod doom-watch-romero in watch-host; frames: mesh host watch frame romero)
+946.929	note	romero's server names the host's spectator: nobody is watched without a line saying who came in
+946.972	cmd	kubectl exec -n play-romero doom-server -- grep 'watch-host has connected' /tmp/server.log
+947.316	out	[23:53:02] watch-host has connected.
+957.116	note	the host's frames come through the API server to its own pod: nothing new listens, the mesh carries no frame for the host
+986.248	note	the host's views have a cap: watch-host's quota. Lowered to what runs now, one more spectator is refused by the API server
+1061.524	cmd	mesh host watch leave romero
+1062.174	out	watcher: left romero
+1065.330	out	party: romero -> watch-host: closed: watch-host left the party
+1065.523	cmd	mesh host watch stop romero
+1065.914	out	watcher: stopped the spectator of romero
+1155.663	cmd	kubectl exec -n play-romero doom-server -- grep 'petersen joined the game' /tmp/server.log
+1156.023	out	[23:47:11] petersen joined the game.
+1156.023	out	[23:56:31] petersen joined the game.
+1173.529	cmd	mesh host game stop romero
+1174.648	out	game: romero's server stopped
+1205.066	cmd	mesh host game start romero
+1207.243	out	game: romero's server starting (pod doom-server, Service doom 10666/UDP in play-romero; the image must be on romero's node)
+1210.170	note	the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows
+1210.217	cmd	mesh host house init
+1211.534	out	house: namespace house ready (closed: nobody is offered a party yet); its pods run on: hostpc
+1212.646	cmd	mesh host house start
+1219.130	out	house: the match runs (server, robots robot-a and robot-b, the spectators doom-watch-house following robot-a and doom-watch-house-b following robot-b; frames: mesh host house frame [b])
+1361.702	cmd	mesh host house status
+1362.229	out	house: closed
+1362.497	out	  doom-bot-a Running hostpc
+1362.497	out	  doom-bot-b Running hostpc
+1362.497	out	  doom-server Running hostpc
+1362.497	out	  doom-watch-house Running hostpc
+1362.497	out	  doom-watch-house-b Running hostpc
+1364.563	out	PLAYER               PEER                 STATUS
+1365.942	note	the streamer pushes the house's frames to the public page; the page keeps the last one, in memory, and anyone can watch
+1365.988	cmd	mesh host live start --url https://<the public page>
+1368.089	out	live: the streamer started (log house/streamer.log)
+1373.545	note	the host opens the house: every player is offered a party with it, and told it is broadcast
+1373.602	cmd	mesh host house open
+1376.725	out	party: house -> carmack: offered (the house match is broadcast, under a nickname: carmack accepts with: edge-mesh party accept house --nick <nickname>)
+1376.725	out	party: house -> petersen: offered (the house match is broadcast, under a nickname: petersen accepts with: edge-mesh party accept house --nick <nickname>)
+1376.725	out	party: house -> romero: offered (the house match is broadcast, under a nickname: romero accepts with: edge-mesh party accept house --nick <nickname>)
+1380.449	out	house: open - every player is offered a party with the house (broadcast on the live page); each accepts with: edge-mesh party accept house --nick <nickname> (shown under it on /live, never their player name)
+1537.002	cmd	kubectl get pods -n house
+1537.225	out	NAME                 READY   STATUS    RESTARTS   AGE
+1537.225	out	doom-bot-a           1/1     Running   0          3m20s
+1537.225	out	doom-bot-b           1/1     Running   0          5m20s
+1537.225	out	doom-server          1/1     Running   0          5m22s
+1537.225	out	doom-watch-house     1/1     Running   0          5m19s
+1537.225	out	doom-watch-house-b   1/1     Running   0          5m18s
+1537.225	out	doom-watch-house-c   1/1     Running   0          2m11s
+1537.719	cmd	kubectl exec -n house doom-server -- grep 'joined the game' /tmp/server.log
+1538.210	out	[23:57:42] robot-b joined the game.
+1538.210	out	[23:57:42] robot-a joined the game.
+1538.210	out	[23:59:41] robot-a joined the game.
+1538.210	out	[00:00:58] eagle-eye joined the game.
+1538.210	out	[00:02:17] rocket joined the game.
+1538.291	cmd	mesh host house close
+1543.665	out	party: house -> carmack: closed: the house match is closed
+1543.665	out	party: house -> petersen: closed: the house match is closed
+1543.665	out	party: house -> romero: closed: the house match is closed
+1543.665	out	party: petersen -> house: closed: the house match is closed; accept again to play when it reopens
+1546.518	out	house: eagle-eye left the house match: its view is off
+1546.797	out	house: closed - the offers are withdrawn and the parties with the house closed
+1561.306	note	panic: the house's broadcast stops at once with everything else
+1652.285	note	the live page on its own: live auto keeps the house match on the air whenever the cluster is up, with nobody starting it
+1707.370	note	the host's bot switches the live page through the console's API: off is off the air, not down
+1776.923	note	the panel: what the proofs of concept under the game are doing now, read from the cluster (docs/PANEL.md)
