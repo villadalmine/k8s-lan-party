@@ -490,6 +490,9 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   [ "$(k get namespace house -o jsonpath='{.metadata.labels.edge-mesh/house}')" = host ] &&
   [ -z "$(k get roles,rolebindings -n house -o name)" ] && [ "$(k get serviceaccounts -n house -o name)" = serviceaccount/default ] || return 1
   out_has "house: the match runs" show host "mesh host house start" "$MESH" host house start || return 1
+  # #143: start makes only what is missing, so again is safe; on a machine smaller than the house's quota it says so, and starts anyway
+  local cap; cap=$("$MESH" host house start | grep "house: its quota") || cap="(nothing: the quota fits this machine)"
+  echo "what house start tells the host about its machine: $cap"
   local p; for p in doom-server doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b; do
     HouseK wait --for=condition=Ready "pod/$p" --timeout=240s >/dev/null || { echo "$p is not Ready"; return 1; }
     [ "$(HouseK get pod "$p" -o jsonpath='{.spec.nodeName}')" = "$OWN" ] || { echo "$p is not on $OWN"; return 1; }
