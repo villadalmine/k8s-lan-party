@@ -8,6 +8,8 @@ It runs on the HOST, in the foreground (a systemd unit, `emesh-live-auto.service
 - when it is, and the operator has made the house once (`mesh host house init`: the namespace `house` exists), makes sure the house's
   match runs: if one of its pods (server, robots, a spectator per robot) is missing it runs `mesh host house start` (which only creates what is missing). It never makes
   the house and never opens it: broadcasting players stays the operator's choice (`house open`) and each player's (their accept);
+- then runs `mesh host house sync` (#152): the parties (a player's accept or leave, a close; #148 who plays under which name) and the
+  players' views move within one check, with no tick typed. It is never the admission tick: no lease, machine or player is expelled;
 - keeps the streamer (`streamer.py run`) running as its child, and starts it again if it stops (with a growing pause: 5 s to 5 min),
   unless the live switch is off (`mesh host live off`, or the console's `live-off`): then it stops the streamer and keeps it stopped,
   while the house match and the demo keep running, until `live on`. Its pid is in the same file `mesh host live status` reads.
@@ -128,6 +130,18 @@ class Auto:
             self.say(what)
             self.last = what
 
+    def sync(self) -> None:
+        """#152: the parties and the players' views now (`mesh host house sync`); only what changed is said."""
+        try:
+            r = self.run_cmd([self.a.mesh, "host", "house", "sync"], timeout=240)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.say(f"house sync failed: {e}")
+            return
+        for line in (r.stdout or "").strip().splitlines():
+            self.say(line)
+        if r.returncode != 0:
+            self.say(f"house sync: exit {r.returncode}" + (f": {r.stderr.strip().splitlines()[-1]}" if (r.stderr or "").strip() else ""))
+
     def ensure_house(self) -> None:
         try:
             pods = self.house_pods()
@@ -140,6 +154,7 @@ class Auto:
         missing = [p for p in HOUSE_PODS if p not in pods]
         if not missing:
             self.tell("the cluster is up and the house match runs")
+            self.sync()
             return
         self.say(f"the house misses {', '.join(missing)}: mesh host house start")
         try:
@@ -147,6 +162,8 @@ class Auto:
             self.say((r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else f"house start: exit {r.returncode}")
         except (OSError, subprocess.TimeoutExpired) as e:
             self.say(f"house start failed: {e}")
+            return
+        self.sync()
 
     def ensure_streamer(self) -> None:
         if self.refused:

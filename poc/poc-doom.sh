@@ -619,6 +619,11 @@ live_auto() { # #119: on the air whenever the cluster is up, nobody starting it;
     echo "a robot's pod was removed: live auto started what was missing of the house" || return 1
   kill "$(cat "$STATE/house/streamer.pid")" && wait_for 30 live_is off && wait_for 90 live_is on &&
     echo "the streamer died: live auto started it again" || return 1
+  say host "#152: live auto also syncs the players' views, with no tick typed: a view nobody accepted goes within a check"
+  ghost_gone() { [ -z "$(HouseK get pod doom-watch-house-c --ignore-not-found -o name)" ] && grep -q "house: ghost left the house match" "$STATE/house/auto.log"; }
+  WATCH_TOKEN=none "$POC/doom/pod.sh" watcher "$(HouseK get pod doom-watch-house -o jsonpath='{.spec.containers[0].image}')" house host-c ghost c |
+    HouseK apply -f - >/dev/null && wait_for 60 ghost_gone && ! grep -qE "expelled|reaped|approved" "$STATE/house/auto.log" &&
+    echo "a player's view that nobody accepted was removed by live auto's sync, and it expelled nobody" || return 1
   say host "the host's bot switches the live page through the console's API: off is off the air, not down"
   "$MESH" host console --web "$web" >>"$LOG" 2>&1 & pid=$!
   wait_for 30 python3 -c "import socket; socket.create_connection(('${web%:*}', ${web##*:}), 2)" &&
@@ -682,7 +687,7 @@ step DM34 "LV08: the house match (#113): house is the host's (own node, no crede
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
-step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
+step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
 
 [ -z "$SC" ] || [ "$FAILS" -ne 0 ] || { cp "$OUTD/match.gif" "$SC/match.gif"; for s in player host; do   # only a run that passed becomes a recording (the GIF first: down removes the state)
