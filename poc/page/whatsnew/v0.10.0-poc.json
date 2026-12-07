@@ -1,0 +1,93 @@
+{
+  "version": "v0.10.0-poc",
+  "date": "2026-12-07",
+  "title": "drive a robot from the browser: the house's robots get a brain, and a visitor of /live can take one",
+  "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.10.0-poc",
+  "summary": "v0.9.0-poc showed the house match through each player's eyes. v0.10.0-poc lets a visitor of /live play in it with nothing installed: they solve the page's small puzzle, take one of the house's two robots and drive it with the arrow keys and fire while everyone watches its view. Only a set of held keys from a fixed list ever reaches the robot, never text or a command, and the host pulls them: the page never connects in. The robots themselves got a brain: robot-a reads its own screen and turns at walls, aims at a player's colour and presses Use to come back when it dies; robot-b keeps the old fixed pattern, and both were measured. The live page now runs on its own end to end, a player can only play in the house under the nickname they chose, and the host is told when its machine is smaller than the house. Below, a real poc-doom run of this release.",
+  "issues": [121, 122, 143, 148, 152],
+  "story": {
+    "player": {
+      "title": "A visitor of /live drives robot-a; the players play under their nicknames",
+      "steps": [
+        "petersen accepts the house match as eagle-eye; the answer says the match is broadcast, under her nickname, never her player name.",
+        "carmack starts a client of his own under petersen's nickname: the host closes his house party at the next tick (#148; this run's DM36, off screen).",
+        "A visitor of /live, not a player and with nothing installed, solves the page's puzzle and gets a session for robot-a, in a cookie marked HttpOnly, Secure and SameSite=Strict. Asking for the second robot from the same address is refused (409), and so is a key not in the list (400). The visitor holds fire and forward, then lets go: the release ends the session and no robot is driven."
+      ]
+    },
+    "host": {
+      "title": "The host: robots with a brain, keys handed to the robot, and a page that runs itself",
+      "steps": [
+        "mesh host house start says the house's quota (3000m of CPU, 2560 MiB) is more than the host's machine can give (2000m, 2830 MiB) and starts anyway: the pods use less than their limits (#143).",
+        "Over 5 minutes of the match, each robot's own CPU: robot-a (reflex, reading its screen) 162m, robot-b (the old pattern) 151m, one frag each.",
+        "While the visitor drives, the host's streamer pulls the held keys from the page and hands them to robot-a: kubectl exec doom-bot-a -- cat /tmp/drive shows {\"hold\": [\"fire\", \"up\"]}. When the keys stop coming, robot-a plays with its own brain again.",
+        "live auto keeps the match on the air and syncs the players' views with no tick typed (#152, DM38); the host's bot switches the live page off and on through the console's API."
+      ]
+    }
+  },
+  "casts": [
+    {
+      "file": "player.cast",
+      "side": "player",
+      "title": "The players' and the visitor's screens",
+      "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs. The visitor's lines are what the page answered its browser; carmack's client under petersen's nickname ran in this run too, as DM36, off screen."
+    },
+    {
+      "file": "host.cast",
+      "side": "host",
+      "title": "The host's screen",
+      "caption": "the same run from the host's machine; its new chapters are house start's word about the machine, the robots' brains measured, and the keys robot-a received from the visitor."
+    }
+  ],
+  "media": [
+    {
+      "file": "match.gif",
+      "title": "carmack's screen during the match",
+      "alt": "A first-person view of a small FreeDM deathmatch map: a marine among corridors, with Doom's health, ammo and frags bar at the bottom.",
+      "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+    }
+  ],
+  "features": [
+    {
+      "name": "Drive a robot from the browser",
+      "what": "/live has a Drive a robot section while the house is open and on the air (#122). The visitor's browser solves the page's one-use puzzle and gets a session for one robot: a token in a cookie that the page's script cannot read (HttpOnly, Secure, SameSite=Strict), bound to the visitor's address. Then only the keys held now are sent, from a fixed list: up, down, left, right, fire, use, strafe-left, strafe-right; never text, chat, the console or a cluster command. One robot per address, one driver per robot, 3 minutes renewed while keys come, 10 at most; a minute without a key or letting go frees it. The host's streamer pulls the keys with its own token and writes them into the robot; panic, the live switch or closing the house stop it within about 2 seconds. Off without a code change: drive_claims_per_origin_hour: 0 in page.yaml.",
+      "why": "Anyone watching can play for a few minutes with nothing installed, and the public page still never reaches into the host's lab.",
+      "command": "GET  /api/v1/live/drive\nPOST /api/v1/live/drive        {robot, challenge, nonce}\nPOST /api/v1/live/drive/keys   {hold: [\"fire\", \"up\"]}\nPOST /api/v1/live/drive/release",
+      "issues": [122]
+    },
+    {
+      "name": "The robots get a brain",
+      "what": "Each house robot runs brain.py (#121): five times a second it reads a frame of its own screen, decides, and presses keys. reflex (robot-a by default) turns at a wall, turns toward a player's colour and fires, sidesteps when hit, and presses Use to come back when it dies, the only key Odamex respawns on; pattern (robot-b) keeps the old fixed moves; random is there too. The thresholds were set on recorded frames of the house match. Measured on the lab: reflex 156 to 241m of CPU per robot over four runs, pattern 138 to 151m. Frags are data, never a test condition: the aim rule has not yet seen a real enemy in its recordings.",
+      "why": "The first rung of the robot brains ladder (#128): every later level changes only the decision.",
+      "command": "HOUSE_BRAIN_A=reflex HOUSE_BRAIN_B=pattern mesh host house start",
+      "issues": [121]
+    },
+    {
+      "name": "The live page runs itself",
+      "what": "live auto, the host's unit for the live page, now also syncs the parties and the players' views every 30 seconds (#152), with no tick typed: a view nobody accepted goes, a player who accepted gets theirs. It never runs the admission tick, so nobody is expelled and no machine is removed by it. docs/LIVE-PAGE.md has the two loops side by side for whoever hosts their own.",
+      "why": "A self-hosted live page keeps working with nobody at the keyboard.",
+      "command": "mesh host live auto\nmesh host house sync",
+      "issues": [152]
+    },
+    {
+      "name": "Your nickname, and only yours",
+      "what": "The house's server ties each connection's in-game name to the nickname its player accepted with (#148). A client under another player's nickname, or a second game client from the same player, closes that player's house party at the next tick and is kicked, with the reason; spectators of a namespace with no nickname in play are kicked too.",
+      "why": "What the broadcast shows under a nickname is that player, and nobody can play as someone else.",
+      "command": "sudo edge-mesh party accept house --nick eagle-eye\nmesh host party list",
+      "issues": [148]
+    },
+    {
+      "name": "Told when the machine is too small",
+      "what": "mesh host house start compares the house's quota with what the nodes it may run on can give and says so when the quota is larger, one line, and starts anyway (#143). docs/CAPACITY.md has the robots' brains measured per configuration, with how long each waited on its CPU limit.",
+      "why": "A host knows before the match stutters whether a feature needs a bigger machine.",
+      "command": "mesh host house start\ndocs/CAPACITY.md",
+      "issues": [143]
+    },
+    {
+      "name": "Fixed on the way to the release",
+      "what": "Nothing here was in a published release; each was found before the tag. A dead reflex robot pressed fire, which never respawns in Odamex. The streamer's pulls for the held keys were counted against the frames' budget, so frames were refused and keys flickered as soon as the house opened. Panic took up to 10 seconds to stop a driven robot. The VPS install did not copy the new drive module, so the page would not have started. And the first recording of this release failed on a still frame, so the lab now waits for the house's view to move.",
+      "why": "Found by the independent reviews of each pull request and by the lab runs on the NAS-backed pool, before any visitor met them.",
+      "command": "make regression ONLY=\"poc-doom poc-page\"",
+      "issues": [121, 122]
+    }
+  ]
+}
