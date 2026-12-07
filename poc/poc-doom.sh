@@ -499,10 +499,12 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
     HouseK wait --for=condition=Ready "pod/$p" --timeout=240s >/dev/null || { echo "$p is not Ready"; return 1; }
     [ "$(HouseK get pod "$p" -o jsonpath='{.spec.nodeName}')" = "$OWN" ] || { echo "$p is not on $OWN"; return 1; }
   done
-  wait_for 120 house_joined robot-a && wait_for 120 house_joined robot-b && wait_for 60 sh -c "\"$MESH\" host house frame >\"$OUTD/house1.jpg\" 2>/dev/null" &&
-  sleep 2 && "$MESH" host house frame >"$OUTD/house2.jpg" || return 1
+  # two frames 2 s apart that differ: the view moves (right after joining, a spectator may still show one still picture: tried for 60 s)
+  house_moves() { "$MESH" host house frame >"$OUTD/house1.jpg" 2>/dev/null && sleep 2 && "$MESH" host house frame >"$OUTD/house2.jpg" 2>/dev/null &&
+    ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg"; }
+  wait_for 120 house_joined robot-a && wait_for 120 house_joined robot-b && wait_for 60 house_moves ||
+    { echo "house frames: $(wc -c <"$OUTD/house1.jpg" 2>/dev/null) and $(wc -c <"$OUTD/house2.jpg" 2>/dev/null) bytes, never different"; return 1; }
   echo "house frames: $(wc -c <"$OUTD/house1.jpg") and $(wc -c <"$OUTD/house2.jpg") bytes"
-  ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg" || return 1
   # #120: a second spectator follows robot-b under its own in-game name (watch-host-b), and Odamex says whom it follows
   wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
     house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " &&
