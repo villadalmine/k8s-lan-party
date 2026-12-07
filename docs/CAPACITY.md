@@ -3,7 +3,8 @@
 Every feature that needs CPU or memory adds a row here, **measured, not the limits**: the configuration, where it was measured, what it
 costs and what it buys. It answers "do I need a bigger machine for this?" for whoever hosts or joins (#143).
 
-How a row is measured: the pod's own cgroup (`/sys/fs/cgroup/cpu.stat`, `usage_usec` twice, 10 or 20 s apart), on a running match. Memory
+How a row is measured: the pod's own cgroup (`/sys/fs/cgroup/cpu.stat`, `usage_usec` twice, 10 to 300 s apart; `throttled_usec` too since
+#121: the share of the time the pod waited on its CPU limit), on a running match. Memory
 is not measured yet (the pods' memory limits are in the quota paragraph below). Two machines are both called `hostpc`, so each row says
 which: **week** is the week demo's host machine (an Incus VM, 2 vCPUs, 2.8 GiB, with the rest of the week demo on the same Dell), **lab**
 is poc-doom's (a fresh Incus VM, 2 vCPUs, on the same Dell, during a regression run). The same pod costs differently on each.
@@ -19,6 +20,8 @@ is poc-doom's (a fresh Incus VM, 2 vCPUs, on the same Dell, during a regression 
 | The same, `+vid_maxfps 35` | 184m | the same view | 2026-12-01, lab, DM29 on `7d22c30`, 20 s |
 | A spectator's Xvfb and Odamex only (a throwaway pod), `+vid_maxfps 0` (no cap) | 298m (its 300m limit) | the same view, drawn as fast as the CPU allows | 2026-12-01, week, 20 s |
 | The same, `+vid_maxfps 35` (Doom's own tic rate) | 72m (three runs: 72, 73, 77m) | the same view: every reader takes 12 or fewer frames a second | 2026-12-01, week, 20 s |
+| A robot, brain `pattern` (#121: the old fixed keys, no screen read), whole pod, `+vid_maxfps 35` | 138m and 140m (two runs), throttled 0.1% and 1.1% of the time | a player in the match | 2026-12-02, lab, DM40 on `c55bc2d` and `6036417`, 300 s each |
+| A robot, brain `reflex` (#121: ffmpeg reads its screen at 5 frames a second, Python decides), whole pod, `+vid_maxfps 35` | 157m and 241m (two runs), throttled 0.5% and 2.0% of the time | a robot that sees walls, players and its own death: 20 to 100m more than `pattern` (two runs are too few to say why they differ; the 241m run scored 3 frags to the pattern's 0, the 157m run 0 to 2) | 2026-12-02, lab, DM40 on `c55bc2d` and `6036417`, 300 s each |
 
 Odamex 12.3.0 raises any `vid_maxfps` below 35 to 35 (`client/src/v_video.cpp`), so 35 is the lowest cap it has: the runs asked for 10
 and 4 ran at 35 (the 73 and 77m above).
@@ -38,9 +41,23 @@ what a spectator costs (the rows above: about 184m on the lab with the cap). Bef
 
 The Odamex server holds 8 clients since #120 (`sv_maxclients 8`; its default 4 counts spectators too): 4 players and up to 4 views.
 
+## When the host is told "this needs a bigger machine"
+
+`mesh host house start` compares the house's quota (CPU and memory limits) with the allocatable of the nodes the house may run on (trust
+own, not the control plane, Ready; summed when there are several). When the quota is larger it says so, one line, and starts anyway:
+
+    house: its quota (3000m of CPU, 2560 MiB) is more than the machine it runs on can give (hostpc: 2000m, 2843 MiB allocatable). It runs
+    while the pods use less than their limits; if the match stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has
+    what each pod uses)
+
+It never refuses: the quota is limits, and the rows above show the pods using well under them. A 2-vCPU host machine (the lab's and the
+week demo's) is told this. To quiet it on purpose, lower `house_quota_cpu_millis` / `house_quota_memory_mib` in pool.yaml to what the
+machine has; the house then has less room for a restart's overlap. Code: `poc/watcher.py` `capacity`; tests: `poc/test_watcher.py`
+Capacity.
+
 ## Still to measure
 
 - The house's whole CPU with four views (two robots, two players) on a 2-vCPU host machine: the week demo once a player joins it.
-- Robot brains (#128): each profile's CPU per robot (`reflex` at a few frames a second, the detector, V-JEPA 2 on CPU and RAM) and what a
-  GPU node changes (#139, #142).
-- A warning from `mesh host house start` when the house's quota is larger than what the host's machine can give.
+- Robot brains (#128): the next profiles' CPU per robot (the detector, V-JEPA 2 on CPU and RAM) and what a GPU node changes (#139,
+  #142); `pattern` and `reflex` are measured above. A robot driven from the browser (#122) costs its brain's plus a `kubectl exec` from the
+  streamer each time the held keys change or every half second while held: to measure.
