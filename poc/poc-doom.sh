@@ -32,7 +32,8 @@ unset ADMISSION_NOTIFY_CMD ADMISSION_NOTIFY_IP
 SC="${SHOWCASE:-}"; SCP="$POC/page/whatsnew/showcase.py"; [ -z "$SC" ] || { mkdir -p "$SC"; : >"$SC/player.raw"; : >"$SC/host.raw"; }
 shot() { if [ -n "$SC" ]; then python3 "$SCP" stamp "$SC/$1.raw" "$2"; else cat; fi; }   # shot <player|host> <shown command>: stdin is its output
 say() { [ -z "$SC" ] || python3 "$SCP" note "$SC/$1.raw" "$2"; }                         # say <side> <text>: a chapter title of the story
-show() { local side="$1" shown="$2"; shift 2; "$@" 2>&1 | shot "$side" "$shown"; return "${PIPESTATUS[0]}"; }   # run; with SHOWCASE it is that screen
+show() { local side="$1" shown="$2"; shift 2; "$@" 2>&1 | shot "$side" "$shown"; return "${PIPESTATUS[0]}"; }
+told() { local o; o=$(cat); printf '%s\n' "$o"; [ -z "$SC" ] || printf '%s\n' "$o" | shot "$1" "$2"; }   # told <side> <shown>: stdin to the log, and to that screen   # run; with SHOWCASE it is that screen
 
 ready() { [ "$(k get node "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = True ]; }
 out_has() { local want="$1"; shift; local o; o=$("$@" 2>&1); echo "$o"; echo "$o" | grep -qF -- "$want"; }
@@ -482,8 +483,9 @@ PYEOF
 )
   [ "$r" != unread ] || { echo "the robots' CPU could not be read twice (an exec failed, or a counter went back)"; return 1; }
   set -- $r
-  echo "brains over ${secs} s: robot-a ($HOUSE_BRAIN_A) $((a1 - a0)) frags, CPU $1, throttled $2 of the time; robot-b ($HOUSE_BRAIN_B) $((b1 - b0)) frags, CPU $3, throttled $4"
-  echo "frags are data, not a condition (DESIGN.md: robots may or may not meet); the CPU numbers go to docs/CAPACITY.md (#143)"; }
+  { echo "brains over ${secs} s: robot-a ($HOUSE_BRAIN_A) $((a1 - a0)) frags, CPU $1, throttled $2 of the time; robot-b ($HOUSE_BRAIN_B) $((b1 - b0)) frags, CPU $3, throttled $4"
+    echo "frags are data, not a condition (DESIGN.md: robots may or may not meet); the CPU numbers go to docs/CAPACITY.md (#143)"; } |
+    told host "kubectl exec -n house doom-bot-a|b -- cat /sys/fs/cgroup/cpu.stat   (twice, ${secs} s apart; frags from the server's obituaries)"; }
 house_up() { # LV08: house is the host's like watch-host (own node, never the control plane, no credential); its match runs there
   say host "the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows"
   out_has "house: namespace house ready" show host "mesh host house init" "$MESH" host house init &&
@@ -497,10 +499,12 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
     HouseK wait --for=condition=Ready "pod/$p" --timeout=240s >/dev/null || { echo "$p is not Ready"; return 1; }
     [ "$(HouseK get pod "$p" -o jsonpath='{.spec.nodeName}')" = "$OWN" ] || { echo "$p is not on $OWN"; return 1; }
   done
-  wait_for 120 house_joined robot-a && wait_for 120 house_joined robot-b && wait_for 60 sh -c "\"$MESH\" host house frame >\"$OUTD/house1.jpg\" 2>/dev/null" &&
-  sleep 2 && "$MESH" host house frame >"$OUTD/house2.jpg" || return 1
+  # two frames 2 s apart that differ: the view moves (right after joining, a spectator may still show one still picture: tried for 60 s)
+  house_moves() { "$MESH" host house frame >"$OUTD/house1.jpg" 2>/dev/null && sleep 2 && "$MESH" host house frame >"$OUTD/house2.jpg" 2>/dev/null &&
+    ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg"; }
+  wait_for 120 house_joined robot-a && wait_for 120 house_joined robot-b && wait_for 60 house_moves ||
+    { echo "house frames: $(wc -c <"$OUTD/house1.jpg" 2>/dev/null) and $(wc -c <"$OUTD/house2.jpg" 2>/dev/null) bytes, never different"; return 1; }
   echo "house frames: $(wc -c <"$OUTD/house1.jpg") and $(wc -c <"$OUTD/house2.jpg") bytes"
-  ! cmp -s "$OUTD/house1.jpg" "$OUTD/house2.jpg" || return 1
   # #120: a second spectator follows robot-b under its own in-game name (watch-host-b), and Odamex says whom it follows
   wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
     house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " &&
@@ -600,12 +604,14 @@ drive() { # LV15-LV19 (#122): with the house open and on the air, a visitor driv
   local r stop="$OUTD/drive.stop" out="$OUTD/drive.out" pid rc
   for r in a b; do HouseK exec "doom-bot-$r" -- rm -f /tmp/drive || { echo "doom-bot-$r: exec failed"; return 1; }; done   # nothing left from before
   wait_for 60 drive_page open || { echo "driving is not open (house open, on the air)"; return 1; }
+  say player "a visitor of /live (not a player, nothing installed) solves the page's puzzle and drives robot-a with the arrow keys and fire; a second robot and a key not in the list are refused"
   rm -f "$stop"; drive_page drive "$stop" >"$out" 2>&1 & pid=$!
   wait_for 60 robot_holds '{"hold": ["fire", "up"]}'; rc=$?
-  [ "$rc" = 0 ] && echo "robot-a holds what the visitor holds: $(HouseK exec doom-bot-a -- cat /tmp/drive)"
+  [ "$rc" = 0 ] && HouseK exec doom-bot-a -- cat /tmp/drive | told host "kubectl exec -n house doom-bot-a -- cat /tmp/drive   (what the streamer handed robot-a)"
   r=$(HouseK exec doom-bot-b -- sh -c 'cat /tmp/drive 2>/dev/null; echo end') || { echo "doom-bot-b: exec failed"; rc=1; }
   [ "$r" = end ] || { echo "robot-b got keys: $r"; rc=1; }
-  touch "$stop"; wait "$pid" || rc=1; cat "$out"
+  touch "$stop"; wait "$pid" || rc=1
+  told player "a visitor of /live, from its browser: POST /api/v1/live/drive (a puzzle), /keys {hold: [fire, up]}, /release" <"$out"
   [ "$rc" = 0 ] && wait_for 10 robot_holds '{"hold": []}' && echo "robot-a holds nothing: its brain plays again"; }
 house_offer() { # L8 (LV09): open, the house offers a party to every player; nothing opens until one accepts; petersen accepts and plays it
   say host "the host opens the house: every player is offered a party with it, and told it is broadcast"
