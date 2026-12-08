@@ -294,15 +294,16 @@ host_views() { # the host console's reads: GET /watch (status --json --read-only
   echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["spectators"]; o=sys.argv[1]
 ok = d["watcher"] and any(p["owner"]=="romero" and p["status"].startswith("active") for p in d["parties"]) and [(x["owner"], x["node"], x["following"], x["ready"]) for x in s]==[("romero", o, "romero", True)]
 sys.exit(0 if ok else 1)' "$OWN" || return 1
-  # a spectator just Ready may have no picture for some seconds (Odamex still connecting): wait for the first, then read the second
-  wait_for 60 sh -c "\"$MESH\" host watch frame romero >\"$STATE/host1.jpg\" 2>/dev/null" && sleep 2 &&
-    "$MESH" host watch frame romero >"$STATE/host2.jpg" || return 1
-  python3 - "$STATE/host1.jpg" "$STATE/host2.jpg" <<'PY' || return 1
-import sys
+  # a spectator just Ready may have no picture for some seconds (Odamex still connecting), then one still picture: two frames 2 s apart
+  # that differ, tried for 60 s (as DM34; a run of 36afa93 failed on one try, 7044 and 7044 bytes)
+  host_moves() { "$MESH" host watch frame romero >"$STATE/host1.jpg" 2>/dev/null && sleep 2 &&
+    "$MESH" host watch frame romero >"$STATE/host2.jpg" 2>/dev/null && python3 -c 'import sys
 a, b = (open(f, "rb").read() for f in sys.argv[1:3])
-print("host frames:", len(a), len(b), "bytes; changed:", a != b)
-sys.exit(0 if all(x[:2] == b"\xff\xd8" and x[-2:] == b"\xff\xd9" and len(x) > 1000 for x in (a, b)) and a != b else 1)
-PY
+sys.exit(0 if all(x[:2] == b"\xff\xd8" and x[-2:] == b"\xff\xd9" and len(x) > 1000 for x in (a, b)) and a != b else 1)' "$STATE/host1.jpg" "$STATE/host2.jpg"; }
+  local moved=0; wait_for 60 host_moves || moved=1
+  python3 -c 'import sys; a, b = (open(f, "rb").read() for f in sys.argv[1:3]); print("host frames:", len(a), len(b), "bytes; changed:", a != b)' \
+    "$STATE/host1.jpg" "$STATE/host2.jpg" 2>/dev/null
+  [ "$moved" = 0 ] || return 1
   say host "the host's frames come through the API server to its own pod: nothing new listens, the mesh carries no frame for the host"
   [ -z "$(HK get pod doom-watch-romero -o jsonpath='{.spec.containers[*].ports[*].hostPort}')" ] && console_frames; }
 console_frames() { # the same frames as the Watch view gets them: the console daemon's GET /api/v1/watch/romero/frame with the link's token,
