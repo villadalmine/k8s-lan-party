@@ -397,7 +397,10 @@ the node leaves the mesh: its Kubernetes node goes NotReady and its pods stop. T
 ```
 
 The admission tick (`mesh host auto --once`, from your timer) writes an `expiring` event for each certificate a day before its end
-(`cert_warning_seconds` in pool.yaml, default 86400), once per end, next to the lease's own `expiring` 5 minutes before. With
+(`cert_warning_seconds` in pool.yaml, default 86400), once per end: your own machines', a friend's invite, the lighthouse's, the
+control plane's, the CAs'. A pool player's certificate ends with its lease, so the lease's own `expiring` (5 minutes before) says it
+instead. A revoked or expelled node (its certificate on the blocklist) and a node whose certificate ended more than a day ago (it
+left; its bundle is kept so the name stays taken) are not listed. With
 `ADMISSION_NOTIFY_CMD` set, that event reaches you like the others. Renewing a node in place (the same key, a new end) is #163;
 until then, a node past its end must be issued again.
 

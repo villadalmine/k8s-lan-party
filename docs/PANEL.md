@@ -19,7 +19,7 @@ the feature's learn block of [FEATURES.yml](FEATURES.yml) (concept, analogy, whe
 | Parties | `parties_active` (pairs of players), `parties_waiting` | `party` |
 | Games | `games_running`, `house_open`, `house_players` | `doom`, `live-page` |
 | Admission, since the host began | `admitted_total`, `expelled_total`, `refused_total` | `admission-auto` |
-| Keeping it running | `soonest_expiry_hours` (hours until the first mesh certificate, a node's or a CA's, ends; #162) | `host-your-own` |
+| Keeping it running | `soonest_expiry_hours` (hours until the first mesh certificate ends: a CA's, or a node's that is not revoked, not gone and not a pool player's, whose end is its lease; #162) | `host-your-own` |
 
 The one list is `poc/page/panelspec.py`: the host sends only these fields and the page accepts only these, each an integer or a yes/no.
 

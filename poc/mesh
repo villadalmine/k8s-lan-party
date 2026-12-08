@@ -185,7 +185,9 @@ case "$1 ${2:-}" in
   "host expiries")   # #162: what expires and when: the CAs, every node's mesh certificate, every lease; soonest first
     shift 2; args=(); for x in "$@"; do [ "$x" = --read-only ] || args+=("$x"); done   # it only reads: --read-only is accepted
     lf=$(mktemp); trap 'rm -f "$lf"' EXIT
-    python3 "$POC/admission.py" --state "$STATE/admission" --config "${POOL_CONFIG:-$POC/pool.yaml}" --mesh "$POC/mesh" leases --json >"$lf" 2>/dev/null || : >"$lf"
+    if [ -f "$STATE/admission/state.json" ]; then   # a read: no ledger is made, none is tidied
+      python3 "$POC/admission.py" --state "$STATE/admission" --config "${POOL_CONFIG:-$POC/pool.yaml}" --mesh "$POC/mesh" leases --json --read-only >"$lf" 2>/dev/null || : >"$lf"
+    else : >"$lf"; fi
     python3 "$POC/expiries.py" list --state "$STATE" --nebula-cert "$CACHE/nebula-cert" --leases-file "$lf" ${args[@]+"${args[@]}"} ;;
   "host players")
     json=""; ro=""; shift 2

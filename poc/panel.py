@@ -220,7 +220,8 @@ def snapshot(r: Reader) -> dict:
                                  - {"house", "watch-host"})
     exp = r.run([r.mesh, "host", "expiries", "--json", "--read-only"], 60)   # #162: certificates only (a lease ending is the pool working)
     try:
-        ends = [x["left_seconds"] for x in json.loads(exp) if isinstance(x, dict) and x.get("kind") in ("node", "ca")] if exp else []
+        ends = [x["left_seconds"] for x in json.loads(exp) if isinstance(x, dict) and x.get("kind") in ("node", "ca")
+                and not x.get("leased")]   # a pool player's certificate ends with its lease: the pool working, not a problem if exp else []
     except (ValueError, TypeError, KeyError):
         ends = []
     if ends:

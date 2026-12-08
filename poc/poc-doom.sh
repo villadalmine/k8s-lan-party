@@ -690,7 +690,7 @@ expiries_seen() { # #162: what expires and when, soonest first; the ticks of thi
   local o j n; o=$("$MESH" host expiries 2>&1) || { echo "$o"; return 1; }
   printf '%s\n' "$o" | told host "mesh host expiries"
   printf '%s\n' "$o" | grep -qE "^node +$OWN +[0-9T:Z-]+ +[01]h[0-9]{2}m$" || { echo "$OWN's 2-hour certificate is not listed with under 2 h left"; return 1; }
-  printf '%s\n' "$o" | grep -qE "^ca +persistent " && printf '%s\n' "$o" | grep -qE "^node +lh " && printf '%s\n' "$o" | grep -qE "^node +cp " || {
+  printf '%s\n' "$o" | grep -qE "^ca +persistent " && printf '%s\n' "$o" | grep -qE "^ca +pool " && printf '%s\n' "$o" | grep -qE "^node +lh " && printf '%s\n' "$o" | grep -qE "^node +cp " || {
     echo "the CA, the lighthouse or the control plane is missing"; return 1; }
   j=$("$MESH" host expiries --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
 rows = json.load(sys.stdin); ends = [r["end"] for r in rows]
@@ -698,7 +698,8 @@ sys.exit(0 if ends == sorted(ends) and {"ca", "node"} <= {r["kind"] for r in row
   n=$(grep -c "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" 2>/dev/null)
   grep "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["summary"])' |
     told host "the admission events: the tick's warning (events.jsonl)"
-  [ "$n" = 1 ] || { echo "the ticks warned about $OWN's certificate $n times, not once"; return 1; }; }
+  [ "$n" = 1 ] || { echo "the ticks warned about $OWN's certificate $n times, not once"; return 1; }
+  ! grep -qE "the mesh's (persistent|pool) CA" "$ADM/events.jsonl" || { echo "a CA a year from its end was warned about"; return 1; }; }
 panel_real() { # #119: the panel's numbers come from the running cluster, counts and states only; a profile's `off` only takes fields away
   local out cfg="$STATE/panel-test.yaml"
   say host "the panel: what the proofs of concept under the game are doing now, read from the cluster (docs/PANEL.md)"

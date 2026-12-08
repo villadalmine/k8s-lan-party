@@ -25,7 +25,7 @@ path = sys.argv[sys.argv.index("-path") + 1]
 after = open(path).read().strip()
 if after == "garbage":
     sys.exit(1)
-print(json.dumps([{"details": {"notAfter": after, "name": "x"}}], indent=2))
+print(json.dumps([{"details": {"notAfter": after, "name": "x"}, "fingerprint": "fp-" + path.split("/")[-2]}], indent=2))
 '''
 
 
@@ -56,13 +56,22 @@ class Collect(Base):
         self.cert("ca-pool/ca.crt", at(364 * 86400))
         self.cert("bundles/lh/host.crt", at(15 * 86400))
         self.cert("bundles/romero/host.crt", at(2 * 3600))
-        self.cert("bundles/hostpc/host.crt", at(-60))            # already past: listed, as expired
+        self.cert("bundles/hostpc/host.crt", at(-60))            # just past: listed, as expired
         rows = expiries.collect(self.state, str(self.nc), [{"name": "romero", "end": NOW + 3600}], NOW)
         self.assertEqual([(r["kind"], r["name"]) for r in rows],
                          [("node", "hostpc"), ("lease", "romero"), ("node", "romero"), ("node", "lh"), ("ca", "pool"), ("ca", "persistent")])
+        self.assertTrue(rows[2]["leased"], "romero's certificate ends with his lease")
+        self.assertFalse(rows[0]["leased"])
         self.assertEqual(rows[0]["left_seconds"], -60)
         self.assertEqual(expiries.describe(rows[0]), f"hostpc's mesh certificate expired at {at(-60)} (expired)")
         self.assertEqual(expiries.describe(rows[2]), f"romero's mesh certificate expires at {at(7200)} (2h00m)")
+
+    def test_a_revoked_or_long_gone_node_is_left_out(self):
+        self.cert("bundles/revoked/host.crt", at(3600))
+        self.cert("bundles/oldplayer/host.crt", at(-2 * 86400))   # ended two days ago: a player who left (bundles are kept)
+        self.cert("bundles/live/host.crt", at(3600))
+        (self.state / "blocklist").write_text("fp-revoked\n")
+        self.assertEqual([r["name"] for r in expiries.collect(self.state, str(self.nc), [], NOW)], ["live"])
 
     def test_an_unreadable_certificate_or_a_bundle_without_one_is_left_out(self):
         self.cert("bundles/a/host.crt", "garbage")
@@ -84,17 +93,23 @@ class Collect(Base):
 
 class Warn(Base):
     def test_once_per_end_a_renewal_is_warned_again_leases_never_a_gone_node_forgotten(self):
-        said = self.tmp / "said.json"
-        self.cert("bundles/romero/host.crt", at(3600))
+        said: dict = {}
+        self.cert("bundles/hostpc/host.crt", at(3600))
         self.cert("bundles/far/host.crt", at(30 * 86400))
-        rows = lambda: expiries.collect(self.state, str(self.nc), [{"name": "romero", "end": NOW + 60}], NOW)  # noqa: E731
-        self.assertEqual([r["name"] for r in expiries.warn(rows(), said, 86400)], ["romero"], "the lease is admission's")
-        self.assertEqual(expiries.warn(rows(), said, 86400), [], "said once")
-        self.cert("bundles/romero/host.crt", at(7200))                       # renewed (a new end), still close: said again
-        self.assertEqual([r["name"] for r in expiries.warn(rows(), said, 86400)], ["romero"])
-        shutil.rmtree(self.state / "bundles" / "romero")
-        expiries.warn(rows(), said, 86400)
-        self.assertNotIn("node:romero", json.loads(said.read_text()))
+        self.cert("bundles/pooled/host.crt", at(1800))                       # a pool player: its lease is warned, not its certificate
+        rows = lambda: expiries.collect(self.state, str(self.nc), [{"name": "pooled", "end": NOW + 1800}], NOW)  # noqa: E731
+        present = lambda: expiries.present_nodes(self.state)  # noqa: E731
+        self.assertEqual([r["name"] for r in expiries.warn(rows(), said, 86400, present())], ["hostpc"])
+        self.assertEqual(expiries.warn(rows(), said, 86400, present()), [], "said once")
+        self.cert("bundles/hostpc/host.crt", at(7200))                       # renewed (a new end), still close: said again
+        self.assertEqual([r["name"] for r in expiries.warn(rows(), said, 86400, present())], ["hostpc"])
+        self.nc.write_text("#!/bin/sh\nexit 3\n")                          # a read that fails this time: nothing is forgotten
+        expiries.warn(rows(), said, 86400, present())
+        self.assertIn("node:hostpc", said)
+        self.nc.write_text(STUB)
+        shutil.rmtree(self.state / "bundles" / "hostpc")                      # the bundle gone: forgotten
+        expiries.warn(rows(), said, 86400, present())
+        self.assertNotIn("node:hostpc", said)
 
 
 class Tick(Base):
@@ -104,7 +119,7 @@ class Tick(Base):
         self.cert("bundles/hostpc/host.crt", at(3600))
         (self.state / "admission").mkdir(parents=True)
         events = []
-        led = Namespace(now=NOW, events=Namespace(emit=lambda *a, **kw: events.append((a, kw))))
+        led = Namespace(now=NOW, events=Namespace(emit=lambda *a, **kw: events.append((a, kw))), cert_said={}, due=lambda everyone=False: [])
         a = Namespace(state=str(self.state / "admission"), mesh=str(self.tmp / "nowhere" / "mesh"))
         os.environ["EMESH_CACHE"] = str(self.nc.parent)
         self.addCleanup(os.environ.pop, "EMESH_CACHE", None)

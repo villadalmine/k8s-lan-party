@@ -396,6 +396,7 @@ class Ledger:
         self.history: list[dict] = state.get("history", [])
         self.next_request: int = state.get("next_request", 1)
         self.counters: dict = state.get("events", {"seq": 0, "count": {}})
+        self.cert_said: dict = state.get("cert_said", {})   # #162: each certificate's end already warned about, kept with the events
         self.events = Events(self.counters, now)
         self._refresh()
 
@@ -415,7 +416,7 @@ class Ledger:
     def dump(self) -> dict:
         self.prune()
         return {"version": 1, "pool": self.pool.dump(), "requests": self.requests, "history": self.history,
-                "next_request": self.next_request, "events": self.counters}
+                "next_request": self.next_request, "events": self.counters, "cert_said": self.cert_said}
 
     def _refresh(self) -> None:
         """waiting <-> deferred, from the identity's eligibility right now. A request that stays waiting keeps the time it
@@ -595,8 +596,13 @@ def cert_warnings(a, cfg: dict, led) -> int:
         nc = str(Path(os.environ.get("EMESH_CACHE") or Path(a.mesh).parent / ".cache") / "nebula-cert")
         if not Path(nc).exists() or not (root / "bundles").is_dir():
             return 0
-        rows = expiries.collect(root, nc, [], led.now)
-        new = expiries.warn(rows, Path(a.state) / "expiries-said.json", int(cfg.get("cert_warning_seconds", expiries.WARN_SECONDS)))
+        within = cfg.get("cert_warning_seconds", expiries.WARN_SECONDS)
+        if not isinstance(within, int) or within <= 0:   # pool.yaml's loader makes it an int; a bad value is said, never ignored
+            print(f"admission: cert_warning_seconds must be a positive number of seconds, not {within!r}; using a day", file=sys.stderr)
+            within = expiries.WARN_SECONDS
+        leases = [{"name": l.get("name", "")} for l in led.due(everyone=True)]
+        rows = expiries.collect(root, nc, leases, led.now)
+        new = expiries.warn(rows, led.cert_said, within, expiries.present_nodes(root))
         for r in new:
             led.events.emit("expiring", expiries.describe(r), r["name"], "", end=r["end"], what=r["kind"])
         return len(new)

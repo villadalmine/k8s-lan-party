@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 WARN_SECONDS = 24 * 3600   # a certificate is warned about a day ahead (a lease: admission's lease_warning_seconds)
+GONE_SECONDS = 24 * 3600   # a node certificate past its end by more than this is a node that left: no longer listed
 
 
 def parse_time(s: str) -> int:
@@ -44,6 +45,11 @@ def left(seconds: int) -> str:
 
 def cert_ends(nebula_cert: str, path: Path) -> list[int]:
     """The notAfter of each certificate in a .crt file (a CA bundle may hold several), in epoch seconds. Unreadable: []."""
+    return [end for end, _ in cert_info(nebula_cert, path)]
+
+
+def cert_info(nebula_cert: str, path: Path) -> list[tuple[int, str]]:
+    """(notAfter in epoch seconds, fingerprint) of each certificate in a .crt file. Unreadable: []."""
     try:
         r = subprocess.run([nebula_cert, "print", "-json", "-path", str(path)], capture_output=True, text=True, timeout=20)
         if r.returncode != 0:
@@ -57,15 +63,22 @@ def cert_ends(nebula_cert: str, path: Path) -> list[int]:
             for c in data if isinstance(data, list) else [data]:
                 after = (c.get("details") or {}).get("notAfter") if isinstance(c, dict) else None
                 if after:
-                    out.append(parse_time(after))
+                    out.append((parse_time(after), str(c.get("fingerprint", ""))))
         return out
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
 
 
 def collect(state: Path, nebula_cert: str, leases: list[dict], now: int) -> list[dict]:
-    """Every expiring thing, soonest first: {kind, name, end, ends, left_seconds}. kind: ca, node, lease."""
+    """Every expiring thing, soonest first: {kind, name, end, ends, left_seconds}; a node row also says `leased` (its certificate is
+    its lease's: the lease is warned about). kind: ca, node, lease. A node is left out when its certificate is on the blocklist
+    (revoked, expelled) or ended more than GONE_SECONDS ago (it left: bundles are kept, a name stays taken)."""
     rows = []
+    try:
+        blocked = set((state / "blocklist").read_text().split())
+    except OSError:
+        blocked = set()
+    leased = {str(l.get("name", "")) for l in leases if isinstance(l, dict)}
     for kind, name, path in (("ca", "persistent", state / "ca" / "ca.crt"), ("ca", "pool", state / "ca-pool" / "ca.crt")):
         if path.is_file():
             for end in cert_ends(nebula_cert, path)[:1]:
@@ -73,9 +86,13 @@ def collect(state: Path, nebula_cert: str, leases: list[dict], now: int) -> list
     bundles = state / "bundles"
     if bundles.is_dir():
         for b in sorted(p for p in bundles.iterdir() if p.is_dir()):
-            ends = cert_ends(nebula_cert, b / "host.crt") if (b / "host.crt").is_file() else []
-            if ends:
-                rows.append({"kind": "node", "name": b.name, "end": ends[0]})
+            info = cert_info(nebula_cert, b / "host.crt") if (b / "host.crt").is_file() else []
+            if not info:
+                continue
+            end, fp = info[0]
+            if (fp and fp in blocked) or end < now - GONE_SECONDS:
+                continue
+            rows.append({"kind": "node", "name": b.name, "end": end, "leased": b.name in leased})
     for l in leases:
         if isinstance(l, dict) and isinstance(l.get("end"), int):
             rows.append({"kind": "lease", "name": str(l.get("name", "")), "end": l["end"]})
@@ -84,28 +101,28 @@ def collect(state: Path, nebula_cert: str, leases: list[dict], now: int) -> list
     return sorted(rows, key=lambda r: (r["end"], r["kind"], r["name"]))
 
 
-def warn(rows: list[dict], said_file: Path, within: int) -> list[dict]:
-    """The certificates (not leases: admission warns those) inside the window that were not said yet for this end; records them.
-    A renewed certificate has a new end, so it is said again if it nears its end again."""
-    try:
-        said = json.loads(said_file.read_text())
-    except (OSError, ValueError):
-        said = {}
+def warn(rows: list[dict], said: dict, within: int, present: set[str] | None = None) -> list[dict]:
+    """The certificates inside the window that were not said yet for this end; records them in `said` (the caller keeps it: the tick
+    in its ledger, committed with the events). Not warned: leases and a node whose certificate is its lease's (admission warns the
+    lease). A renewed certificate has a new end, so it is said again near its new end. A key is forgotten only when its node is no
+    longer in `present` (its bundle is gone), never because a read failed this time."""
     new = []
     for r in rows:
-        if r["kind"] == "lease" or r["left_seconds"] > within:
+        if r["kind"] == "lease" or r.get("leased") or r["left_seconds"] > within:
             continue
         key = f"{r['kind']}:{r['name']}"
         if said.get(key) != r["end"]:
             said[key] = r["end"]
             new.append(r)
-    live = {f"{r['kind']}:{r['name']}" for r in rows}
-    said = {k: v for k, v in said.items() if k in live}   # a node gone is forgotten
-    said_file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = said_file.with_suffix(".tmp")
-    tmp.write_text(json.dumps(said, sort_keys=True))
-    tmp.replace(said_file)
+    if present is not None:
+        for k in [k for k in said if k.startswith("node:") and k[5:] not in present]:
+            del said[k]
     return new
+
+
+def present_nodes(state: Path) -> set[str]:
+    b = state / "bundles"
+    return {p.name for p in b.iterdir() if p.is_dir()} if b.is_dir() else set()
 
 
 def describe(r: dict) -> str:
@@ -122,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--leases-file", default="", help="admission.py leases --json; none: no leases")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--within", type=int, default=WARN_SECONDS)
-    ap.add_argument("--said-file", default="", help="warn: where what was said is kept (default <state>/admission/expiries-said.json)")
+    ap.add_argument("--said-file", default="", help="warn: where what was said is kept (by hand; the tick keeps its own in the ledger)")
     a = ap.parse_args(argv)
     leases = []
     if a.leases_file:
@@ -132,8 +149,20 @@ def main(argv: list[str] | None = None) -> int:
             print("expiries: the leases could not be read; listing certificates only", file=sys.stderr)
     rows = collect(Path(a.state), a.nebula_cert, leases, int(time.time()))
     if a.cmd == "warn":
-        for r in warn(rows, Path(a.said_file or Path(a.state) / "admission" / "expiries-said.json"), a.within):
+        f = Path(a.said_file) if a.said_file else None
+        try:
+            said = json.loads(f.read_text()) if f else {}
+        except (OSError, ValueError):
+            said = {}
+        for r in warn(rows, said, a.within, present_nodes(Path(a.state))):
             print(describe(r))
+        if f:
+            import os
+            import tempfile
+            fd, tmp = tempfile.mkstemp(dir=str(f.parent), prefix=".said-")   # 0600, never a fixed name two writers share
+            with os.fdopen(fd, "w") as w:
+                json.dump(said, w, sort_keys=True)
+            os.replace(tmp, f)
         return 0
     if a.json:
         print(json.dumps(rows, sort_keys=True))
