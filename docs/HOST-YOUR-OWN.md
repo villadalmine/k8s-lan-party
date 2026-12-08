@@ -408,8 +408,8 @@ reads `mesh host expiries` or the panel's `soonest_expiry_hours`. With
 **Renew a node in place (#163).** Before the end, sign the node's same key again for a new end; nothing is rebuilt and no key moves:
 
 ```bash
-./mesh host renew hostpc --for 168h --push   # a machine you reach yourself (your own, the lighthouse, the control plane): installed now
-./mesh host renew romero --for 168h          # a friend's machine: the certificate waits in play-romero; on it: sudo edge-mesh renew
+./mesh host renew hostpc --for 720h --push   # a machine you reach yourself (your own, the lighthouse, the control plane): installed now
+./mesh host renew romero --for 720h          # a friend's machine: the certificate waits in play-romero; on it: sudo edge-mesh renew
 ```
 
 The host reads the certificate it already keeps, signs the same public key with the CA that issued it (same name, address and groups),

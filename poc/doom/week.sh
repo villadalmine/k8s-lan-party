@@ -142,6 +142,9 @@ case "${1:-}" in
     "$0" status ;;
   renew)   # #164: what took the demo off the air on 2026-12-05 was its certificates' end; this renews them in place
     d="${2:-30}"; [[ "$d" =~ ^[1-9][0-9]?$ ]] || { echo "renew [days]: 1-99"; exit 2; }   # never shortens: renew.py refuses an earlier end
+    for n in lh cp hostpc; do   # a paused or stopped machine cannot take it: refuse before anything is signed
+      [ "$(incus list "emesh-$n" -c s -f csv 2>/dev/null)" = RUNNING ] || { echo "renew: emesh-$n is not running (poc/doom/week.sh resume)"; exit 2; }
+    done
     "$POC/mesh" host expiries | sed 's/^/  before: /'
     for n in lh cp hostpc; do "$POC/mesh" host renew "$n" --for "$((d * 24))h" --push || { echo "renew: $n failed (docs/runbooks/renew.md)"; exit 1; }; done
     "$POC/mesh" host expiries | sed 's/^/  after:  /' ;;
