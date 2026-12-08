@@ -324,7 +324,7 @@ renew_in_place() { # #163: the host's own machine renewed in place (same key, a 
   printf '%s\n' "$o" | told host "mesh host renew romero"
   [ "$rc" = 3 ] && printf '%s\n' "$o" | grep -q "pool place" || { echo "rc=$rc"; return 1; }
   say player "romero's machine fetches a renewal from his own namespace with his own kubeconfig (here his current certificate: already installed)"
-  k create configmap mesh-cert -n play-romero --from-file=host.crt="$STATE/bundles/romero/host.crt" --dry-run=client -o yaml | k apply -f - >/dev/null &&
+  k create configmap mesh-cert -n play-romero --from-file=host.crt=/dev/stdin --dry-run=client -o yaml <"$STATE/bundles/romero/host.crt" | k apply -f - >/dev/null &&
   o=$(P romero renew 2>&1) && printf '%s\n' "$o" | told player "sudo edge-mesh renew" && printf '%s\n' "$o" | grep -q "already installed" || { echo "$o"; return 1; }
   k delete configmap mesh-cert -n play-romero --ignore-not-found >/dev/null
   say host "a certificate that is not this machine's (carmack's, another key) is refused by Nebula, and the old one comes back"
@@ -723,16 +723,18 @@ expiries_seen() { # #162: what expires and when, soonest first; the ticks of thi
   say host "what expires and when: the mesh's CAs, every node's certificate and every lease, soonest first; the tick warns a day ahead, once"
   local o j n; o=$("$MESH" host expiries 2>&1) || { echo "$o"; return 1; }
   printf '%s\n' "$o" | told host "mesh host expiries"
-  printf '%s\n' "$o" | grep -qE "^node +$OWN +[0-9T:Z-]+ +[01]h[0-9]{2}m$" || { echo "$OWN's 2-hour certificate is not listed with under 2 h left"; return 1; }
+  printf '%s\n' "$o" | grep -qE "^node +$OWN +[0-9T:Z-]+ +[0-9]{1,2}h[0-9]{2}m$" || { echo "$OWN's certificate is not listed with under a day left"; return 1; }
   printf '%s\n' "$o" | grep -qE "^ca +persistent " && printf '%s\n' "$o" | grep -qE "^ca +pool " && printf '%s\n' "$o" | grep -qE "^node +lh " && printf '%s\n' "$o" | grep -qE "^node +cp " || {
     echo "the CA, the lighthouse or the control plane is missing"; return 1; }
   j=$("$MESH" host expiries --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
 rows = json.load(sys.stdin); ends = [r["end"] for r in rows]
 sys.exit(0 if ends == sorted(ends) and {"ca", "node"} <= {r["kind"] for r in rows} else 1)' || { echo "the JSON is not soonest first, or lacks a kind"; return 1; }
+  # once per end: its 2-hour certificate, and once more after DM43 renewed it (a new end); never twice for the same end
   n=$(grep -c "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" 2>/dev/null)
-  grep "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["summary"])' |
-    told host "the admission events: the tick's warning (events.jsonl)"
-  [ "$n" = 1 ] || { echo "the ticks warned about $OWN's certificate $n times, not once"; return 1; }
+  ends=$(grep -o "\"$OWN's mesh certificate expires at [0-9TZ:-]*" "$ADM/events.jsonl" | sort -u | grep -c .)
+  grep "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" | python3 -c 'import json,sys; [print(json.loads(l)["summary"]) for l in sys.stdin]' |
+    told host "the admission events: the tick's warnings (events.jsonl)"
+  [ "$n" -ge 1 ] && [ "$n" = "$ends" ] || { echo "the ticks warned about $OWN's certificate $n times for $ends ends"; return 1; }
   ! grep -qE "the mesh's (persistent|pool) CA" "$ADM/events.jsonl" || { echo "a CA a year from its end was warned about"; return 1; }; }
 panel_real() { # #119: the panel's numbers come from the running cluster, counts and states only; a profile's `off` only takes fields away
   local out cfg="$STATE/panel-test.yaml"
@@ -849,7 +851,7 @@ step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
-step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate exactly once" dumped expiries_seen
+step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate once per end (DM43 renews it: a new end)" dumped expiries_seen
 
 [ -z "$SC" ] || [ "$FAILS" -ne 0 ] || { cp "$OUTD/match.gif" "$SC/match.gif"; for s in player host; do   # only a run that passed becomes a recording (the GIF first: down removes the state)
   python3 "$SCP" redact "$SC/$s.raw" "$SC/$s.tsv" --strip "$STATE/" --strip "$POC/" --strip "${POC%/*}/" || FAILS=$((FAILS+1)); done; }
