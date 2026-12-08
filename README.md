@@ -72,12 +72,12 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 4. [docs/JOIN.md](docs/JOIN.md): join with one bundle and one command, then verify.
 5. [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): every problem the PoC hit, with symptom, cause, fix and the command that diagnoses it.
 6. [docs/POC-STATUS.md](docs/POC-STATUS.md): what is proven and in which environment, the phase-1 gap table, what is still relaxed.
-   [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 7. [docs/DEMO-AWS.md](docs/DEMO-AWS.md): the whole game on AWS with Terraform (lighthouse, host, an amd64 and an arm64 player, a hard lifetime,
    a teardown that checks nothing is left billing): accessible to anyone with a cloud account, not the most sovereign (AWS owns that hardware).
 8. [docs/DEMO.md](docs/DEMO.md): the public demo: what is applied today (a lighthouse on a public server, a persistent control plane) and what is not (the automatic pool, the page, the opening).
 9. [docs/ADMISSION.md](docs/ADMISSION.md): how other people get a place: manual approval with a waiting list and limits, the automatic tick with its panic switch, events and metrics, and the public request page with its threat model (built); the opening (design).
 10. [docs/PUBLIC-PAGE.md](docs/PUBLIC-PAGE.md): the public page, **optional** (only for a pool open to strangers): do you need it, how to run it on your server, the JSON API for browsers, scripts and agents.
+11. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 
 ## Three ways in
 
