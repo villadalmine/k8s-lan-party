@@ -328,8 +328,9 @@ renew_in_place() { # #163: the host's own machine renewed in place (same key, a 
   o=$(P romero renew 2>&1) && printf '%s\n' "$o" | told player "sudo edge-mesh renew" && printf '%s\n' "$o" | grep -q "already installed" || { echo "$o"; return 1; }
   k delete configmap mesh-cert -n play-romero --ignore-not-found >/dev/null
   say host "a certificate that is not this machine's (carmack's, another key) is refused by Nebula, and the old one comes back"
-  incus file push -q "$STATE/bundles/carmack/host.crt" "emesh-$OWN/tmp/not-mine.crt" && incus file push -q "$POC/edge-mesh" "emesh-$OWN/tmp/edge-mesh.renew" || return 1
-  o=$(incus exec "emesh-$OWN" -- sh /tmp/edge-mesh.renew renew /tmp/not-mine.crt 2>&1); rc=$?
+  incus file push -q "$STATE/bundles/carmack/host.crt" "emesh-$OWN/root/not-mine.crt" || { echo "push of carmack's certificate failed"; return 1; }
+  incus file push -q "$POC/edge-mesh" "emesh-$OWN/root/edge-mesh.check" || { echo "push of edge-mesh failed"; return 1; }
+  o=$(incus exec "emesh-$OWN" -- sh /root/edge-mesh.check renew /root/not-mine.crt 2>&1); rc=$?
   printf '%s\n' "$o" | told host "on $OWN: sudo edge-mesh renew <carmack's certificate>"
   if [ "$(incus exec "emesh-$OWN" -- cat /etc/nebula/host.crt)" != "$(cat "$b/host.crt")" ]; then   # never leave the machine on another's certificate
     incus file push -q "$b/host.crt" "emesh-$OWN/etc/nebula/host.crt"; incus exec "emesh-$OWN" -- sh -c 'kill -HUP $(pidof nebula)'
