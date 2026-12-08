@@ -45,11 +45,11 @@ def left(seconds: int) -> str:
 
 def cert_ends(nebula_cert: str, path: Path) -> list[int]:
     """The notAfter of each certificate in a .crt file (a CA bundle may hold several), in epoch seconds. Unreadable: []."""
-    return [end for end, _ in cert_info(nebula_cert, path)]
+    return [end for end, _, _ in cert_info(nebula_cert, path)]
 
 
-def cert_info(nebula_cert: str, path: Path) -> list[tuple[int, str]]:
-    """(notAfter in epoch seconds, fingerprint) of each certificate in a .crt file. Unreadable: []."""
+def cert_info(nebula_cert: str, path: Path) -> list[tuple[int, str, list]]:
+    """(notAfter in epoch seconds, fingerprint, groups) of each certificate in a .crt file. Unreadable: []."""
     try:
         r = subprocess.run([nebula_cert, "print", "-json", "-path", str(path)], capture_output=True, text=True, timeout=20)
         if r.returncode != 0:
@@ -63,7 +63,7 @@ def cert_info(nebula_cert: str, path: Path) -> list[tuple[int, str]]:
             for c in data if isinstance(data, list) else [data]:
                 after = (c.get("details") or {}).get("notAfter") if isinstance(c, dict) else None
                 if after:
-                    out.append((parse_time(after), str(c.get("fingerprint", ""))))
+                    out.append((parse_time(after), str(c.get("fingerprint", "")), list((c.get("details") or {}).get("groups") or [])))
         return out
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
@@ -72,7 +72,8 @@ def cert_info(nebula_cert: str, path: Path) -> list[tuple[int, str]]:
 def collect(state: Path, nebula_cert: str, leases: list[dict], now: int) -> list[dict]:
     """Every expiring thing, soonest first: {kind, name, end, ends, left_seconds}; a node row also says `leased` (its certificate is
     its lease's: the lease is warned about). kind: ca, node, lease. A node is left out when its certificate is on the blocklist
-    (revoked, expelled) or ended more than GONE_SECONDS ago (it left: bundles are kept, a name stays taken)."""
+    (revoked, expelled) or, for a player's node, ended more than GONE_SECONDS ago (it left: bundles are kept, a name stays taken). The
+    lighthouse, the control plane and the host's own machines are always shown, expired or not: those never leave."""
     rows = []
     try:
         blocked = set((state / "blocklist").read_text().split())
@@ -89,8 +90,9 @@ def collect(state: Path, nebula_cert: str, leases: list[dict], now: int) -> list
             info = cert_info(nebula_cert, b / "host.crt") if (b / "host.crt").is_file() else []
             if not info:
                 continue
-            end, fp = info[0]
-            if (fp and fp in blocked) or end < now - GONE_SECONDS:
+            end, fp, groups = info[0]
+            core = b.name in ("lh", "cp") or bool({"own", "control-plane", "lighthouse"} & set(groups))
+            if (fp and fp in blocked) or (end < now - GONE_SECONDS and not core):   # the host's own machines never "left": shown expired
                 continue
             rows.append({"kind": "node", "name": b.name, "end": end, "leased": b.name in leased})
     for l in leases:
@@ -159,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         if f:
             import os
             import tempfile
+            f.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=str(f.parent), prefix=".said-")   # 0600, never a fixed name two writers share
             with os.fdopen(fd, "w") as w:
                 json.dump(said, w, sort_keys=True)
@@ -170,9 +173,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'KIND':<6} {'NAME':<20} {'ENDS':<21} LEFT")
     for r in rows:
         print(f"{r['kind']:<6} {r['name']:<20} {r['ends']:<21} {left(r['left_seconds'])}")
-    soon = [r for r in rows if r["left_seconds"] <= a.within]
+    soon = [r for r in rows if r["left_seconds"] <= a.within and r["kind"] != "lease" and not r.get("leased")]
     if soon:
-        print(f"{len(soon)} within {left(a.within)}: renew them before the end", file=sys.stderr)
+        print(f"{len(soon)} certificate(s) within {left(a.within)}: renew them before the end (leases end as the pool decides)",
+              file=sys.stderr)
     return 0
 
 

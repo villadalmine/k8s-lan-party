@@ -72,6 +72,8 @@ class Collect(Base):
         self.cert("bundles/live/host.crt", at(3600))
         (self.state / "blocklist").write_text("fp-revoked\n")
         self.assertEqual([r["name"] for r in expiries.collect(self.state, str(self.nc), [], NOW)], ["live"])
+        self.cert("bundles/lh/host.crt", at(-2 * 86400))                    # the lighthouse long expired: still shown (never "left")
+        self.assertIn("lh", [r["name"] for r in expiries.collect(self.state, str(self.nc), [], NOW)])
 
     def test_an_unreadable_certificate_or_a_bundle_without_one_is_left_out(self):
         self.cert("bundles/a/host.crt", "garbage")
