@@ -85,6 +85,16 @@ class Renew(unittest.TestCase):
         v1 = {"details": {"curve": "CURVE25519", "publicKey": KEY}}                # a v1 certificate keeps them under details
         self.assertEqual(base64.b64decode(renew.pub_pem(v1).splitlines()[1]).hex(), KEY)
 
+    def test_a_renewal_never_shortens_a_certificate(self):
+        b = self.node("lh", groups=("lighthouse",))
+        old = (b / "host.crt").read_text()
+        with self.assertRaises(renew.RenewError) as e:
+            renew.renew(self.state, str(self.nc), "lh", "0h")   # the stub's 0 h ends 2027-01-15T08:00:00Z: not later than now's end
+        self.assertEqual(e.exception.code, 3)
+        self.assertIn("never shortens", str(e.exception))
+        self.assertEqual((b / "host.crt").read_text(), old)
+        self.assertEqual(sorted(p.name for p in b.iterdir()), ["host.crt"])
+
     def test_refused_a_pool_place_a_blocklisted_node_a_stranger_and_no_bundle(self):
         self.node("pooly", issuer="fp-pool", groups=("public",))
         self.node("revoked")

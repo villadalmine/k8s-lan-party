@@ -48,10 +48,12 @@ tar czf mesh-certs-$(date +%F).tgz -C "$EMESH_STATE" bundles ca/ca.crt ca-pool/c
 | A machine you reach yourself: your own, the lighthouse, the control plane | `./mesh host renew <name> --for 168h --push` | now, by the host; Nebula reloaded and checked there |
 | A friend's machine (persistent CA) | `./mesh host renew <name> --for 168h` | the friend runs `sudo edge-mesh renew` (it reads the ConfigMap `mesh-cert` in their namespace) |
 | A lighthouse on a separate server (lighthouse-vps.sh) | `./mesh host renew lh --for 168h` | copy `bundles/lh/host.crt` to the server's `/etc/nebula/host.crt` and reload Nebula there (`kill -HUP`) |
-| The week demo | `poc/doom/week.sh renew [days]` | lh, cp and hostpc, in place: what the live page needs |
+| The week demo | `poc/doom/week.sh renew [days, 30 by default]` | lh, cp and hostpc, in place: what the live page needs |
 | A pool place | not renewed | its certificate ends with its lease |
 
-A renewal signs the machine's **same public key** with the CA that issued it, with the same name, address and groups. A
+A renewal signs the machine's **same public key** with the CA that issued it, with the same name, address and groups. `--for` counts
+from now, and a renewal never shortens a certificate: ask for more than what is left (`mesh host expiries`), or it is refused and
+nothing changes. `week.sh renew` asks for 30 days by default. A
 certificate may not outlive its CA: `mesh host expiries` shows the CAs' ends (a year); renewing a CA is #43.
 
 ## 4. Verify
