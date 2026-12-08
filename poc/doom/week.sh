@@ -13,6 +13,9 @@
 #                              that path: for a bot or a tool, so the token never reaches its output
 #   poc/doom/week.sh pause     stop the robots and freeze every machine (RAM kept, no CPU); the console stays and says it cannot read
 #   poc/doom/week.sh resume    unfreeze, wait for the nodes, start the robots again
+#   poc/doom/week.sh renew [D] renew in place, for D days from now (30 by default), the machines the live page needs: the lighthouse,
+#                              the control plane and the host's own machine (the same keys, new ends; no VM is rebuilt; #164). The
+#                              players' pool places end with their leases. See docs/runbooks/renew.md
 #   poc/doom/week.sh down      remove everything it made
 # Its own Incus project and bridge (never default, emesh-demo or emeshbr): WEEK_PROJECT (emesh-doomweek), WEEK_NET (emdoomwk),
 # WEEK_UNDERLAY (10.84.0, must be free), WEEK_WEB (127.0.0.1:18791), WEEK_DAYS (7: the leases and the certificates), WEEK_POOL (the
@@ -137,10 +140,18 @@ case "${1:-}" in
     "$POC/kc" wait --for=condition=Ready nodes --all --timeout=300s >/dev/null || echo "not every node is Ready yet"
     mkdir -p "$RUN"; robots_on; alive console || start_bg console "$POC/mesh" host console --web "$WEB"
     "$0" status ;;
+  renew)   # #164: what took the demo off the air on 2026-12-05 was its certificates' end; this renews them in place
+    d="${2:-30}"; [[ "$d" =~ ^[1-9][0-9]?$ ]] || { echo "renew [days]: 1-99"; exit 2; }   # never shortens: renew.py refuses an earlier end
+    for n in lh cp hostpc; do   # a paused or stopped machine cannot take it: refuse before anything is signed
+      [ "$(incus list "emesh-$n" -c s -f csv 2>/dev/null)" = RUNNING ] || { echo "renew: emesh-$n is not running (poc/doom/week.sh resume)"; exit 2; }
+    done
+    "$POC/mesh" host expiries | sed 's/^/  before: /'
+    for n in lh cp hostpc; do "$POC/mesh" host renew "$n" --for "$((d * 24))h" --push || { echo "renew: $n failed (docs/runbooks/renew.md)"; exit 1; }; done
+    "$POC/mesh" host expiries | sed 's/^/  after:  /' ;;
   down)
     robots_off; stop_bg console
     "$POC/vm/down.sh"
     [ -n "$(incus list -c n -f csv 2>/dev/null)" ] || incus project delete "$INCUS_PROJECT" >/dev/null 2>&1
     echo "week match removed" ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,19p' "$0"; exit 2 ;;
 esac

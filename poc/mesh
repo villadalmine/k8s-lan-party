@@ -194,17 +194,23 @@ case "$1 ${2:-}" in
   "host renew")   # #163: the node's same key signed again for a new end; to its namespace (a player installs it) or pushed (--push)
     name="${3:-}"; [ -n "$name" ] || usage; shift 3; dur=168h; push=""
     while [ $# -gt 0 ]; do case "$1" in --for) [ $# -ge 2 ] || usage; dur="$2"; shift 2 ;; --push) push=1; shift ;; *) usage ;; esac; done
-    python3 "$POC/renew.py" sign --state "$STATE" --nebula-cert "$CACHE/nebula-cert" --name "$name" --duration "$dur" || exit $?
-    crt="$STATE/bundles/$name/host.crt"
+    crt="$STATE/bundles/$name/host.crt"; was=$(mktemp); cp -p "$crt" "$was" 2>/dev/null || :   # the host's copy, if the machine does not take it
+    python3 "$POC/renew.py" sign --state "$STATE" --nebula-cert "$CACHE/nebula-cert" --name "$name" --duration "$dur" || { rc=$?; rm -f "$was"; exit "$rc"; }
+    undo() { cp -p "$was" "$crt"; rm -f "$was"; echo "renew: $name did not take it: the host's copy is back to the certificate $name runs (expiries stay true)" >&2; exit "$1"; }
     if [ -n "$(k get namespace "play-$name" --ignore-not-found -o name 2>/dev/null)" ]; then
       k create configmap mesh-cert -n "play-$name" --from-file=host.crt=/dev/stdin --dry-run=client -o yaml <"$crt" | k apply -f - >/dev/null || exit 1
       echo "renew: waiting in play-$name; on $name's machine: sudo edge-mesh renew"
     fi
+    [ -n "$push" ] || rm -f "$was"   # waiting for the player: the host's copy is the renewal (runbooks/renew.md, roll back)
     if [ -n "$push" ]; then   # a machine the host reaches itself (its own, the lighthouse, the control plane): installed there now
       if [ "$RUNTIME" = incus ]; then v="emesh-$(vmname "$name")"
-        incus file push -q "$crt" "$v/tmp/host.crt.renew" && incus file push -q "$POC/edge-mesh" "$v/tmp/edge-mesh.renew" || exit 1
-      else docker cp "$crt" "$name:/tmp/host.crt.renew" >/dev/null && docker cp "$POC/edge-mesh" "$name:/tmp/edge-mesh.renew" >/dev/null || exit 1; fi
-      dx "$name" sh /tmp/edge-mesh.renew renew /tmp/host.crt.renew || exit $?
+        # into /root, not /tmp: a second push would meet the first one's files there, which Ubuntu's protected_regular refuses
+        incus file push -q "$crt" "$v/root/host.crt.renew" && incus file push -q "$POC/edge-mesh" "$v/root/edge-mesh.renew" || undo 1
+      else docker cp "$crt" "$name:/root/host.crt.renew" >/dev/null && docker cp "$POC/edge-mesh" "$name:/root/edge-mesh.renew" >/dev/null || undo 1; fi
+      rc=0; dx "$name" sh /root/edge-mesh.renew renew /root/host.crt.renew || rc=$?
+      dx "$name" rm -f /root/edge-mesh.renew /root/host.crt.renew 2>/dev/null || true
+      [ "$rc" = 0 ] || undo "$rc"
+      rm -f "$was"
     fi ;;
   "host players")
     json=""; ro=""; shift 2

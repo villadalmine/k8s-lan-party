@@ -138,7 +138,7 @@ case "$cmd" in
     if cmp -s "$new" /etc/nebula/host.crt; then echo "renew: this certificate is already installed"; exit 0; fi
     lh=$(sed -n 's/.*hosts: *\["\{0,1\}\([0-9][0-9.]*\).*/\1/p' /etc/nebula/config.yml | head -n1)
     journal=""; systemctl is-active --quiet nebula 2>/dev/null && journal=1   # PERSIST machines log to the journal, the others to a file
-    log=/var/log/nebula.log; size=$(wc -c <"$log" 2>/dev/null || echo 0); since=$(date +%s)
+    log=/var/log/nebula.log; size=0; [ -f "$log" ] && size=$(wc -c <"$log"); since=$(date +%s)
     words() { if [ -n "$journal" ]; then journalctl -u nebula --since "@$since" -o cat 2>/dev/null || true
               else tail -c +"$((size + 1))" "$log" 2>/dev/null || true; fi; }
     back() { cp -p /etc/nebula/host.crt.prev /etc/nebula/host.crt; kill -HUP "$pid" 2>/dev/null || true
@@ -149,11 +149,11 @@ case "$cmd" in
     i=0; took=""
     while [ $i -lt 15 ]; do   # Nebula's own word: refused (it keeps the old one in memory), or taken
       seen=$(words)
-      if printf '%s' "$seen" | grep -qiE 'Could not load client cert|level=error'; then took=no; break; fi
+      if printf '%s' "$seen" | grep -qiE 'Could not load client cert|Failed to reload PKI|level=error.*cert'; then took=no; break; fi
       if printf '%s' "$seen" | grep -q 'certificate(s) refreshed from disk'; then took=yes; break; fi
       i=$((i + 1)); sleep 1
     done
-    [ "$took" = yes ] || back "Nebula did not take the new certificate ($(printf '%s' "$seen" | grep -iE 'Could not load|level=error' | head -n1 | cut -c1-160))"
+    [ "$took" = yes ] || back "Nebula did not take the new certificate ($(printf '%s' "$seen" | grep -iE 'Could not load|Failed to reload PKI|level=error.*cert' | head -n1 | cut -c1-160))"
     if [ -n "$lh" ]; then i=0; until ping -c1 -W1 "$lh" >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 10 ] || back "the lighthouse $lh is not reached with it"; done; fi
     echo "renew: Nebula took the new certificate and reaches the lighthouse; the old one is in /etc/nebula/host.crt.prev" ;;
   party)

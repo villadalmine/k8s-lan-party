@@ -97,6 +97,9 @@ def renew(state: Path, nc: str, name: str, duration: str) -> tuple[str, str]:
                 sorted(nd.get("groups") or []) == sorted(d.get("groups") or []), nd.get("issuer") == issuer)
         if not all(same):
             raise RenewError(4, "the new certificate does not carry the same key, name, networks, groups and issuer: nothing replaced")
+        if nd["notAfter"] <= d["notAfter"]:   # RFC 3339 in UTC from the same nebula-cert: they compare as text
+            raise RenewError(3, f"{name}'s certificate already ends {d['notAfter']}, not before {nd['notAfter']}: a renewal never shortens "
+                                f"it; ask for a longer --for")
         shutil.copy2(crt, b / f"host.crt.{d['notAfter'].replace(':', '')}")   # rollback: put this one back
         fd, part = tempfile.mkstemp(dir=str(b), prefix=".host.crt.")
         os.close(fd)

@@ -408,8 +408,8 @@ reads `mesh host expiries` or the panel's `soonest_expiry_hours`. With
 **Renew a node in place (#163).** Before the end, sign the node's same key again for a new end; nothing is rebuilt and no key moves:
 
 ```bash
-./mesh host renew hostpc --for 168h --push   # a machine you reach yourself (your own, the lighthouse, the control plane): installed now
-./mesh host renew romero --for 168h          # a friend's machine: the certificate waits in play-romero; on it: sudo edge-mesh renew
+./mesh host renew hostpc --for 720h --push   # a machine you reach yourself (your own, the lighthouse, the control plane): installed now
+./mesh host renew romero --for 720h          # a friend's machine: the certificate waits in play-romero; on it: sudo edge-mesh renew
 ```
 
 The host reads the certificate it already keeps, signs the same public key with the CA that issued it (same name, address and groups),
@@ -418,7 +418,7 @@ reloads Nebula and checks two things: Nebula's own word (it refuses a certificat
 cert`) and that the lighthouse is still reached; otherwise it puts the old certificate back. Nebula does not check its own certificate
 against its CA on a reload, so install only what your host gave you. A pool place is not renewed: its certificate ends with its lease.
 A revoke blocks every certificate a renewal replaced too. A lighthouse on a separate server (lighthouse-vps.sh) is renewed there by hand:
-copy the new `bundles/lh/host.crt` to it and reload Nebula.
+copy the new `bundles/lh/host.crt` to it and reload Nebula. The whole procedure, with backup and rollback: [runbooks/renew.md](runbooks/renew.md).
 
 ## 7. End the game
 
