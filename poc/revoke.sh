@@ -13,19 +13,27 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 n="${1:-}"
 [ -n "$n" ] && [ -f "$STATE/bundles/$n/host.crt" ] || { echo "revoke: no such player: '${n}' (see: mesh host players)"; exit 3; }
-fp=$("$CACHE/nebula-cert" print -json -path "$STATE/bundles/$n/host.crt" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["fingerprint"])')
-touch "$STATE/blocklist"; grep -qx "$fp" "$STATE/blocklist" || echo "$fp" >>"$STATE/blocklist"
+# every certificate this player held: the current one and each one a renewal replaced (#163: host.crt.<end>), which their machine may
+# still run (a renewal not installed yet) or put back; blocking only the newest would leave the old one valid until its own end
+fps=""
+for c in "$STATE/bundles/$n"/host.crt "$STATE/bundles/$n"/host.crt.*; do
+  [ -f "$c" ] || continue
+  fps="$fps $("$CACHE/nebula-cert" print -json -path "$c" | python3 -c 'import sys,json;print(json.load(sys.stdin)[0]["fingerprint"])')"
+done
+touch "$STATE/blocklist"
+for fp in $fps; do grep -qx "$fp" "$STATE/blocklist" || echo "$fp" >>"$STATE/blocklist"; done
 for cfg in "$STATE"/bundles/*/config.yml; do
   [ -f "$cfg" ] || continue
   h=$(basename "$(dirname "$cfg")")
-  python3 - "$cfg" "$fp" <<'PY'
+  python3 - "$cfg" $fps <<'PY'
 import re, sys
-p, fp = sys.argv[1], sys.argv[2]
+p, fps = sys.argv[1], sys.argv[2:]
 s = open(p).read()
 m = re.search(r"blocklist: \[(.*)\]", s)
 items = [x.strip() for x in m.group(1).split(",") if x.strip()]
-if '"%s"' % fp not in items:
-    items.append('"%s"' % fp)
+for fp in fps:
+    if '"%s"' % fp not in items:
+        items.append('"%s"' % fp)
 open(p, "w").write(s[:m.start()] + "blocklist: [" + ", ".join(items) + "]" + s[m.end():])
 PY
   nebula_reload "$h" >/dev/null 2>&1 || true

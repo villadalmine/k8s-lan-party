@@ -40,10 +40,17 @@ def show(nc: str, path: Path) -> list[dict]:
     return data if isinstance(data, list) else [data]
 
 
+def key_of(cert: dict) -> tuple[str, str]:
+    """(public key hex, curve): at the top for a v2 certificate, under details for a v1."""
+    d = cert.get("details") or {}
+    return cert.get("publicKey") or d.get("publicKey") or "", cert.get("curve") or d.get("curve") or ""
+
+
 def pub_pem(cert: dict) -> str:
-    if (cert.get("curve") or "CURVE25519") != "CURVE25519":
-        raise RenewError(3, f"only CURVE25519 keys are renewed here, not {cert.get('curve')}")
-    raw = bytes.fromhex(cert["publicKey"])
+    key, curve = key_of(cert)
+    if curve != "CURVE25519":
+        raise RenewError(3, f"only CURVE25519 keys are renewed here, not {curve or 'an unknown curve'}")
+    raw = bytes.fromhex(key)
     if len(raw) != 32:
         raise RenewError(4, "the certificate's public key is not 32 bytes")
     return f"-----BEGIN {PUB_PEM}-----\n{base64.b64encode(raw).decode()}\n-----END {PUB_PEM}-----\n"
@@ -86,7 +93,7 @@ def renew(state: Path, nc: str, name: str, duration: str) -> tuple[str, str]:
             raise RenewError(4, f"nebula-cert sign failed: {r.stderr.strip()[:300]}")
         new = show(nc, t / "host.crt")[0]
         nd = new["details"]
-        same = (new["publicKey"] == old["publicKey"], nd["name"] == d["name"], sorted(nd.get("networks") or []) == sorted(d.get("networks") or []),
+        same = (key_of(new)[0] == key_of(old)[0] != "", nd["name"] == d["name"], sorted(nd.get("networks") or []) == sorted(d.get("networks") or []),
                 sorted(nd.get("groups") or []) == sorted(d.get("groups") or []), nd.get("issuer") == issuer)
         if not all(same):
             raise RenewError(4, "the new certificate does not carry the same key, name, networks, groups and issuer: nothing replaced")

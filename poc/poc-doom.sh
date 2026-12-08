@@ -335,7 +335,9 @@ renew_in_place() { # #163: the host's own machine renewed in place (same key, a 
     incus file push -q "$b/host.crt" "emesh-$OWN/etc/nebula/host.crt"; incus exec "emesh-$OWN" -- sh -c 'kill -HUP $(pidof nebula)'
     echo "$OWN was left on another certificate: restored"; return 1
   fi
-  [ "$rc" = 4 ] && printf '%s\n' "$o" | grep -q "the old one is back" || { echo "rc=$rc"; return 1; }
+  # refused by Nebula itself (the key is not this machine's), not by the wait running out
+  [ "$rc" = 4 ] && printf '%s\n' "$o" | grep -q "the old certificate is back" && printf '%s\n' "$o" | grep -q "Could not load client cert" || {
+    echo "rc=$rc"; return 1; }
   sleep 10; ready "$OWN"; }
 console_frames() { # the same frames as the Watch view gets them: the console daemon's GET /api/v1/watch/romero/frame with the link's token,
   # through its persistent channel (watcher.Tap), the daemon's own environment and its rate limit; then the daemon stops (nothing later needs it)

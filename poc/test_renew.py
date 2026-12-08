@@ -82,6 +82,8 @@ class Renew(unittest.TestCase):
         self.assertEqual(base64.b64decode(pem[1]).hex(), KEY)
         with self.assertRaises(renew.RenewError):
             renew.pub_pem({"curve": "P256", "publicKey": KEY})
+        v1 = {"details": {"curve": "CURVE25519", "publicKey": KEY}}                # a v1 certificate keeps them under details
+        self.assertEqual(base64.b64decode(renew.pub_pem(v1).splitlines()[1]).hex(), KEY)
 
     def test_refused_a_pool_place_a_blocklisted_node_a_stranger_and_no_bundle(self):
         self.node("pooly", issuer="fp-pool", groups=("public",))
