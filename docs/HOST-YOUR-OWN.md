@@ -384,6 +384,28 @@ throwaway). `up.sh` also applies `node-trust-freeze.yaml` (only your admin crede
 machine could relabel nodes through k3s's own controller credential); on a control plane you built by hand, apply it before the first node joins. Swap the test CA in `gateway/gateway.yaml` for your
 ACME issuer. `gateway.sh router` is the test router only (an Incus container): never point it, or the suite, at your real router.
 
+## 6c. What expires, and when (#162)
+
+Everything in the mesh has an end: the two CAs (a year), every node's mesh certificate (what you or the pool gave it: a friend's
+invite 2 h by default, a pool place its lease, your own machines what you chose), and every lease. When a node's certificate ends,
+the node leaves the mesh: its Kubernetes node goes NotReady and its pods stop. That is what took a week-long demo off the air on
+2026-12-05, with no warning.
+
+```bash
+./mesh host expiries            # KIND NAME ENDS LEFT, soonest first: ca, node (lh and cp included), lease
+./mesh host expiries --json     # the same, for a script; the panel reads it (soonest_expiry_hours: certificates only)
+```
+
+The admission tick (`mesh host auto --once`, from your timer) writes an `expiring` event for each certificate a day before its end
+(`cert_warning_seconds` in pool.yaml, default 86400), once per end: your own machines', a friend's invite, the lighthouse's, the
+control plane's, the CAs'. A pool player's certificate ends with its lease, so the lease's own `expiring` (5 minutes before) says it
+instead. A revoked or expelled node (its certificate on the blocklist) and a node whose certificate ended more than a day ago (it
+left; its bundle is kept so the name stays taken) are not listed; the lighthouse, the control plane and your own machines always are,
+expired or not. `live auto` (the live page on its own) never runs the tick, so it does not warn: a host that runs only `live auto`
+reads `mesh host expiries` or the panel's `soonest_expiry_hours`. With
+`ADMISSION_NOTIFY_CMD` set, that event reaches you like the others. Renewing a node in place (the same key, a new end) is #163;
+until then, a node past its end must be issued again.
+
 ## 7. End the game
 
 ```bash

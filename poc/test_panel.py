@@ -43,6 +43,9 @@ class Fake:
                         {"player": "house", "peer": "alice", "status": "active"}, {"player": "alice", "peer": "house", "status": "active"},
                         {"player": "house", "peer": "watch-host", "status": "active"},
                         {"player": "house", "peer": "bob", "status": "closed: the house match is closed"}]
+        # #162: a lease (not counted: the pool working) ending first, then a node's certificate in 50 h 30 min, then the CA
+        self.expiries = json.dumps([{"kind": "lease", "name": "alice", "left_seconds": 600}, {"kind": "node", "name": "bob",
+                                     "left_seconds": 50 * 3600 + 1800}, {"kind": "ca", "name": "persistent", "left_seconds": 10 ** 7}])
         self.metrics = ('# TYPE emesh_admission_events_total counter\nemesh_admission_events_total{type="request"} 9\n'
                         'emesh_admission_events_total{type="approved"} 5\nemesh_admission_events_total{type="expelled"} 2\n'
                         'emesh_admission_events_total{type="refused"} 1\n')
@@ -72,6 +75,8 @@ class Fake:
             return None
         if a == ["host", "party", "list", "--read-only", "--json"] and "parties" not in self.down:
             return j(self.parties)
+        if a == ["host", "expiries", "--json", "--read-only"] and "expiries" not in self.down:
+            return self.expiries
         if a == ["host", "admission-metrics", "--read-only"] and "metrics" not in self.down:
             return self.metrics
         return None
@@ -92,7 +97,7 @@ class Snapshot(unittest.TestCase):
             "player_namespaces": 2, "house_open": True,
             "wireguard": True, "node_encryption": False, "mutual_auth": True,
             "parties_active": 1, "parties_waiting": 1, "house_players": 1,
-            "admitted_total": 5, "expelled_total": 2, "refused_total": 1})
+            "admitted_total": 5, "expelled_total": 2, "refused_total": 1, "soonest_expiry_hours": 50})
         self.assertEqual(sorted(f), sorted(panelspec.FIELDS), "the fake answers everything: every field is filled")
         for a in self.fake.calls:
             self.assertFalse({"apply", "create", "delete", "patch", "label", "annotate", "edit", "replace", "scale"} & set(a), a)

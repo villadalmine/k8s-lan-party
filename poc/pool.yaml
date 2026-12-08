@@ -17,6 +17,7 @@ identity_retention_seconds: 90000   # 25 h: an identity (an IP) is forgotten thi
 rate_window_seconds: 600    # per-identity request rate limit: rate_max_requests per window (automatic pool, option B)
 rate_max_requests: 5
 lease_warning_seconds: 300  # the automatic tick records `expiring` once per lease when this little is left (5 min)
+cert_warning_seconds: 86400  # #162: the tick records `expiring` once per end when a node's or a CA's mesh certificate has this little left (a day)
 events_max_lines: 5000      # events.jsonl keeps at most this many lines (the counters of the metrics survive the rotation)
 idle_kick_seconds: 900      # no node, NotReady or no workload for this long: the tick expels the lease early (0 = off)
 trusted_proxies: [127.0.0.1, 172.31.0.1]   # only these may set X-Forwarded-For (Caddy)

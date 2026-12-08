@@ -294,15 +294,16 @@ host_views() { # the host console's reads: GET /watch (status --json --read-only
   echo "$st" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["spectators"]; o=sys.argv[1]
 ok = d["watcher"] and any(p["owner"]=="romero" and p["status"].startswith("active") for p in d["parties"]) and [(x["owner"], x["node"], x["following"], x["ready"]) for x in s]==[("romero", o, "romero", True)]
 sys.exit(0 if ok else 1)' "$OWN" || return 1
-  # a spectator just Ready may have no picture for some seconds (Odamex still connecting): wait for the first, then read the second
-  wait_for 60 sh -c "\"$MESH\" host watch frame romero >\"$STATE/host1.jpg\" 2>/dev/null" && sleep 2 &&
-    "$MESH" host watch frame romero >"$STATE/host2.jpg" || return 1
-  python3 - "$STATE/host1.jpg" "$STATE/host2.jpg" <<'PY' || return 1
-import sys
+  # a spectator just Ready may have no picture for some seconds (Odamex still connecting), then one still picture: two frames 2 s apart
+  # that differ, tried for 60 s (as DM34; a run of 36afa93 failed on one try, 7044 and 7044 bytes)
+  host_moves() { "$MESH" host watch frame romero >"$STATE/host1.jpg" 2>/dev/null && sleep 2 &&
+    "$MESH" host watch frame romero >"$STATE/host2.jpg" 2>/dev/null && python3 -c 'import sys
 a, b = (open(f, "rb").read() for f in sys.argv[1:3])
-print("host frames:", len(a), len(b), "bytes; changed:", a != b)
-sys.exit(0 if all(x[:2] == b"\xff\xd8" and x[-2:] == b"\xff\xd9" and len(x) > 1000 for x in (a, b)) and a != b else 1)
-PY
+sys.exit(0 if all(x[:2] == b"\xff\xd8" and x[-2:] == b"\xff\xd9" and len(x) > 1000 for x in (a, b)) and a != b else 1)' "$STATE/host1.jpg" "$STATE/host2.jpg"; }
+  local moved=0; wait_for 60 host_moves || moved=1
+  python3 -c 'import sys; a, b = (open(f, "rb").read() for f in sys.argv[1:3]); print("host frames:", len(a), len(b), "bytes; changed:", a != b)' \
+    "$STATE/host1.jpg" "$STATE/host2.jpg" 2>/dev/null
+  [ "$moved" = 0 ] || return 1
   say host "the host's frames come through the API server to its own pod: nothing new listens, the mesh carries no frame for the host"
   [ -z "$(HK get pod doom-watch-romero -o jsonpath='{.spec.containers[*].ports[*].hostPort}')" ] && console_frames; }
 console_frames() { # the same frames as the Watch view gets them: the console daemon's GET /api/v1/watch/romero/frame with the link's token,
@@ -685,6 +686,21 @@ except urllib.error.HTTPError as e:
 PY
 }
 
+expiries_seen() { # #162: what expires and when, soonest first; the ticks of this run warned about hostpc's 2-hour certificate exactly once
+  say host "what expires and when: the mesh's CAs, every node's certificate and every lease, soonest first; the tick warns a day ahead, once"
+  local o j n; o=$("$MESH" host expiries 2>&1) || { echo "$o"; return 1; }
+  printf '%s\n' "$o" | told host "mesh host expiries"
+  printf '%s\n' "$o" | grep -qE "^node +$OWN +[0-9T:Z-]+ +[01]h[0-9]{2}m$" || { echo "$OWN's 2-hour certificate is not listed with under 2 h left"; return 1; }
+  printf '%s\n' "$o" | grep -qE "^ca +persistent " && printf '%s\n' "$o" | grep -qE "^ca +pool " && printf '%s\n' "$o" | grep -qE "^node +lh " && printf '%s\n' "$o" | grep -qE "^node +cp " || {
+    echo "the CA, the lighthouse or the control plane is missing"; return 1; }
+  j=$("$MESH" host expiries --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
+rows = json.load(sys.stdin); ends = [r["end"] for r in rows]
+sys.exit(0 if ends == sorted(ends) and {"ca", "node"} <= {r["kind"] for r in rows} else 1)' || { echo "the JSON is not soonest first, or lacks a kind"; return 1; }
+  n=$(grep -c "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" 2>/dev/null)
+  grep "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["summary"])' |
+    told host "the admission events: the tick's warning (events.jsonl)"
+  [ "$n" = 1 ] || { echo "the ticks warned about $OWN's certificate $n times, not once"; return 1; }
+  ! grep -qE "the mesh's (persistent|pool) CA" "$ADM/events.jsonl" || { echo "a CA a year from its end was warned about"; return 1; }; }
 panel_real() { # #119: the panel's numbers come from the running cluster, counts and states only; a profile's `off` only takes fields away
   local out cfg="$STATE/panel-test.yaml"
   say host "the panel: what the proofs of concept under the game are doing now, read from the cluster (docs/PANEL.md)"
@@ -799,6 +815,7 @@ step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
+step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate exactly once" dumped expiries_seen
 
 [ -z "$SC" ] || [ "$FAILS" -ne 0 ] || { cp "$OUTD/match.gif" "$SC/match.gif"; for s in player host; do   # only a run that passed becomes a recording (the GIF first: down removes the state)
   python3 "$SCP" redact "$SC/$s.raw" "$SC/$s.tsv" --strip "$STATE/" --strip "$POC/" --strip "${POC%/*}/" || FAILS=$((FAILS+1)); done; }

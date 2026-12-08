@@ -396,6 +396,7 @@ class Ledger:
         self.history: list[dict] = state.get("history", [])
         self.next_request: int = state.get("next_request", 1)
         self.counters: dict = state.get("events", {"seq": 0, "count": {}})
+        self.cert_said: dict = state.get("cert_said", {})   # #162: each certificate's end already warned about, kept with the events
         self.events = Events(self.counters, now)
         self._refresh()
 
@@ -415,7 +416,7 @@ class Ledger:
     def dump(self) -> dict:
         self.prune()
         return {"version": 1, "pool": self.pool.dump(), "requests": self.requests, "history": self.history,
-                "next_request": self.next_request, "events": self.counters}
+                "next_request": self.next_request, "events": self.counters, "cert_said": self.cert_said}
 
     def _refresh(self) -> None:
         """waiting <-> deferred, from the identity's eligibility right now. A request that stays waiting keeps the time it
@@ -584,6 +585,32 @@ def mesh_activity(mesh: str):
     return activity
 
 
+def cert_warnings(a, cfg: dict, led) -> int:
+    """#162: an `expiring` event for each mesh certificate (a node's, a CA's) within cert_warning_seconds (a day) of its end, once per
+    end (a renewed certificate is warned about again near its new end). Leases are warned above. Never fails the tick."""
+    if not getattr(a, "mesh", None):
+        return 0
+    try:
+        import expiries
+        root = Path(a.state).parent
+        nc = str(Path(os.environ.get("EMESH_CACHE") or Path(a.mesh).parent / ".cache") / "nebula-cert")
+        if not Path(nc).exists() or not (root / "bundles").is_dir():
+            return 0
+        within = cfg.get("cert_warning_seconds", expiries.WARN_SECONDS)
+        if not isinstance(within, int) or within <= 0:   # pool.yaml's loader makes it an int; a bad value is said, never ignored
+            print(f"admission: cert_warning_seconds must be a positive number of seconds, not {within!r}; using a day", file=sys.stderr)
+            within = expiries.WARN_SECONDS
+        leases = [{"name": l.get("name", "")} for l in led.due(everyone=True)]
+        rows = expiries.collect(root, nc, leases, led.now)
+        new = expiries.warn(rows, led.cert_said, within, expiries.present_nodes(root))
+        for r in new:
+            led.events.emit("expiring", expiries.describe(r), r["name"], "", end=r["end"], what=r["kind"])
+        return len(new)
+    except Exception as e:   # noqa: BLE001: a warning must never stop the tick's expulsions and approvals
+        print(f"admission: the certificates' ends could not be read: {e}", file=sys.stderr)
+        return 0
+
+
 def mesh_burn(mesh: str):
     def burn() -> None:
         """Delete the join token of every player whose node registered (`mesh host burn`); its output goes to stderr so
@@ -646,6 +673,7 @@ def tick(a, cfg: dict, led: Ledger, auto: dict, outbox: Path) -> int:
             lease["warned"] = True
             led.events.emit("expiring", f"{lease.get('name')}: the lease ends at {iso(lease['end'])} "
                                         f"(in {left(lease['end'] - led.now)})", lease.get("name", ""), lease["ip"], end=lease["end"])
+    cert_warnings(a, cfg, led)   # #162: a node's or a CA's mesh certificate a day before its end, once per end
     ttl_ok = True
     if auto["enabled"] and not auto["panic"]:
         try:   # a TOKEN_TTL longer than 8 minutes stops approvals, never the expulsions above
