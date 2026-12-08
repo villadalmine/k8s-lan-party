@@ -127,12 +127,18 @@ request alice-2|expelled alice|expelled bob|approved carol|bundle_ready carol|au
 bundle_ready alice-2|approved dave|bundle_ready dave|refused alice-3|panic|expelled alice-2|expelled dave|panic_cleared"""
 want = [w.strip() for w in want.replace("\n", "").split("|")]
 named = {"request", "refused", "approved", "bundle_ready", "expiring", "expelled"}
-got = []
+got, certs = [], []
 for line in open(sys.argv[1]):
     kind, summary = line.rstrip("\n").split("|", 1)
+    if kind == "expiring" and ("mesh certificate" in summary or " CA " in summary):   # #162: a certificate a day before its end
+        certs.append(summary.split("'s mesh certificate")[0])
+        continue
     got.append(f"{kind} {summary.split(':')[0]}" if kind in named else kind)
 print("\n".join(got))
-sys.exit(0 if got == want else 1)
+print("certificate warnings:", ", ".join(certs) or "none")
+# the lab's lighthouse and control plane have certificates of about a day; a pool player's certificate is its lease: never warned twice
+players = {"alice", "bob", "carol", "dave", "alice-2", "alice-3"}
+sys.exit(0 if got == want and not players & set(certs) and len(certs) == len(set(certs)) else 1)
 PY
 }
 on_approves_two() { "$MESH" host auto on && out_has "tick: auto on | expelled 0 | approved 2 | slots 2/2 used | 0 in the list" tick &&
