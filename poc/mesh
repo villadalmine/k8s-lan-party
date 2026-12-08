@@ -6,6 +6,8 @@
 #   mesh host players [--json --read-only]  who is in: node, Ready, certificate time left (and burns the join token of every registered node;
 #                                          --read-only burns nothing and leaves the node guard alone: the host console's read)
 #   mesh host burn                         delete the join token of every registered player (a k3s token is not one-time) and refresh the node guard (prints burned N)
+#   mesh host renew <name> [--for 168h] [--push]   the node's same key signed again for a new end (#163): to play-<name> (the player runs
+#                                          `sudo edge-mesh renew`), or installed now on a machine the host reaches (--push); not a pool place
 #   mesh host revoke <name>                the one command: blocklist the certificate on every host, reload, delete the node (idempotent; exit 5 = done everywhere but the external lighthouse could not be updated)
 #   mesh host kick <name>                  the player's API token dies, cordon, drain, revoke, remove the machine, delete play-<name>
 #   mesh host activity <name>              "active" (Ready, with a workload) or "idle: <why>" (exit 1): what the tick's idle kick reads
@@ -189,6 +191,21 @@ case "$1 ${2:-}" in
       python3 "$POC/admission.py" --state "$STATE/admission" --config "${POOL_CONFIG:-$POC/pool.yaml}" --mesh "$POC/mesh" leases --json --read-only >"$lf" 2>/dev/null || : >"$lf"
     else : >"$lf"; fi
     python3 "$POC/expiries.py" list --state "$STATE" --nebula-cert "$CACHE/nebula-cert" --leases-file "$lf" ${args[@]+"${args[@]}"} ;;
+  "host renew")   # #163: the node's same key signed again for a new end; to its namespace (a player installs it) or pushed (--push)
+    name="${3:-}"; [ -n "$name" ] || usage; shift 3; dur=168h; push=""
+    while [ $# -gt 0 ]; do case "$1" in --for) [ $# -ge 2 ] || usage; dur="$2"; shift 2 ;; --push) push=1; shift ;; *) usage ;; esac; done
+    python3 "$POC/renew.py" sign --state "$STATE" --nebula-cert "$CACHE/nebula-cert" --name "$name" --duration "$dur" || exit $?
+    crt="$STATE/bundles/$name/host.crt"
+    if [ -n "$(k get namespace "play-$name" --ignore-not-found -o name 2>/dev/null)" ]; then
+      k create configmap mesh-cert -n "play-$name" --from-file=host.crt=/dev/stdin --dry-run=client -o yaml <"$crt" | k apply -f - >/dev/null || exit 1
+      echo "renew: waiting in play-$name; on $name's machine: sudo edge-mesh renew"
+    fi
+    if [ -n "$push" ]; then   # a machine the host reaches itself (its own, the lighthouse, the control plane): installed there now
+      if [ "$RUNTIME" = incus ]; then v="emesh-$(vmname "$name")"
+        incus file push -q "$crt" "$v/tmp/host.crt.renew" && incus file push -q "$POC/edge-mesh" "$v/tmp/edge-mesh.renew" || exit 1
+      else docker cp "$crt" "$name:/tmp/host.crt.renew" >/dev/null && docker cp "$POC/edge-mesh" "$name:/tmp/edge-mesh.renew" >/dev/null || exit 1; fi
+      dx "$name" sh /tmp/edge-mesh.renew renew /tmp/host.crt.renew || exit $?
+    fi ;;
   "host players")
     json=""; ro=""; shift 2
     while [ $# -gt 0 ]; do case "$1" in --json) json=1; shift ;; --read-only) ro=1; shift ;; *) usage ;; esac; done

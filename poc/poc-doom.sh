@@ -306,6 +306,40 @@ sys.exit(0 if all(x[:2] == b"\xff\xd8" and x[-2:] == b"\xff\xd9" and len(x) > 10
   [ "$moved" = 0 ] || return 1
   say host "the host's frames come through the API server to its own pod: nothing new listens, the mesh carries no frame for the host"
   [ -z "$(HK get pod doom-watch-romero -o jsonpath='{.spec.containers[*].ports[*].hostPort}')" ] && console_frames; }
+renew_in_place() { # #163: the host's own machine renewed in place (same key, a later end, still Ready); a pool place refused; a player fetches
+  # with its own kubeconfig; a certificate that is not this machine's is refused by Nebula and the old one comes back
+  say host "the host renews a machine's mesh certificate in place: the same key signed again for a later end, installed and checked there"
+  local nc="$POC/.cache/nebula-cert" b="$STATE/bundles/$OWN" before after o k0 k1
+  info() { "$nc" print -json -path "$1" | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; print(c["details"]["notAfter"], c["publicKey"])'; }
+  read -r before k0 <<<"$(info "$b/host.crt")" || return 1
+  o=$("$MESH" host renew "$OWN" --for 6h --push 2>&1); printf '%s\n' "$o" | told host "mesh host renew $OWN --for 6h --push"
+  printf '%s\n' "$o" | grep -q "^renewed $OWN: " && printf '%s\n' "$o" | grep -q "Nebula took the new certificate" || return 1
+  read -r after k1 <<<"$(info "$b/host.crt")" || return 1
+  [ "$k1" = "$k0" ] && [[ "$after" > "$before" ]] || { echo "key $k0 -> $k1, end $before -> $after"; return 1; }
+  [ "$(incus exec "emesh-$OWN" -- cat /etc/nebula/host.crt)" = "$(cat "$b/host.crt")" ] || { echo "$OWN does not run the renewed certificate"; return 1; }
+  sleep 15; ready "$OWN" || { echo "$OWN is not Ready after the renewal"; return 1; }
+  echo "$OWN: the same key, its end $before -> $after, Ready"
+  say host "a pool place is not renewed: its certificate ends with its lease"
+  o=$("$MESH" host renew romero 2>&1); rc=$?
+  printf '%s\n' "$o" | told host "mesh host renew romero"
+  [ "$rc" = 3 ] && printf '%s\n' "$o" | grep -q "pool place" || { echo "rc=$rc"; return 1; }
+  say player "romero's machine fetches a renewal from his own namespace with his own kubeconfig (here his current certificate: already installed)"
+  k create configmap mesh-cert -n play-romero --from-file=host.crt=/dev/stdin --dry-run=client -o yaml <"$STATE/bundles/romero/host.crt" | k apply -f - >/dev/null &&
+  o=$(P romero renew 2>&1) && printf '%s\n' "$o" | told player "sudo edge-mesh renew" && printf '%s\n' "$o" | grep -q "already installed" || { echo "$o"; return 1; }
+  k delete configmap mesh-cert -n play-romero --ignore-not-found >/dev/null
+  say host "a certificate that is not this machine's (carmack's, another key) is refused by Nebula, and the old one comes back"
+  incus file push -q "$STATE/bundles/carmack/host.crt" "emesh-$OWN/root/not-mine.crt" || { echo "push of carmack's certificate failed"; return 1; }
+  incus file push -q "$POC/edge-mesh" "emesh-$OWN/root/edge-mesh.check" || { echo "push of edge-mesh failed"; return 1; }
+  o=$(incus exec "emesh-$OWN" -- sh /root/edge-mesh.check renew /root/not-mine.crt 2>&1); rc=$?
+  printf '%s\n' "$o" | told host "on $OWN: sudo edge-mesh renew <carmack's certificate>"
+  if [ "$(incus exec "emesh-$OWN" -- cat /etc/nebula/host.crt)" != "$(cat "$b/host.crt")" ]; then   # never leave the machine on another's certificate
+    incus file push -q "$b/host.crt" "emesh-$OWN/etc/nebula/host.crt"; incus exec "emesh-$OWN" -- sh -c 'kill -HUP $(pidof nebula)'
+    echo "$OWN was left on another certificate: restored"; return 1
+  fi
+  # refused by Nebula itself (the key is not this machine's), not by the wait running out
+  [ "$rc" = 4 ] && printf '%s\n' "$o" | grep -q "the old certificate is back" && printf '%s\n' "$o" | grep -q "Could not load client cert" || {
+    echo "rc=$rc"; return 1; }
+  sleep 10; ready "$OWN"; }
 console_frames() { # the same frames as the Watch view gets them: the console daemon's GET /api/v1/watch/romero/frame with the link's token,
   # through its persistent channel (watcher.Tap), the daemon's own environment and its rate limit; then the daemon stops (nothing later needs it)
   local web="127.0.0.1:${DOOM_WEB_PORT:-18093}" link tok pid rc=0
@@ -690,16 +724,18 @@ expiries_seen() { # #162: what expires and when, soonest first; the ticks of thi
   say host "what expires and when: the mesh's CAs, every node's certificate and every lease, soonest first; the tick warns a day ahead, once"
   local o j n; o=$("$MESH" host expiries 2>&1) || { echo "$o"; return 1; }
   printf '%s\n' "$o" | told host "mesh host expiries"
-  printf '%s\n' "$o" | grep -qE "^node +$OWN +[0-9T:Z-]+ +[01]h[0-9]{2}m$" || { echo "$OWN's 2-hour certificate is not listed with under 2 h left"; return 1; }
+  printf '%s\n' "$o" | grep -qE "^node +$OWN +[0-9T:Z-]+ +[0-9]{1,2}h[0-9]{2}m$" || { echo "$OWN's certificate is not listed with under a day left"; return 1; }
   printf '%s\n' "$o" | grep -qE "^ca +persistent " && printf '%s\n' "$o" | grep -qE "^ca +pool " && printf '%s\n' "$o" | grep -qE "^node +lh " && printf '%s\n' "$o" | grep -qE "^node +cp " || {
     echo "the CA, the lighthouse or the control plane is missing"; return 1; }
   j=$("$MESH" host expiries --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
 rows = json.load(sys.stdin); ends = [r["end"] for r in rows]
 sys.exit(0 if ends == sorted(ends) and {"ca", "node"} <= {r["kind"] for r in rows} else 1)' || { echo "the JSON is not soonest first, or lacks a kind"; return 1; }
+  # once per end: its 2-hour certificate, and once more after DM43 renewed it (a new end); never twice for the same end
   n=$(grep -c "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" 2>/dev/null)
-  grep "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["summary"])' |
-    told host "the admission events: the tick's warning (events.jsonl)"
-  [ "$n" = 1 ] || { echo "the ticks warned about $OWN's certificate $n times, not once"; return 1; }
+  ends=$(grep -o "\"$OWN's mesh certificate expires at [0-9TZ:-]*" "$ADM/events.jsonl" | sort -u | grep -c .)
+  grep "\"$OWN's mesh certificate expires at" "$ADM/events.jsonl" | python3 -c 'import json,sys; [print(json.loads(l)["summary"]) for l in sys.stdin]' |
+    told host "the admission events: the tick's warnings (events.jsonl)"
+  [ "$n" -ge 1 ] && [ "$n" = "$ends" ] || { echo "the ticks warned about $OWN's certificate $n times for $ends ends"; return 1; }
   ! grep -qE "the mesh's (persistent|pool) CA" "$ADM/events.jsonl" || { echo "a CA a year from its end was warned about"; return 1; }; }
 panel_real() { # #119: the panel's numbers come from the running cluster, counts and states only; a profile's `off` only takes fields away
   local out cfg="$STATE/panel-test.yaml"
@@ -804,6 +840,7 @@ step DM27 "D6: romero accepts watch-host; watch start runs the host's spectator 
 step DM28 "D6: the watcher guard refuses a watch-host pod that names the control plane, tolerates its taint or is shareable; a plain one gets the affinity" watcher_guard
 step DM29 "WB05: the host's spectator counts against watch-host's quota and, at the cap, one more is refused; its real CPU is measured" watch_cap
 step DM30 "D6: watch leave closes the host's party at once; watch stop removes the spectator and its secret; watch down removes watch-host; romero's second robot ended cleanly" host_watch_closes
+step DM43 "#163: the host's own machine renewed in place (the same key, a later end, still Ready); a pool place refused; a player fetches a renewal with his own kubeconfig; another machine's certificate is refused by Nebula and the old one comes back" renew_in_place
 step DM31 "#102: petersen plays romero's game from her browser's path: her own game client on her node, no hostPort; the server says she joined" play_up
 step DM32 "#102: from her node her keys move her game (frames change with keys, hardly without); no secret, the console key, Enter and another node are refused; latency measured" play_keys
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
@@ -815,7 +852,7 @@ step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
-step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate exactly once" dumped expiries_seen
+step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate once per end (DM43 renews it: a new end)" dumped expiries_seen
 
 [ -z "$SC" ] || [ "$FAILS" -ne 0 ] || { cp "$OUTD/match.gif" "$SC/match.gif"; for s in player host; do   # only a run that passed becomes a recording (the GIF first: down removes the state)
   python3 "$SCP" redact "$SC/$s.raw" "$SC/$s.tsv" --strip "$STATE/" --strip "$POC/" --strip "${POC%/*}/" || FAILS=$((FAILS+1)); done; }

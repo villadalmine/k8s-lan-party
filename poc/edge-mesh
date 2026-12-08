@@ -12,6 +12,8 @@
 #   edge-mesh party accept house --nick <name>  the host's house match, broadcast on /live under that nickname, never your player name
 #   edge-mesh party leave [<player>]            withdraw your consent (all of them without a name): the host closes the party
 #   edge-mesh party list                        your consents and what the host says of each (active, waiting, refused, off)
+#   edge-mesh renew [<host.crt>]                install the host's renewal of your mesh certificate (same key, new end; #163): the file the host
+#                                               gave you, or the ConfigMap mesh-cert in your namespace; the old one comes back if Nebula refuses it
 # The bundle holds: ca.crt host.crt host.key config.yml join.env (K3S_URL, K3S_TOKEN, NODE_NAME, NODE_IP, TRUST) and kubeconfig (the user's).
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -118,6 +120,42 @@ case "$cmd" in
       echo "edge-mesh: forbidden (403): you may only work in your namespace $ns" >&2; exit 13
     fi
     exit "$rc" ;;
+  renew)
+    # #163: install the host's renewal of this machine's mesh certificate (the same key, a new end): from a file the host gave you, or
+    # from the ConfigMap mesh-cert in your namespace. The key in /etc/nebula/host.key never changes. Nebula is reloaded; the old
+    # certificate comes back when Nebula refuses the new one (a key that is not this machine's: "Could not load client cert") or when the
+    # lighthouse cannot be reached after it. Nebula does not check its own certificate against its CA on a reload: the host's renewal is
+    # signed by its CA, but a certificate from anywhere else can cut this machine off; then put /etc/nebula/host.crt.prev back.
+    [ "$(id -u)" = 0 ] || { echo "edge-mesh renew: run it as root (it writes /etc/nebula and reloads Nebula)" >&2; exit 2; }
+    pid=$(pgrep -f -- "-config /etc/nebula/config.yml" 2>/dev/null | head -n1 || true)   # this mesh's Nebula, not another one
+    [ -f /etc/nebula/host.crt ] && [ -n "$pid" ] || { echo "edge-mesh renew: this mesh's Nebula is not running here: join first" >&2; exit 2; }
+    new=$(mktemp); trap 'rm -f "$new"' EXIT
+    if [ -n "${2:-}" ]; then cp "$2" "$new" || exit 2
+    else "$0" kubectl get configmap mesh-cert -o jsonpath='{.data.host\.crt}' >"$new" || {
+      echo "edge-mesh renew: no renewal waits in your namespace (the host makes one with: mesh host renew <your name>)" >&2; exit 3; }
+    fi
+    head -n1 "$new" | grep -q '^-----BEGIN NEBULA CERTIFICATE' || { echo "edge-mesh renew: that is not a Nebula certificate" >&2; exit 3; }
+    if cmp -s "$new" /etc/nebula/host.crt; then echo "renew: this certificate is already installed"; exit 0; fi
+    lh=$(sed -n 's/.*hosts: *\["\{0,1\}\([0-9][0-9.]*\).*/\1/p' /etc/nebula/config.yml | head -n1)
+    journal=""; systemctl is-active --quiet nebula 2>/dev/null && journal=1   # PERSIST machines log to the journal, the others to a file
+    log=/var/log/nebula.log; size=$(wc -c <"$log" 2>/dev/null || echo 0); since=$(date +%s)
+    words() { if [ -n "$journal" ]; then journalctl -u nebula --since "@$since" -o cat 2>/dev/null || true
+              else tail -c +"$((size + 1))" "$log" 2>/dev/null || true; fi; }
+    back() { cp -p /etc/nebula/host.crt.prev /etc/nebula/host.crt; kill -HUP "$pid" 2>/dev/null || true
+             echo "edge-mesh renew: $1: the old certificate is back" >&2; exit 4; }
+    cp -p /etc/nebula/host.crt /etc/nebula/host.crt.prev || exit 4
+    install -m 644 "$new" /etc/nebula/host.crt || back "it could not be installed"
+    kill -HUP "$pid" || back "Nebula could not be told to reload"
+    i=0; took=""
+    while [ $i -lt 15 ]; do   # Nebula's own word: refused (it keeps the old one in memory), or taken
+      seen=$(words)
+      if printf '%s' "$seen" | grep -qiE 'Could not load client cert|level=error'; then took=no; break; fi
+      if printf '%s' "$seen" | grep -q 'certificate(s) refreshed from disk'; then took=yes; break; fi
+      i=$((i + 1)); sleep 1
+    done
+    [ "$took" = yes ] || back "Nebula did not take the new certificate ($(printf '%s' "$seen" | grep -iE 'Could not load|level=error' | head -n1 | cut -c1-160))"
+    if [ -n "$lh" ]; then i=0; until ping -c1 -W1 "$lh" >/dev/null 2>&1; do i=$((i + 1)); [ $i -lt 10 ] || back "the lighthouse $lh is not reached with it"; done; fi
+    echo "renew: Nebula took the new certificate and reaches the lighthouse; the old one is in /etc/nebula/host.crt.prev" ;;
   party)
     verb="${2:-}"; peer="${3:-}"; ports=""; nick=""
     if [ $# -gt 3 ]; then shift 3; else set --; fi   # dash exits on a shift past $# (PR #146 review): never shift more than there is
@@ -155,5 +193,5 @@ case "$cmd" in
     esac
     [ -f "$POC/console/player.py" ] || { echo "player console files missing; install the console support files under /usr/local/lib/edge-mesh/poc" >&2; exit 2; }
     exec python3 "$POC/console/player.py" serve "$@" ;;
-  *) echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule | edge-mesh kubectl <arguments> | edge-mesh party ..."; exit 2 ;;
+  *) echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule | edge-mesh kubectl <arguments> | edge-mesh party ... | edge-mesh renew [<host.crt>]"; exit 2 ;;
 esac

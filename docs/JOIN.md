@@ -234,12 +234,24 @@ sudo edge-mesh kubectl exec doom-server -- grep -E 'connected|joined|disconnecte
 ```
 
 Before the party (or after `edge-mesh party leave`) the robot prints `no server answered` and the log has no line for it: that is the party working,
-not a failure. It is a deathmatch: romero's own robot (`poc/doom/pod.sh client "$IMAGE" doom-bot`, in his namespace) plays too. The whole run is `poc/poc-doom.sh` (DM01-DM42, with the spectators of carmack and of the host, petersen playing from her browser's path, the house match on the live page, the live page on its own with its switch in the console's API, and the panel of what runs under the game); `make poc-doom` does it on Incus VMs.
+not a failure. It is a deathmatch: romero's own robot (`poc/doom/pod.sh client "$IMAGE" doom-bot`, in his namespace) plays too. The whole run is `poc/poc-doom.sh` (DM01-DM43, with the spectators of carmack and of the host, petersen playing from her browser's path, the house match on the live page, the live page on its own with its switch in the console's API, and the panel of what runs under the game); `make poc-doom` does it on Incus VMs.
 
 **Playing from your browser (#102).** `edge-mesh console` (on your machine, as yourself) shows each game you have an active party with:
 type the image tag `poc/doom/build.sh` printed, press **Play**, click the picture and play (arrows, Control fires, space opens, 1-7 weapons;
 no mouse, no sound). Play runs your own game client as a pod on your machine, inside your quota (400m CPU and 384Mi of your 1000m):
 **Leave the game** stops it. Your keys go only to that pod's own screen, never through the host. The console listens on your machine's loopback; to open it from another device of yours, use an SSH tunnel or a local ingress (`docs/CONSOLE.md`, "Reaching the consoles").
+
+## When the host renews your certificate
+
+Your machine's mesh certificate has an end (the host told you when; a friend's invite lasts 2 h by default). Before it, the host can
+renew it with the same key: then run, on your machine,
+
+```bash
+sudo edge-mesh renew        # fetches the renewal from your namespace, installs it, reloads Nebula; the old one comes back if anything fails
+```
+
+Your key never moves and nothing else changes. A pool place is not renewed: it ends with its lease. Install only what your host gave
+you: Nebula does not check your own certificate against its CA when it reloads.
 
 ## Leaving
 

@@ -95,6 +95,18 @@ class RevokeSweep(unittest.TestCase):
         self.assertTrue(guard and "--from-literal=carol=10.77.0.7" in guard[-1] and "--from-literal=cp=" in guard[-1]
                         and "bob" not in guard[-1], guard)
 
+    def test_every_certificate_a_renewal_replaced_is_blocked_too(self) -> None:   # #163: an old one the machine may still run
+        import hashlib
+        b = self.state / "bundles" / "bob"
+        (b / "host.crt.2026-12-21T234027Z").write_text("bob's certificate before the renewal\n")
+        p = self.revoke()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        want = {hashlib.sha256(x.encode()).hexdigest() for x in ("certificate of bob\n", "bob's certificate before the renewal\n")}
+        self.assertEqual(want - set((self.state / "blocklist").read_text().split()), set())
+        for name in ("cp", "carol"):
+            cfg = (self.state / "bundles" / name / "config.yml").read_text()
+            self.assertTrue(all(f'"{fp}"' in cfg for fp in want), cfg)
+
     def test_a_node_that_stays_is_exit_4(self) -> None:
         p = self.revoke(FAKE_STICKY="1")
         self.assertEqual(p.returncode, 4, p.stdout + p.stderr)
