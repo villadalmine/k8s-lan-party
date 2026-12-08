@@ -306,6 +306,37 @@ sys.exit(0 if all(x[:2] == b"\xff\xd8" and x[-2:] == b"\xff\xd9" and len(x) > 10
   [ "$moved" = 0 ] || return 1
   say host "the host's frames come through the API server to its own pod: nothing new listens, the mesh carries no frame for the host"
   [ -z "$(HK get pod doom-watch-romero -o jsonpath='{.spec.containers[*].ports[*].hostPort}')" ] && console_frames; }
+renew_in_place() { # #163: the host's own machine renewed in place (same key, a later end, still Ready); a pool place refused; a player fetches
+  # with its own kubeconfig; a certificate that is not this machine's is refused by Nebula and the old one comes back
+  say host "the host renews a machine's mesh certificate in place: the same key signed again for a later end, installed and checked there"
+  local nc="$POC/.cache/nebula-cert" b="$STATE/bundles/$OWN" before after o k0 k1
+  info() { "$nc" print -json -path "$1" | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; print(c["details"]["notAfter"], c["publicKey"])'; }
+  read -r before k0 <<<"$(info "$b/host.crt")" || return 1
+  o=$("$MESH" host renew "$OWN" --for 6h --push 2>&1); printf '%s\n' "$o" | told host "mesh host renew $OWN --for 6h --push"
+  printf '%s\n' "$o" | grep -q "^renewed $OWN: " && printf '%s\n' "$o" | grep -q "Nebula took the new certificate" || return 1
+  read -r after k1 <<<"$(info "$b/host.crt")" || return 1
+  [ "$k1" = "$k0" ] && [[ "$after" > "$before" ]] || { echo "key $k0 -> $k1, end $before -> $after"; return 1; }
+  [ "$(incus exec "emesh-$OWN" -- cat /etc/nebula/host.crt)" = "$(cat "$b/host.crt")" ] || { echo "$OWN does not run the renewed certificate"; return 1; }
+  sleep 15; ready "$OWN" || { echo "$OWN is not Ready after the renewal"; return 1; }
+  echo "$OWN: the same key, its end $before -> $after, Ready"
+  say host "a pool place is not renewed: its certificate ends with its lease"
+  o=$("$MESH" host renew romero 2>&1); rc=$?
+  printf '%s\n' "$o" | told host "mesh host renew romero"
+  [ "$rc" = 3 ] && printf '%s\n' "$o" | grep -q "pool place" || { echo "rc=$rc"; return 1; }
+  say player "romero's machine fetches a renewal from his own namespace with his own kubeconfig (here his current certificate: already installed)"
+  k create configmap mesh-cert -n play-romero --from-file=host.crt="$STATE/bundles/romero/host.crt" --dry-run=client -o yaml | k apply -f - >/dev/null &&
+  o=$(P romero renew 2>&1) && printf '%s\n' "$o" | told player "sudo edge-mesh renew" && printf '%s\n' "$o" | grep -q "already installed" || { echo "$o"; return 1; }
+  k delete configmap mesh-cert -n play-romero --ignore-not-found >/dev/null
+  say host "a certificate that is not this machine's (carmack's, another key) is refused by Nebula, and the old one comes back"
+  incus file push -q "$STATE/bundles/carmack/host.crt" "emesh-$OWN/tmp/not-mine.crt" && incus file push -q "$POC/edge-mesh" "emesh-$OWN/tmp/edge-mesh.renew" || return 1
+  o=$(incus exec "emesh-$OWN" -- sh /tmp/edge-mesh.renew renew /tmp/not-mine.crt 2>&1); rc=$?
+  printf '%s\n' "$o" | told host "on $OWN: sudo edge-mesh renew <carmack's certificate>"
+  if [ "$(incus exec "emesh-$OWN" -- cat /etc/nebula/host.crt)" != "$(cat "$b/host.crt")" ]; then   # never leave the machine on another's certificate
+    incus file push -q "$b/host.crt" "emesh-$OWN/etc/nebula/host.crt"; incus exec "emesh-$OWN" -- sh -c 'kill -HUP $(pidof nebula)'
+    echo "$OWN was left on another certificate: restored"; return 1
+  fi
+  [ "$rc" = 4 ] && printf '%s\n' "$o" | grep -q "the old one is back" || { echo "rc=$rc"; return 1; }
+  sleep 10; ready "$OWN"; }
 console_frames() { # the same frames as the Watch view gets them: the console daemon's GET /api/v1/watch/romero/frame with the link's token,
   # through its persistent channel (watcher.Tap), the daemon's own environment and its rate limit; then the daemon stops (nothing later needs it)
   local web="127.0.0.1:${DOOM_WEB_PORT:-18093}" link tok pid rc=0
@@ -804,6 +835,7 @@ step DM27 "D6: romero accepts watch-host; watch start runs the host's spectator 
 step DM28 "D6: the watcher guard refuses a watch-host pod that names the control plane, tolerates its taint or is shareable; a plain one gets the affinity" watcher_guard
 step DM29 "WB05: the host's spectator counts against watch-host's quota and, at the cap, one more is refused; its real CPU is measured" watch_cap
 step DM30 "D6: watch leave closes the host's party at once; watch stop removes the spectator and its secret; watch down removes watch-host; romero's second robot ended cleanly" host_watch_closes
+step DM43 "#163: the host's own machine renewed in place (the same key, a later end, still Ready); a pool place refused; a player fetches a renewal with his own kubeconfig; another machine's certificate is refused by Nebula and the old one comes back" renew_in_place
 step DM31 "#102: petersen plays romero's game from her browser's path: her own game client on her node, no hostPort; the server says she joined" play_up
 step DM32 "#102: from her node her keys move her game (frames change with keys, hardly without); no secret, the console key, Enter and another node are refused; latency measured" play_keys
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
