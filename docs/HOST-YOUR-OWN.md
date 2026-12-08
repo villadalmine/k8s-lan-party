@@ -418,7 +418,7 @@ reloads Nebula and checks two things: Nebula's own word (it refuses a certificat
 cert`) and that the lighthouse is still reached; otherwise it puts the old certificate back. Nebula does not check its own certificate
 against its CA on a reload, so install only what your host gave you. A pool place is not renewed: its certificate ends with its lease.
 A revoke blocks every certificate a renewal replaced too. A lighthouse on a separate server (lighthouse-vps.sh) is renewed there by hand:
-copy the new `bundles/lh/host.crt` to it and reload Nebula.
+copy the new `bundles/lh/host.crt` to it and reload Nebula. The whole procedure, with backup and rollback: [runbooks/renew.md](runbooks/renew.md).
 
 ## 7. End the game
 
