@@ -233,7 +233,7 @@ machine_rm() { # a player machine goes away
   if [ "$RUNTIME" = incus ]; then
     if [ -f "$STATE/alias/$1" ]; then rm -f "$STATE/alias/$1"; else
       # a delete can fail now and then on a slow storage pool (poc-admission-auto AA28, 2026-12-08: the VM was still there): try again
-      local i; for i in 1 2 3; do incus delete -f "emesh-$1" >/dev/null 2>&1; incus info "emesh-$1" >/dev/null 2>&1 || break; sleep 5; done
+      local i; for i in 1 2 3; do incus delete -f "emesh-$1" >/dev/null 2>&1 || true; incus info "emesh-$1" >/dev/null 2>&1 || break; sleep 5; done
     fi
   else docker rm -f "$1" >/dev/null 2>&1 || true; fi
 }
