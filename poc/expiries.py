@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""What expires, and when (#162, part of #161): the mesh's two CAs, every node's mesh certificate (the lighthouse and the control
+plane included) and every lease, soonest first.
+
+On 2026-12-05 the week demo's 7-day certificates expired with no warning: every node but the control plane went NotReady and /live
+went off the air. This module is what the host reads to see it coming:
+
+    expiries.py list --state <EMESH_STATE> --nebula-cert <path> [--leases-file F] [--json]   (mesh host expiries)
+    expiries.py warn --state ... --within <seconds>   the certificates that entered the window since the last call, once each
+
+A certificate is public: this reads only the `.crt` files the host already keeps (never a key). Leases come from the admission
+ledger (`admission.py leases --json`), passed as a file: this module changes nothing.
+Standard library only.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+WARN_SECONDS = 24 * 3600   # a certificate is warned about a day ahead (a lease: admission's lease_warning_seconds)
+
+
+def parse_time(s: str) -> int:
+    """An RFC 3339 time from nebula-cert (`2026-12-05T12:27:01Z`, or with an offset or fractions) in epoch seconds."""
+    return int(dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())
+
+
+def iso(t: int) -> str:
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def left(seconds: int) -> str:
+    if seconds <= 0:
+        return "expired"
+    d, r = divmod(seconds, 86400)
+    h, r = divmod(r, 3600)
+    return f"{d}d{h:02d}h" if d else f"{h}h{r // 60:02d}m"
+
+
+def cert_ends(nebula_cert: str, path: Path) -> list[int]:
+    """The notAfter of each certificate in a .crt file (a CA bundle may hold several), in epoch seconds. Unreadable: []."""
+    try:
+        r = subprocess.run([nebula_cert, "print", "-json", "-path", str(path)], capture_output=True, text=True, timeout=20)
+        if r.returncode != 0:
+            return []
+        try:                                   # one JSON document (a list, pretty-printed by recent versions)
+            docs = [json.loads(r.stdout)]
+        except ValueError:                     # or one document per line
+            docs = [json.loads(x) for x in r.stdout.splitlines() if x.strip()]
+        out = []
+        for data in docs:
+            for c in data if isinstance(data, list) else [data]:
+                after = (c.get("details") or {}).get("notAfter") if isinstance(c, dict) else None
+                if after:
+                    out.append(parse_time(after))
+        return out
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
+def collect(state: Path, nebula_cert: str, leases: list[dict], now: int) -> list[dict]:
+    """Every expiring thing, soonest first: {kind, name, end, ends, left_seconds}. kind: ca, node, lease."""
+    rows = []
+    for kind, name, path in (("ca", "persistent", state / "ca" / "ca.crt"), ("ca", "pool", state / "ca-pool" / "ca.crt")):
+        if path.is_file():
+            for end in cert_ends(nebula_cert, path)[:1]:
+                rows.append({"kind": kind, "name": name, "end": end})
+    bundles = state / "bundles"
+    if bundles.is_dir():
+        for b in sorted(p for p in bundles.iterdir() if p.is_dir()):
+            ends = cert_ends(nebula_cert, b / "host.crt") if (b / "host.crt").is_file() else []
+            if ends:
+                rows.append({"kind": "node", "name": b.name, "end": ends[0]})
+    for l in leases:
+        if isinstance(l, dict) and isinstance(l.get("end"), int):
+            rows.append({"kind": "lease", "name": str(l.get("name", "")), "end": l["end"]})
+    for r in rows:
+        r["ends"], r["left_seconds"] = iso(r["end"]), r["end"] - now
+    return sorted(rows, key=lambda r: (r["end"], r["kind"], r["name"]))
+
+
+def warn(rows: list[dict], said_file: Path, within: int) -> list[dict]:
+    """The certificates (not leases: admission warns those) inside the window that were not said yet for this end; records them.
+    A renewed certificate has a new end, so it is said again if it nears its end again."""
+    try:
+        said = json.loads(said_file.read_text())
+    except (OSError, ValueError):
+        said = {}
+    new = []
+    for r in rows:
+        if r["kind"] == "lease" or r["left_seconds"] > within:
+            continue
+        key = f"{r['kind']}:{r['name']}"
+        if said.get(key) != r["end"]:
+            said[key] = r["end"]
+            new.append(r)
+    live = {f"{r['kind']}:{r['name']}" for r in rows}
+    said = {k: v for k, v in said.items() if k in live}   # a node gone is forgotten
+    said_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = said_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(said, sort_keys=True))
+    tmp.replace(said_file)
+    return new
+
+
+def describe(r: dict) -> str:
+    what = {"ca": f"the mesh's {r['name']} CA", "node": f"{r['name']}'s mesh certificate", "lease": f"{r['name']}'s lease"}[r["kind"]]
+    when = "expired at" if r["left_seconds"] <= 0 else "expires at"
+    return f"{what} {when} {r['ends']} ({left(r['left_seconds'])})"
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("cmd", choices=["list", "warn"])
+    ap.add_argument("--state", required=True)
+    ap.add_argument("--nebula-cert", required=True)
+    ap.add_argument("--leases-file", default="", help="admission.py leases --json; none: no leases")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--within", type=int, default=WARN_SECONDS)
+    ap.add_argument("--said-file", default="", help="warn: where what was said is kept (default <state>/admission/expiries-said.json)")
+    a = ap.parse_args(argv)
+    leases = []
+    if a.leases_file:
+        try:
+            leases = json.loads(Path(a.leases_file).read_text() or "[]")
+        except (OSError, ValueError):
+            print("expiries: the leases could not be read; listing certificates only", file=sys.stderr)
+    rows = collect(Path(a.state), a.nebula_cert, leases, int(time.time()))
+    if a.cmd == "warn":
+        for r in warn(rows, Path(a.said_file or Path(a.state) / "admission" / "expiries-said.json"), a.within):
+            print(describe(r))
+        return 0
+    if a.json:
+        print(json.dumps(rows, sort_keys=True))
+        return 0
+    print(f"{'KIND':<6} {'NAME':<20} {'ENDS':<21} LEFT")
+    for r in rows:
+        print(f"{r['kind']:<6} {r['name']:<20} {r['ends']:<21} {left(r['left_seconds'])}")
+    soon = [r for r in rows if r["left_seconds"] <= a.within]
+    if soon:
+        print(f"{len(soon)} within {left(a.within)}: renew them before the end", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

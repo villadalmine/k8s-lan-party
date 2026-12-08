@@ -384,6 +384,23 @@ throwaway). `up.sh` also applies `node-trust-freeze.yaml` (only your admin crede
 machine could relabel nodes through k3s's own controller credential); on a control plane you built by hand, apply it before the first node joins. Swap the test CA in `gateway/gateway.yaml` for your
 ACME issuer. `gateway.sh router` is the test router only (an Incus container): never point it, or the suite, at your real router.
 
+## 6c. What expires, and when (#162)
+
+Everything in the mesh has an end: the two CAs (a year), every node's mesh certificate (what you or the pool gave it: a friend's
+invite 2 h by default, a pool place its lease, your own machines what you chose), and every lease. When a node's certificate ends,
+the node leaves the mesh: its Kubernetes node goes NotReady and its pods stop. That is what took a week-long demo off the air on
+2026-12-05, with no warning.
+
+```bash
+./mesh host expiries            # KIND NAME ENDS LEFT, soonest first: ca, node (lh and cp included), lease
+./mesh host expiries --json     # the same, for a script; the panel reads it (soonest_expiry_hours: certificates only)
+```
+
+The admission tick (`mesh host auto --once`, from your timer) writes an `expiring` event for each certificate a day before its end
+(`cert_warning_seconds` in pool.yaml, default 86400), once per end, next to the lease's own `expiring` 5 minutes before. With
+`ADMISSION_NOTIFY_CMD` set, that event reaches you like the others. Renewing a node in place (the same key, a new end) is #163;
+until then, a node past its end must be issued again.
+
 ## 7. End the game
 
 ```bash

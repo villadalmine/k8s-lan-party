@@ -218,6 +218,13 @@ def snapshot(r: Reader) -> dict:
         f["house_players"] = len({p.get("peer") if p.get("player") == "house" else p.get("player") for p in rows
                                   if isinstance(p, dict) and "house" in (p.get("player"), p.get("peer")) and st(p).startswith("active")}
                                  - {"house", "watch-host"})
+    exp = r.run([r.mesh, "host", "expiries", "--json", "--read-only"], 60)   # #162: certificates only (a lease ending is the pool working)
+    try:
+        ends = [x["left_seconds"] for x in json.loads(exp) if isinstance(x, dict) and x.get("kind") in ("node", "ca")] if exp else []
+    except (ValueError, TypeError, KeyError):
+        ends = []
+    if ends:
+        f["soonest_expiry_hours"] = max(0, min(ends)) // 3600
     metrics = r.run([r.mesh, "host", "admission-metrics", "--read-only"], 60)
     if metrics:
         ev = {m.group(1): int(m.group(2)) for m in re.finditer(r'^emesh_admission_events_total\{type="(\w+)"\} (\d+)$', metrics, re.M)}

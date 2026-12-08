@@ -29,6 +29,7 @@ FIELDS: dict[str, tuple[str, type]] = {
     "admitted_total": ("admission-auto", int),       # since the host began: approvals, the end of leases, refusals
     "expelled_total": ("admission-auto", int),
     "refused_total": ("admission-auto", int),
+    "soonest_expiry_hours": ("host-your-own", int),  # #162: hours until the first mesh certificate (a node's or a CA) ends; no name
 }
 MAX_INT = 10 ** 12
 # what the page writes next to each value (an integer, or yes/no)
@@ -41,6 +42,7 @@ LABELS = {
     "parties_active": "parties open between players", "parties_waiting": "invitations waiting for the other side",
     "games_running": "Doom servers running", "house_open": "the house match is open to players", "house_players": "players in the house match",
     "admitted_total": "players admitted", "expelled_total": "leases ended", "refused_total": "requests refused",
+    "soonest_expiry_hours": "hours until the first mesh certificate expires",
 }
 assert set(LABELS) == set(FIELDS)
 # the page's sections, in order: a title and the fields under it
@@ -52,6 +54,7 @@ GROUPS = (
     ("Parties: both sides said yes", ("parties_active", "parties_waiting")),
     ("Games", ("games_running", "house_open", "house_players")),
     ("Admission, since the host began", ("admitted_total", "expelled_total", "refused_total")),
+    ("Keeping it running", ("soonest_expiry_hours",)),
 )
 assert sorted(f for _, fs in GROUPS for f in fs) == sorted(FIELDS), "every field in exactly one group"
 

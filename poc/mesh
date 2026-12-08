@@ -182,6 +182,11 @@ case "$1 ${2:-}" in
     [ "$age" -le 90 ] || echo "note: nothing rewrote the node guard in the last 90 s; while invites are open run './mesh host reap' (or 'burn') every minute from a timer (docs/HOST-YOUR-OWN.md)" >&2
     echo "bundle: $STATE/bundles/$name  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)"
     echo "namespace: play-$name  (the bundle's kubeconfig works there only, until $ttl from now)" ;;
+  "host expiries")   # #162: what expires and when: the CAs, every node's mesh certificate, every lease; soonest first
+    shift 2; args=(); for x in "$@"; do [ "$x" = --read-only ] || args+=("$x"); done   # it only reads: --read-only is accepted
+    lf=$(mktemp); trap 'rm -f "$lf"' EXIT
+    python3 "$POC/admission.py" --state "$STATE/admission" --config "${POOL_CONFIG:-$POC/pool.yaml}" --mesh "$POC/mesh" leases --json >"$lf" 2>/dev/null || : >"$lf"
+    python3 "$POC/expiries.py" list --state "$STATE" --nebula-cert "$CACHE/nebula-cert" --leases-file "$lf" ${args[@]+"${args[@]}"} ;;
   "host players")
     json=""; ro=""; shift 2
     while [ $# -gt 0 ]; do case "$1" in --json) json=1; shift ;; --read-only) ro=1; shift ;; *) usage ;; esac; done

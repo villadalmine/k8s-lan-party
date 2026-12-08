@@ -278,7 +278,7 @@ namespace is still terminating `kick` exits 4 and the lease is kept for the next
 
 **Events.** Every fact is one JSON line in `admission/events.jsonl` (0600; `seq`, `ts`, `time`, `type`, `name`, `identity`, `summary`, and `how`,
 `end`, `path`, `why`, `retry_at` where they apply): `request`, `refused`, `approved` (`by`: auto or host), `bundle_ready` (with the outbox path),
-`expiring`, `expelled` (`how`: expired, ended early, idle, panic), `rejected`, `kick_failed`, `invite_failed`, `auto_on`, `auto_off`, `panic`,
+`expiring` (a lease 5 minutes before its end; since #162 also a node's or a CA's mesh certificate a day before, with `what`: node or ca), `expelled` (`how`: expired, ended early, idle, panic), `rejected`, `kick_failed`, `invite_failed`, `auto_on`, `auto_off`, `panic`,
 `panic_cleared`. They are appended under the same lock, right after the ledger is written, so the log's order is the order of the commits. The log
 keeps the last `events_max_lines` (5000) lines and blanks the identity of every event older than `identity_retention_seconds`, like the ledger; the
 counters behind the metrics live in the ledger, so they survive that rotation.

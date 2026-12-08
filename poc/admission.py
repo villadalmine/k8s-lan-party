@@ -584,6 +584,27 @@ def mesh_activity(mesh: str):
     return activity
 
 
+def cert_warnings(a, cfg: dict, led) -> int:
+    """#162: an `expiring` event for each mesh certificate (a node's, a CA's) within cert_warning_seconds (a day) of its end, once per
+    end (a renewed certificate is warned about again near its new end). Leases are warned above. Never fails the tick."""
+    if not getattr(a, "mesh", None):
+        return 0
+    try:
+        import expiries
+        root = Path(a.state).parent
+        nc = str(Path(os.environ.get("EMESH_CACHE") or Path(a.mesh).parent / ".cache") / "nebula-cert")
+        if not Path(nc).exists() or not (root / "bundles").is_dir():
+            return 0
+        rows = expiries.collect(root, nc, [], led.now)
+        new = expiries.warn(rows, Path(a.state) / "expiries-said.json", int(cfg.get("cert_warning_seconds", expiries.WARN_SECONDS)))
+        for r in new:
+            led.events.emit("expiring", expiries.describe(r), r["name"], "", end=r["end"], what=r["kind"])
+        return len(new)
+    except Exception as e:   # noqa: BLE001: a warning must never stop the tick's expulsions and approvals
+        print(f"admission: the certificates' ends could not be read: {e}", file=sys.stderr)
+        return 0
+
+
 def mesh_burn(mesh: str):
     def burn() -> None:
         """Delete the join token of every player whose node registered (`mesh host burn`); its output goes to stderr so
@@ -646,6 +667,7 @@ def tick(a, cfg: dict, led: Ledger, auto: dict, outbox: Path) -> int:
             lease["warned"] = True
             led.events.emit("expiring", f"{lease.get('name')}: the lease ends at {iso(lease['end'])} "
                                         f"(in {left(lease['end'] - led.now)})", lease.get("name", ""), lease["ip"], end=lease["end"])
+    cert_warnings(a, cfg, led)   # #162: a node's or a CA's mesh certificate a day before its end, once per end
     ttl_ok = True
     if auto["enabled"] and not auto["panic"]:
         try:   # a TOKEN_TTL longer than 8 minutes stops approvals, never the expulsions above
