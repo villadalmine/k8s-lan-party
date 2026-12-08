@@ -403,8 +403,22 @@ instead. A revoked or expelled node (its certificate on the blocklist) and a nod
 left; its bundle is kept so the name stays taken) are not listed; the lighthouse, the control plane and your own machines always are,
 expired or not. `live auto` (the live page on its own) never runs the tick, so it does not warn: a host that runs only `live auto`
 reads `mesh host expiries` or the panel's `soonest_expiry_hours`. With
-`ADMISSION_NOTIFY_CMD` set, that event reaches you like the others. Renewing a node in place (the same key, a new end) is #163;
-until then, a node past its end must be issued again.
+`ADMISSION_NOTIFY_CMD` set, that event reaches you like the others.
+
+**Renew a node in place (#163).** Before the end, sign the node's same key again for a new end; nothing is rebuilt and no key moves:
+
+```bash
+./mesh host renew hostpc --for 168h --push   # a machine you reach yourself (your own, the lighthouse, the control plane): installed now
+./mesh host renew romero --for 168h          # a friend's machine: the certificate waits in play-romero; on it: sudo edge-mesh renew
+```
+
+The host reads the certificate it already keeps, signs the same public key with the CA that issued it (same name, address and groups),
+keeps the old one next to it (`bundles/<name>/host.crt.<old end>`) and replaces it. On the machine, `edge-mesh renew` installs it,
+reloads Nebula and checks two things: Nebula's own word (it refuses a certificate whose key is not this machine's: `Could not load client
+cert`) and that the lighthouse is still reached; otherwise it puts the old certificate back. Nebula does not check its own certificate
+against its CA on a reload, so install only what your host gave you. A pool place is not renewed: its certificate ends with its lease.
+A revoke blocks every certificate a renewal replaced too. A lighthouse on a separate server (lighthouse-vps.sh) is renewed there by hand:
+copy the new `bundles/lh/host.crt` to it and reload Nebula.
 
 ## 7. End the game
 
