@@ -1,0 +1,70 @@
+{
+  "version": "v0.12.0-poc",
+  "date": "2026-12-09",
+  "title": "the robots' brains, configured; the map, read as a graph",
+  "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.12.0-poc",
+  "summary": "v0.10.0-poc gave the house's robots a brain that reads their own screen, chosen by environment variables. v0.12.0-poc makes the brains something the host configures and sees: one file names the profiles and which robot plays which, one verb changes a robot's brain and restarts only that robot, and the host console shows each robot's brain, what its pod really runs, and its frags and deaths from the server's own count. The public panel shows only how many robots play and how many see their screen. And the next level of the ladder starts: the map, read from the same WAD file every player has, as a graph of the sectors a player can cross, with A* paths between any two points. Below, a real poc-doom run of this release.",
+  "issues": [129, 131],
+  "story": {
+    "player": {
+      "title": "The players: nothing changes for them",
+      "steps": [
+        "Players join, accept the house match under a nickname and play as before; what this release changes is what the host sees and decides about its robots."
+      ]
+    },
+    "host": {
+      "title": "The host: a robot's brain changed with one verb, and the map as a graph",
+      "steps": [
+        "Over 5 minutes of the match, each robot's CPU: robot-a reading its screen 163m, robot-b on the old pattern 154m.",
+        "mesh host bot-profile robot-b reflex: only robot-b starts again, now reading its own screen; robot-a plays on.",
+        "mesh host bots shows both robots on reflex, what each pod runs, and the server's own count of this session's frags and deaths: robot-a at -5, its rockets at the walls next to it.",
+        "Inside robot-a's own pod, wadmap.py reads MAP15 from the WAD: 98 sectors, 40 things, 1 door, 8 deathmatch starts all reachable from the first, and an 18-sector path from a start to the rocket launcher."
+      ]
+    }
+  },
+  "casts": [
+    {
+      "file": "player.cast",
+      "side": "player",
+      "title": "The players' screens",
+      "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+    },
+    {
+      "file": "host.cast",
+      "side": "host",
+      "title": "The host's screen",
+      "caption": "the same run from the host's machine; its new chapters are the brain changed with one verb, mesh host bots, and the map read as a graph inside a robot's pod."
+    }
+  ],
+  "media": [
+    {
+      "file": "match.gif",
+      "title": "carmack's screen during the match",
+      "alt": "A first-person view of a small FreeDM deathmatch map: a marine among corridors, with Doom's health, ammo and frags bar at the bottom.",
+      "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+    }
+  ],
+  "features": [
+    {
+      "name": "The brains, configured",
+      "what": "poc/brains.yaml names the profiles (level, what it perceives, how it decides) and which house robot plays which; it is read strictly: an unknown key, a profile the robots cannot run yet, or a level that would need a GPU is refused (#129). The host changes a robot's brain with mesh host bot-profile: only that robot starts again. mesh host bots shows each robot's profile, where the choice comes from, what its pod really runs, and its frags and deaths: this session's from the server's own count, which a player's chat cannot forge. The host console has the same, GET /api/v1/bots and the audited verb bot-profile; the public panel shows only two counts, robots playing and robots seeing their screen.",
+      "why": "The host decides how its robots think, sees what they really run, and changes one without stopping the match.",
+      "command": "mesh host bots\nmesh host bot-profile robot-b reflex\nGET /api/v1/bots",
+      "issues": [129]
+    },
+    {
+      "name": "The map as a graph",
+      "what": "poc/doom/wadmap.py reads a map from the WAD in the robot's image (FreeDM, the same file every player has): its things by kind (weapons, ammo, health, armour, starts), its doors, and its sectors with their floor and ceiling heights (#131). From them it builds a navigation graph: two sectors are joined when a player can cross the line between them (not a blocking wall, a step up of at most 24 units, room for 56 units of height; a door counts as open). Over it, A* finds paths, and it tells which sector a point is in. It draws the map and its graph as a picture for the course, docs/ROBOT-BRAINS.md.",
+      "why": "Level 2 of the robot brains ladder: a robot that knows the building's plan, the base for moving with a goal (v0.13).",
+      "command": "wadmap.py summary\nwadmap.py path --from 1224,264 --to 96,480\nwadmap.py svg --out map15.svg",
+      "issues": [131]
+    },
+    {
+      "name": "Fixed on the way to the release",
+      "what": "Nothing here was in a published release; each was found before the tag. A broken brains.yaml would have stopped the house from restarting its spectators, not only its robots. The panel would have copied 2 MB of the server's log every minute without using it, and counted robots by the brain chosen rather than the one running. A line typed in the game's chat could have forged a robot's score. MAP15's two door lines were counted as two doors, when they are the two faces of one; a lift would have crossed any step.",
+      "why": "Found by the independent reviews of each pull request (the map's against the real WAD: every count, and A* checked against Dijkstra on all 98 by 98 sector pairs) and by the lab runs.",
+      "command": "make regression ONLY=\"poc-doom poc-console\"",
+      "issues": [129, 131]
+    }
+  ]
+}
