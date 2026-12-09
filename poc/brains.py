@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""The house robots' brains (#129, part of #128): which brain each robot plays with, from poc/brains.yaml and the host's choice.
+
+    brains.py check  [--config poc/brains.yaml]                         the file is valid (exit 0) or why not (exit 2)
+    brains.py robots [--config ...] [--state <EMESH_STATE>] [--json]    each robot and its profile (the effective choice)
+    brains.py set    --state <EMESH_STATE> <robot> <profile> [--config ...]   the host's choice, kept in <state>/house/brains.json
+    brains.py profile-of [--config ...] [--state ...] <robot>          one word: what `mesh host house start` gives that robot
+    brains.py status --brains <robots --json> --pods <kubectl get pods -o json> --log <the house server's log> [--json]
+                                                                        each robot: profile, level, pod, brain it runs, frags, deaths
+
+The effective profile of a robot: HOUSE_BRAIN_A / HOUSE_BRAIN_B (robot-a / robot-b) when set, else the host's choice in the state, else
+the file's. Only profiles the robot's brain runs (poc/doom/brain.py: RUNS) are accepted; the ladder's next levels (#130-#138) join
+this list as they are built. A level that would need a GPU or a provider is refused here until #137 adds llm.yaml.
+Standard library only: a small strict reader for this file's two-level shape (no general YAML).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROBOTS = ("robot-a", "robot-b")                      # the house's robots (poc/doom/pod.sh bot a, b)
+ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
+RUNS = ("random", "pattern", "reflex")               # what poc/doom/brain.py runs today
+PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
+PERCEPTION = ("none", "screen")
+NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+
+
+class BrainsError(Exception):
+    pass
+
+
+def _scalar(v: str):
+    v = v.strip()
+    if re.fullmatch(r"-?[0-9]+", v):
+        return int(v)
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        return v[1:-1]
+    return v
+
+
+def parse(text: str) -> dict:
+    """profiles: {name: {key: value}} and robots: {robot: profile}; two levels of two-space indents, # comments."""
+    out: dict = {}
+    top = sub = None
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = re.sub(r"\s+#.*$", "", raw) if not raw.lstrip().startswith("#") else ""
+        if not line.strip():
+            continue
+        ind = len(line) - len(line.lstrip(" "))
+        m = re.fullmatch(r"\s*([a-z][a-z0-9_-]*):\s*(.*)", line)
+        if not m or "\t" in raw:
+            raise BrainsError(f"line {n}: not `key: value`")
+        key, val = m.group(1), m.group(2).strip()
+        if ind == 0:
+            if val:
+                raise BrainsError(f"line {n}: {key} takes a block below it")
+            if key in out:
+                raise BrainsError(f"line {n}: {key} twice")
+            top, sub = key, None
+            out[key] = {}
+        elif ind == 2 and top is not None:
+            if key in out[top]:
+                raise BrainsError(f"line {n}: {key} twice under {top}")
+            if val:
+                out[top][key], sub = _scalar(val), None
+            else:
+                out[top][key], sub = {}, key
+        elif ind == 4 and top is not None and sub is not None and val:
+            if key in out[top][sub]:
+                raise BrainsError(f"line {n}: {key} twice under {sub}")
+            out[top][sub][key] = _scalar(val)
+        else:
+            raise BrainsError(f"line {n}: unexpected indentation")
+    return out
+
+
+def validate(cfg: dict) -> dict:
+    unknown = set(cfg) - {"profiles", "robots"}
+    if unknown:
+        raise BrainsError(f"unknown key: {', '.join(sorted(unknown))}")
+    profiles, robots = cfg.get("profiles") or {}, cfg.get("robots") or {}
+    if not profiles or not robots:
+        raise BrainsError("profiles and robots are both needed")
+    for name, p in profiles.items():
+        if not NAME.match(name) or not isinstance(p, dict):
+            raise BrainsError(f"profile {name}: a name and a block")
+        extra = set(p) - set(PROFILE_KEYS)
+        if extra:
+            raise BrainsError(f"profile {name}: unknown key {', '.join(sorted(extra))}")
+        for k in ("level", "perception", "decision"):
+            if k not in p:
+                raise BrainsError(f"profile {name}: {k} is needed")
+        for k, t in PROFILE_KEYS.items():
+            if k in p and not isinstance(p[k], t):
+                raise BrainsError(f"profile {name}: {k} must be {'a number' if t is int else 'a word'}")
+        if name not in RUNS:
+            raise BrainsError(f"profile {name}: the robot's brain does not run it yet (it runs {', '.join(RUNS)})")
+        if p["level"] > 4:
+            raise BrainsError(f"profile {name}: level {p['level']} needs a GPU or a provider: not before llm.yaml (#137)")
+        if p["perception"] not in PERCEPTION:
+            raise BrainsError(f"profile {name}: perception is one of {', '.join(PERCEPTION)}")
+        if "fps" in p and not 1 <= p["fps"] <= 10:
+            raise BrainsError(f"profile {name}: fps from 1 to 10")
+    for robot, prof in robots.items():
+        if robot not in ROBOTS:
+            raise BrainsError(f"robot {robot}: the house's robots are {', '.join(ROBOTS)}")
+        if prof not in profiles:
+            raise BrainsError(f"robot {robot}: no profile {prof}")
+    return cfg
+
+
+def load(path: str | Path) -> dict:
+    try:
+        return validate(parse(Path(path).read_text()))
+    except OSError as e:
+        raise BrainsError(f"cannot read {path}: {e.strerror}") from None
+
+
+def choices(state: str | Path | None) -> dict:
+    if not state:
+        return {}
+    try:
+        data = json.loads((Path(state) / "house" / "brains.json").read_text())
+        return {r: p for r, p in data.items() if r in ROBOTS and isinstance(p, str)} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def effective(cfg: dict, state=None, env=None) -> dict:
+    """{robot: (profile, where it comes from)}: env, the host's choice, or the file."""
+    env = os.environ if env is None else env
+    chosen = choices(state)
+    out = {}
+    for robot in ROBOTS:
+        if env.get(ENV[robot]):
+            out[robot] = (env[ENV[robot]], ENV[robot])
+        elif robot in chosen and chosen[robot] in cfg["profiles"]:
+            out[robot] = (chosen[robot], "the host's choice")
+        else:
+            out[robot] = (cfg["robots"].get(robot, "reflex"), "brains.yaml")
+    return out
+
+
+def set_choice(state: str | Path, robot: str, profile: str, cfg: dict) -> None:
+    if robot not in ROBOTS:
+        raise BrainsError(f"the house's robots are {', '.join(ROBOTS)}")
+    if profile not in cfg["profiles"]:
+        raise BrainsError(f"no profile {profile} (brains.yaml has {', '.join(cfg['profiles'])})")
+    d = Path(state) / "house"
+    d.mkdir(parents=True, exist_ok=True)
+    data = choices(state)
+    data[robot] = profile
+    fd, tmp = tempfile.mkstemp(dir=str(d), prefix=".brains.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, sort_keys=True)
+    os.replace(tmp, d / "brains.json")
+
+
+LINE = re.compile(r"^(?:\[[0-9:]+\] )?(.*)$")
+NOT_OBIT = re.compile(r" (has connected|joined the game|disconnected|is trying to connect|has left|is now (playing|spectating))")
+
+
+def score(log: str, robot: str) -> tuple[int, int]:
+    """(frags, deaths) of an in-game name from Odamex's obituaries in the server's log (chat lines are not obituaries). A kill names the
+    killer as "<killer>'s <weapon>" (was shot by, chewed on, rode, almost dodged) or ends "by <killer>."; a death starts with the name."""
+    frags = deaths = 0
+    kill = re.compile(rf"(^| ){re.escape(robot)}'s |by {re.escape(robot)}\.$")
+    for raw in log.splitlines():
+        line = LINE.match(raw).group(1).strip()
+        if "<CHAT>" in raw or not line or NOT_OBIT.search(line):
+            continue
+        if line.startswith(robot + " ") and not line.startswith(robot + "'s"):
+            deaths += 1
+        elif kill.search(line):
+            frags += 1
+    return frags, deaths
+
+
+def session(log: str, robot: str) -> tuple[int, int] | None:
+    """(frags, deaths) of the robot's current session, the server's own numbers: the last `playerlist` line naming it (#148's query)."""
+    last = None
+    for m in re.finditer(rf"\(\d+\): {re.escape(robot)} +- \S+ - time:\d+ - ping:\d+ - frags:(-?\d+) - deaths:(\d+)", log):
+        last = (int(m.group(1)), int(m.group(2)))
+    return last
+
+
+def status(brains: list, pods: dict, log: str) -> list[dict]:
+    by = {(i.get("metadata") or {}).get("name"): i for i in (pods.get("items") or []) if isinstance(i, dict)}
+    rows = []
+    for b in brains:
+        pod = by.get("doom-bot-" + b["robot"].split("-")[-1]) or {}
+        st = pod.get("status") or {}
+        cmd = " ".join(((pod.get("spec") or {}).get("containers") or [{}])[0].get("command") or [])
+        runs = re.search(r"BRAIN=([a-z]+)", cmd)
+        frags, deaths = score(log, b["robot"])
+        now = session(log, b["robot"])
+        rows.append({"robot": b["robot"], "profile": b["profile"], "level": b.get("level"), "from": b["from"],
+                     "pod": "running" if st.get("phase") == "Running" else (st.get("phase") or "absent").lower(),
+                     "runs": runs.group(1) if runs else None, "frags": frags, "deaths": deaths,
+                     "session_frags": now[0] if now else None, "session_deaths": now[1] if now else None,
+                     "restarts": sum(c.get("restartCount", 0) for c in st.get("containerStatuses") or [])})
+    return rows
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("cmd", choices=["check", "robots", "set", "profile-of", "status"])
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--config", default=str(HERE / "brains.yaml"))
+    ap.add_argument("--state", default="")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--brains", default="")
+    ap.add_argument("--pods", default="")
+    ap.add_argument("--log", default="")
+    a = ap.parse_args(argv)
+    if a.cmd == "status":   # reads only the files it is given (mesh host bots makes them)
+        try:
+            rows = status(json.loads(Path(a.brains).read_text()), json.loads(Path(a.pods).read_text() or "{}"),
+                          Path(a.log).read_text(errors="replace") if a.log else "")
+        except (OSError, ValueError) as e:
+            print(f"brains: {e}", file=sys.stderr)
+            return 2
+        if a.json:
+            print(json.dumps(rows, sort_keys=True))
+        else:
+            print(f"{'ROBOT':<9} {'PROFILE':<8} {'LEVEL':<5} {'POD':<8} {'RUNS':<8} {'NOW F/D':>8} {'LOG F/D':>9}  FROM")
+            for r in rows:
+                now = f"{r['session_frags']}/{r['session_deaths']}" if r["session_frags"] is not None else "-"
+                print(f"{r['robot']:<9} {r['profile']:<8} {str(r['level']):<5} {r['pod']:<8} {str(r['runs'] or '-'):<8} {now:>8} "
+                      f"{str(r['frags']) + '/' + str(r['deaths']):>9}  {r['from']}")
+            print("NOW: this session, the server's own count; LOG: the obituaries in the server log's last 2 MB", file=sys.stderr)
+            stale = [r["robot"] for r in rows if r["runs"] and r["runs"] != r["profile"]]
+            if stale:
+                print(f"{', '.join(stale)}: the pod still runs another brain; it changes when that robot starts again (mesh host bot-profile)",
+                      file=sys.stderr)
+        return 0
+    try:
+        cfg = load(a.config)
+        if a.cmd == "check":
+            print(f"brains.yaml: {len(cfg['profiles'])} profiles, {', '.join(f'{r} {p}' for r, p in cfg['robots'].items())}")
+        elif a.cmd == "robots":
+            eff = effective(cfg, a.state)
+            rows = [{"robot": r, "profile": p, "from": w, **{k: v for k, v in cfg["profiles"].get(p, {}).items()}} for r, (p, w) in eff.items()]
+            if a.json:
+                print(json.dumps(rows, sort_keys=True))
+            else:
+                for x in rows:
+                    print(f"{x['robot']:<9} {x['profile']:<8} level {x.get('level', '?')}  {x.get('perception', '?'):<7} ({x['from']})")
+        elif a.cmd == "set":
+            if len(a.args) != 2 or not a.state:
+                raise BrainsError("set --state <state> <robot> <profile>")
+            set_choice(a.state, a.args[0], a.args[1], cfg)
+            print(f"brains: {a.args[0]} plays {a.args[1]} from its next start")
+        else:
+            if len(a.args) != 1 or a.args[0] not in ROBOTS:
+                raise BrainsError(f"profile-of <{'|'.join(ROBOTS)}>")
+            print(effective(cfg, a.state)[a.args[0]][0])
+    except BrainsError as e:
+        print(f"brains: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

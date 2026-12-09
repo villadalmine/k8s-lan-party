@@ -1,0 +1,22 @@
+# The house robots' brains (#129, part of the robot brains ladder #128; docs/LIVE-PAGE.md "The robots' brains").
+# profiles: what each brain uses and how it decides. robots: which brain each house robot plays with.
+# Checked by poc/brains.py: an unknown key, a profile the robot's brain does not run yet, or a robot that is not the house's is refused.
+# The host changes a robot's brain without editing this file: mesh host bot-profile <robot> <profile> (kept in the game's state);
+# HOUSE_BRAIN_A / HOUSE_BRAIN_B at `mesh host house start` still win over both (the lab uses them).
+profiles:
+  random:
+    level: 0
+    perception: none        # it does not look
+    decision: random        # a random set of keys every few ticks
+  pattern:
+    level: 0
+    perception: none
+    decision: pattern       # the fixed turn-and-run patterns a, b, c
+  reflex:
+    level: 1
+    perception: screen      # its own screen, a few frames a second (ffmpeg from its virtual screen)
+    decision: rules         # turn at walls, aim at a player's colour, sidestep when hit, Use to respawn
+    fps: 5
+robots:
+  robot-a: reflex
+  robot-b: pattern

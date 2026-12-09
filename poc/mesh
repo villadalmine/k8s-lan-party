@@ -367,6 +367,22 @@ case "$1 ${2:-}" in
         rm -rf "$WD"; party_sync; echo "watcher: removed" ;;
       *) usage ;;
     esac ;;
+  "host bots")   # #129: each house robot: its brain (profile, level, where the choice comes from), its pod, its frags and deaths
+    shift 2; json=""; for x in "$@"; do case "$x" in --json) json=1 ;; --read-only) ;; *) usage ;; esac; done
+    t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+    python3 "$POC/brains.py" robots --json --state "$STATE" >"$t/brains.json" || exit 1
+    k get pods -n house -o json >"$t/pods.json" 2>/dev/null || echo '{"items": []}' >"$t/pods.json"
+    k exec -n house doom-server -- sh -c 'tail -c 2000000 /tmp/server.log' >"$t/server.log" 2>/dev/null || : >"$t/server.log"
+    python3 "$POC/brains.py" status --brains "$t/brains.json" --pods "$t/pods.json" --log "$t/server.log" ${json:+--json} ;;
+  "host bot-profile")   # #129: the host's choice of a robot's brain; that robot alone starts again with it (the other plays on)
+    robot="${3:-}"; prof="${4:-}"; [ -n "$robot" ] && [ -n "$prof" ] || usage
+    python3 "$POC/brains.py" set --state "$STATE" "$robot" "$prof" || exit $?
+    pod="doom-bot-${robot#robot-}"
+    if [ -n "$(k get pod "$pod" -n house --ignore-not-found -o name 2>/dev/null)" ]; then
+      k delete pod "$pod" -n house --wait=true --timeout=120s >/dev/null || exit 1
+      "$0" host house start >/dev/null || exit 1   # makes only what is missing: this robot, with its new brain
+      echo "bots: $robot starts again with $prof (only $pod)"
+    else echo "bots: $robot plays $prof when the house starts"; fi ;;
   "host house")
     sub="${3:-status}"; h=house; HD="$STATE/house"; pod=doom-watch-house
     case "$sub" in
@@ -393,8 +409,8 @@ case "$1 ${2:-}" in
           "$POC/doom/pod.sh" server "$img" | k apply -n "$h" -f - >/dev/null || exit 1
         fi
         [ -n "$(k get service doom -n "$h" --ignore-not-found -o name)" ] || k expose pod doom-server -n "$h" --name doom --port 10666 --protocol UDP >/dev/null || exit 1
-        for b in a b; do   # each robot's brain (#121): HOUSE_BRAIN_A / HOUSE_BRAIN_B = reflex (default), pattern or random
-          brain=$( [ "$b" = a ] && echo "${HOUSE_BRAIN_A:-reflex}" || echo "${HOUSE_BRAIN_B:-reflex}")
+        for b in a b; do   # each robot's brain (#129): HOUSE_BRAIN_A/B, else the host's choice (mesh host bot-profile), else poc/brains.yaml
+          brain=$(python3 "$POC/brains.py" profile-of "robot-$b" --state "$STATE") || exit 1
           [ -n "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || "$POC/doom/pod.sh" bot "$img" "$b" "$brain" | k apply -n "$h" -f - >/dev/null || exit 1
         done
         # one spectator per robot (#120): the live page shows each as a view named by the player it follows; one token for the house's spectators

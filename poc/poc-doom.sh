@@ -521,6 +521,23 @@ PYEOF
   { echo "brains over ${secs} s: robot-a ($HOUSE_BRAIN_A) $((a1 - a0)) frags, CPU $1, throttled $2 of the time; robot-b ($HOUSE_BRAIN_B) $((b1 - b0)) frags, CPU $3, throttled $4"
     echo "frags are data, not a condition (DESIGN.md: robots may or may not meet); the CPU numbers go to docs/CAPACITY.md (#143)"; } |
     told host "kubectl exec -n house doom-bot-a|b -- cat /sys/fs/cgroup/cpu.stat   (twice, ${secs} s apart; frags from the server's obituaries)"; }
+bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) with one verb; only robot-b starts again, and its pod runs the new
+  # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
+  say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
+  local a0 b0 o j; a0=$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}') && b0=$(HouseK get pod doom-bot-b -o jsonpath='{.metadata.uid}') || return 1
+  o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b reflex 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b reflex"
+  printf '%s\n' "$o" | grep -q "robot-b starts again with reflex" || return 1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
+  [ "$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}')" = "$a0" ] || { echo "robot-a was restarted too"; return 1; }
+  [ "$(HouseK get pod doom-bot-b -o jsonpath='{.metadata.uid}')" != "$b0" ] || { echo "robot-b was not restarted"; return 1; }
+  HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=reflex' || { echo "robot-b's pod does not run reflex"; return 1; }
+  wait_for 60 sh -c "\"$POC/kc\" exec -n house doom-bot-b -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm'" || { echo "nothing reads robot-b's screen"; return 1; }
+  env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots 2>/dev/null | told host "mesh host bots"
+  j=$(env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
+r = {x["robot"]: x for x in json.load(sys.stdin)}
+b = r["robot-b"]
+sys.exit(0 if (b["profile"], b["runs"], b["from"], b["pod"], b["level"]) == ("reflex", "reflex", "the host'"'"'s choice", "running", 1) else 1)' ||
+    { echo "mesh host bots: $j"; return 1; }; }
 house_up() { # LV08: house is the host's like watch-host (own node, never the control plane, no credential); its match runs there
   say host "the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows"
   out_has "house: namespace house ready" show host "mesh host house init" "$MESH" host house init &&
@@ -846,6 +863,7 @@ step DM32 "#102: from her node her keys move her game (frames change with keys, 
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
 step DM40 "#121: the robots' brains: robot-a plays reflex (it reads its own screen) and robot-b the old pattern, as asked; over 5 minutes each robot's CPU and throttling are measured and the frags counted (data, not a condition)" dumped brains
+step DM44 "#129: the host changes robot-b's brain to reflex with mesh host bot-profile: only robot-b starts again, its pod runs reflex and reads its own screen, robot-a is not touched; mesh host bots says so" dumped bot_profile
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive

@@ -26,6 +26,8 @@ FIELDS: dict[str, tuple[str, type]] = {
     "games_running": ("doom", int),                  # Doom servers: players' own and the house's
     "house_open": ("live-page", bool),
     "house_players": ("live-page", int),
+    "house_robots": ("live-page", int),               # #129: the house's robots whose pod runs
+    "house_robots_seeing": ("live-page", int),        # of them, those whose brain reads its own screen (level 1 and up)
     "admitted_total": ("admission-auto", int),       # since the host began: approvals, the end of leases, refusals
     "expelled_total": ("admission-auto", int),
     "refused_total": ("admission-auto", int),
@@ -41,6 +43,7 @@ LABELS = {
     "memory_used_mib": "memory in use (MiB)", "memory_total_mib": "memory available (MiB)",
     "parties_active": "parties open between players", "parties_waiting": "invitations waiting for the other side",
     "games_running": "Doom servers running", "house_open": "the house match is open to players", "house_players": "players in the house match",
+    "house_robots": "robots in the house match", "house_robots_seeing": "of them, robots that see their own screen",
     "admitted_total": "players admitted", "expelled_total": "leases ended", "refused_total": "requests refused",
     "soonest_expiry_hours": "hours until the first mesh certificate expires",
 }
@@ -52,7 +55,7 @@ GROUPS = (
     ("The pool: one namespace and one machine per player", ("player_namespaces", "player_pods_running", "pods_running")),
     ("What the machines are doing", ("cpu_used_millicores", "cpu_total_millicores", "memory_used_mib", "memory_total_mib")),
     ("Parties: both sides said yes", ("parties_active", "parties_waiting")),
-    ("Games", ("games_running", "house_open", "house_players")),
+    ("Games", ("games_running", "house_open", "house_players", "house_robots", "house_robots_seeing")),
     ("Admission, since the host began", ("admitted_total", "expelled_total", "refused_total")),
     ("Keeping it running", ("soonest_expiry_hours",)),
 )

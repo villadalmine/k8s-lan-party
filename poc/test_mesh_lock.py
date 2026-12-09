@@ -63,7 +63,7 @@ class LockTest(unittest.TestCase):
 
     def test_every_registry_verb_is_classified_as_one(self):
         for verb, a in actions.REGISTRY.items():
-            words = actions.argv(verb, {k: ("bob" if k == "b" else "ana") for k in a.required}, "local")
+            words = actions.argv(verb, {k: (a.params[k]["enum"][0] if "enum" in a.params.get(k, {}) else "reflex" if k == "profile" else "bob" if k == "b" else "ana") for k in a.required}, "local")
             r = subprocess.run([BASH, "-c", f'. "{HERE}/lib.sh"; verb_class "$@"', "x", *words], env=self.env, capture_output=True,
                                text=True, timeout=10)
             self.assertEqual(r.stdout.split(), ["registry", verb], (verb, words))

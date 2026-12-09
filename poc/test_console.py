@@ -64,6 +64,9 @@ elif key == "host live status":
     print(json.dumps({"switch": "on", "streaming": True}))
 elif key == "host panel --json":
     print(json.dumps({"at": 1, "profile": "host", "publish": False, "up": True, "fields": {"nodes_total": 3, "wireguard": True}}))
+elif key == "host bots --json":
+    print(json.dumps([{"robot": "robot-a", "profile": "reflex", "level": 1, "from": "brains.yaml", "pod": "running", "runs": "reflex",
+                       "frags": 3, "deaths": 2, "session_frags": 1, "session_deaths": 0, "restarts": 0}]))
 elif key == "host admission-metrics --read-only":
     print("emesh_admission_waiting 1\n# " + plant)
 elif a[:2] == ["host", "activity"]:
