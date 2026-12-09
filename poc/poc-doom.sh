@@ -521,6 +521,54 @@ PYEOF
   { echo "brains over ${secs} s: robot-a ($HOUSE_BRAIN_A) $((a1 - a0)) frags, CPU $1, throttled $2 of the time; robot-b ($HOUSE_BRAIN_B) $((b1 - b0)) frags, CPU $3, throttled $4"
     echo "frags are data, not a condition (DESIGN.md: robots may or may not meet); the CPU numbers go to docs/CAPACITY.md (#143)"; } |
     told host "kubectl exec -n house doom-bot-a|b -- cat /sys/fs/cgroup/cpu.stat   (twice, ${secs} s apart; frags from the server's obituaries)"; }
+drive_lag() { # #172: from a key sent to the page to the robot's pod: a watcher reads the pod's /tmp/drive every 20 ms through one exec
+  # opened before (so no exec's own latency is in the number); six presses and releases, the median against the target
+  say host "how long a visitor's key takes to reach the robot: the page holds the host's pull until it changes, one channel stays open to the robot"
+  local out; out=$(python3 - "$LIVE" "$POC/kc" <<'PYEOF'
+import hashlib, http.client, json, statistics, subprocess, sys, threading, time, urllib.parse
+u = urllib.parse.urlsplit(sys.argv[1]); kc = sys.argv[2]
+def call(method, path, body=None, cookie=None):
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=20)
+    h = {"Content-Type": "application/json"} if body is not None else {}
+    if cookie: h["Cookie"] = cookie
+    c.request(method, path, None if body is None else json.dumps(body), h)
+    r = c.getresponse(); d = r.read(); c.close()
+    return r.status, r.getheader("Set-Cookie") or "", json.loads(d) if d else None
+_, _, ch = call("GET", "/api/v1/challenge"); n = 0
+while int.from_bytes(hashlib.sha256(f"{ch['challenge']}:{n}".encode()).digest(), "big") >> (256 - ch["difficulty"]): n += 1
+code, ck, b = call("POST", "/api/v1/live/drive", {"robot": "robot-a", "challenge": ch["challenge"], "nonce": str(n)})
+if code != 201: sys.exit(f"claim: {code} {b}")
+cookie = ck.split(";")[0]
+seen = []   # (time, content) as the watcher reads them
+w = subprocess.Popen([kc, "exec", "-n", "house", "doom-bot-a", "--", "sh", "-c", "while :; do cat /tmp/drive 2>/dev/null; echo; sleep 0.02; done"],
+                     stdout=subprocess.PIPE, text=True)
+def read():
+    for line in w.stdout:
+        seen.append((time.monotonic(), line.strip()))
+threading.Thread(target=read, daemon=True).start()
+time.sleep(3)
+lags = []
+for keys in (["fire"], [], ["up"], [], ["left"], []):
+    want = json.dumps({"hold": sorted(keys)})
+    t0 = time.monotonic()
+    call("POST", "/api/v1/live/drive/keys", {"hold": keys}, cookie)
+    end = t0 + 5
+    while time.monotonic() < end:
+        hit = [t for t, c in seen if t >= t0 and c == want]
+        if hit:
+            lags.append((hit[0] - t0) * 1000); break
+        time.sleep(0.005)
+    else:
+        lags.append(None)
+    for _ in range(3):                       # held: sent again as the browser does, so the hold stays fresh
+        time.sleep(0.4); call("POST", "/api/v1/live/drive/keys", {"hold": keys}, cookie)
+call("POST", "/api/v1/live/drive/release", {}, cookie); w.kill()
+got = [x for x in lags if x is not None]
+print("key to robot, ms: " + ", ".join("-" if x is None else f"{x:.0f}" for x in lags) +
+      (f" | median {statistics.median(got):.0f} ms" if got else ""))
+sys.exit(0 if len(got) == len(lags) and statistics.median(got) < 500 else 1)
+PYEOF
+); local rc=$?; printf '%s\n' "$out" | told host "a visitor's key to the robot's pod, measured (#172; the target: under 500 ms)"; return $rc; }
 bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) with one verb; only robot-b starts again, and its pod runs the new
   # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
   say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
@@ -880,6 +928,7 @@ step DM45 "#131: inside robot-a's pod, MAP15 read from the WAD as a graph: 8 dea
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
+step DM46 "#172: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot" dumped drive_lag
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real

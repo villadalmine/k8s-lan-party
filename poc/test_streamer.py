@@ -267,5 +267,55 @@ class Drive(Base):
         s.drive_step(False)
         self.assertEqual(len(self.asked), n)
 
+
+class FastDrive(Base):
+    """#172: one long-lived channel per driven robot, and a pull the page holds until the keys change."""
+
+    def test_a_channel_writes_one_line_per_held_set_and_is_opened_again_when_it_broke(self):
+        made = []
+
+        class P:
+            def __init__(self, argv, **kw):
+                self.argv, self.lines, self.dead = argv, [], False
+                outer = self
+                class In:
+                    def write(self, x): outer.lines.append(x)
+                    def flush(self):
+                        if outer.dead: raise BrokenPipeError()
+                    def close(self): pass
+                self.stdin = In()
+                made.append(self)
+            def poll(self): return 1 if self.dead else None
+            def terminate(self): pass
+            def wait(self, timeout=None): return 0
+            def kill(self): pass
+        ch = st.KeyChannel("kc", "doom-bot-a", popen=P)
+        self.assertTrue(ch.send('{"hold": ["up"]}'))
+        self.assertEqual(made[0].lines, ['{"hold": ["up"]}\n'])
+        self.assertIn("-i", made[0].argv)
+        self.assertNotIn("up", " ".join(made[0].argv), "the keys go on stdin, never in the command line")
+        made[0].dead = True
+        self.assertFalse(ch.send('{"hold": []}'))
+
+    def test_the_pull_carries_wait_and_since_once_the_page_answers_a_version(self):
+        asked = []
+        answers = [(200, {"robots": {}, "version": 3}), (200, {"robots": {"robot-a": {"hold": ["up"]}}, "version": 4}),
+                   (200, {"robots": {"robot-a": {"hold": ["up"]}}, "version": 4})]
+        s = self.make(None, get=lambda path: asked.append(path) or answers.pop(0), hand=lambda r, k: True, house_open=lambda: True)
+        s.drive_step(True)
+        self.assertNotIn("wait=", asked[0], "the first pull learns whether the page holds")
+        s.drive_step(True)                                   # no clock advance: a holding page is asked again at once
+        self.assertIn("wait=8&since=3", asked[1], "idle: a long wait")
+        s.drive_step(True)
+        self.assertIn("wait=0.5&since=4", asked[2], "keys held: back every half second to keep the robot's file fresh")
+
+    def test_an_older_page_without_a_version_is_polled_as_before(self):
+        asked = []
+        s = self.make(None, get=lambda path: asked.append(path) or (200, {"robots": {}}), hand=lambda r, k: True, house_open=lambda: True)
+        s.drive_step(True)
+        s.drive_step(True)
+        self.assertEqual(len(asked), 1, "no version: at most every DRIVE_PULL")
+        self.assertNotIn("wait=", asked[0])
+
 if __name__ == "__main__":
     unittest.main()

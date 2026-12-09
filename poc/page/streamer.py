@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
 import os
 import re
 import signal
@@ -37,7 +38,9 @@ HERE = Path(__file__).resolve().parent
 DRIVE_KEYS = ("up", "down", "left", "right", "fire", "use", "strafe-left", "strafe-right")   # drive.py's list, checked again here (#122)
 DRIVE_ROBOTS = {"robot-a": "doom-bot-a", "robot-b": "doom-bot-b"}
 DRIVE_REFRESH = 0.5     # a held set is written again this often: the robot lets go of keys older than 1.5 s
-DRIVE_PULL = 0.5        # the page is asked for the held keys at most this often
+DRIVE_PULL = 0.5        # a page that does not hold the pull (no `version` in its answer) is asked at most this often
+DRIVE_WAIT_IDLE = 8.0   # #172: the page holds the pull open until the keys change, or this long (under Caddy's 15 s answer timeout)
+DRIVE_WAIT_HELD = 0.5   # while keys are held the pull comes back this often anyway: the robot's file is refreshed (fresh = 1.5 s)
 DRIVE_CHECK = 2.0       # while someone drives, panic and the house's state are read this often (not every --check)
 LIVE_OFF = "live.off"   # the live switch, in the state directory (not under house/: it outlives `house down`)
 REFUSED = 4
@@ -75,6 +78,46 @@ def views_of(items: list) -> list[tuple[int, str, str]]:
     return sorted(out)
 
 
+class KeyChannel:
+    """#172: one long-lived `kubectl exec -i` into a robot's pod. Each line written on its stdin is one held set (JSON); the pod's shell
+    writes it to /tmp/drive (a new file, renamed: the brain never reads half of it). The JSON goes on stdin, never in a command line."""
+
+    SCRIPT = 'while IFS= read -r l; do printf "%s\\n" "$l" > /tmp/drive.new && mv /tmp/drive.new /tmp/drive; done'
+
+    def __init__(self, kc: str, pod: str, popen=subprocess.Popen):
+        try:
+            self.p = popen([kc, "exec", "-i", "-n", HOUSE, pod, "--", "sh", "-c", self.SCRIPT], stdin=subprocess.PIPE,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+        except OSError:
+            self.p = None
+
+    def alive(self) -> bool:
+        return self.p is not None and self.p.poll() is None
+
+    def send(self, line: str) -> bool:
+        if not self.alive():
+            return False
+        try:
+            self.p.stdin.write(line.replace("\n", " ") + "\n")
+            self.p.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def close(self) -> None:
+        if self.p is not None:
+            try:
+                self.p.stdin.close()
+            except (OSError, ValueError):
+                pass
+            try:
+                self.p.terminate()
+                self.p.wait(timeout=3)
+            except (OSError, subprocess.TimeoutExpired):
+                self.p.kill()
+            self.p = None
+
+
 class Streamer:
     def __init__(self, a, fetch=None, gate=None, players=None, post=None, sleep=time.sleep, clock=time.monotonic, views=None,
                  get=None, hand=None, house_open=None):
@@ -97,6 +140,11 @@ class Streamer:
         self.sent = self.failed = 0
         self.driven: dict[str, tuple[tuple, float]] = {}   # #122: robot -> (keys written, when), so only changes and refreshes go out
         self.drive_open = self.drive_said_open = False
+        self.drive_holds, self.drive_version = False, None   # #172: whether the page holds the pull, and the version it last said
+        self.channels: dict[str, "KeyChannel"] = {}
+        self.hand_lock = threading.Lock()   # the drive thread and the frame loop (which lets go at once on a stop) both hand keys
+        self.blocked = None
+        self.drive_error: str | None = None
         self.drive_pulled = -1e18
 
     # --- the host -------------------------------------------------------------------------------------------------------
@@ -155,10 +203,25 @@ class Streamer:
         return r.returncode == 0 and r.stdout.strip() == "yes"
 
     def _hand(self, robot: str, keys: list) -> bool:
-        """#122: the keys a visitor holds, into that robot's pod (/tmp/drive, which its brain reads): one `kubectl exec -i`, the JSON on
-        stdin (never in the command line). Only the house's robots, only keys of the list."""
+        """#122: the keys a visitor holds, into that robot's pod (/tmp/drive, which its brain reads). #172: through one long-lived channel
+        per robot (KeyChannel: one `kubectl exec -i`, a line per held set on its stdin), not an exec per change (0.7-1.2 s each); a channel
+        that broke is opened again once, and a one-off exec is the last resort. Only the house's robots, only keys of the list."""
+        with self.hand_lock:
+            return self._hand_locked(robot, keys)
+
+    def _hand_locked(self, robot: str, keys: list) -> bool:
         pod = DRIVE_ROBOTS[robot]
         body = json.dumps({"hold": [k for k in keys if k in DRIVE_KEYS]})
+        for _ in range(2):
+            ch = self.channels.get(robot)
+            if ch is None or not ch.alive():
+                if ch is not None:
+                    ch.close()
+                ch = self.channels[robot] = KeyChannel(str(Path(self.a.mesh).parent / "kc"), pod)
+            if ch.send(body):
+                return True
+            ch.close()
+            self.channels.pop(robot, None)
         try:
             r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "exec", "-i", "-n", HOUSE, pod, "--", "sh", "-c",
                                 "cat > /tmp/drive.new && mv /tmp/drive.new /tmp/drive"], input=body, capture_output=True, text=True,
@@ -168,11 +231,11 @@ class Streamer:
         return r.returncode == 0
 
     # --- the page -------------------------------------------------------------------------------------------------------
-    def _get(self, path: str) -> tuple[int, dict | None]:
+    def _get(self, path: str, timeout: float = 10) -> tuple[int, dict | None]:
         req = urllib.request.Request(self.a.url.rstrip("/") + path, method="GET", headers={"Authorization": f"Bearer {self.token}"})
         ctx = ssl.create_default_context(cafile=self.a.cacert) if self.a.url.startswith("https://") else None
         try:
-            with urllib.request.urlopen(req, timeout=10, context=ctx) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
                 return r.status, json.loads(r.read(65536) or b"null")
         except urllib.error.HTTPError as e:
             return e.code, None
@@ -207,15 +270,23 @@ class Streamer:
         if not open_ and not self.drive_said_open:
             return
         now = self.clock()
-        if open_ and now - self.drive_pulled < DRIVE_PULL:
+        if open_ and not self.drive_holds and now - self.drive_pulled < DRIVE_PULL:
             return
         self.drive_pulled = now
-        code, body = self.get(f"/api/v1/live/drive/state?open={1 if open_ else 0}")
+        path = f"/api/v1/live/drive/state?open={1 if open_ else 0}"
+        if open_ and self.drive_holds and self.drive_version is not None:   # #172: held until the keys change
+            wait = DRIVE_WAIT_HELD if any(k for k, _ in self.driven.values()) else DRIVE_WAIT_IDLE
+            path += f"&wait={wait:g}&since={self.drive_version}"
+        code, body = self.get(path)
         if code == 401:
             raise Stop("the page refused the stream token")
         robots = body.get("robots") if code == 200 and isinstance(body, dict) else None
         if not isinstance(robots, dict):
             robots = None
+        if code == 200 and isinstance(body, dict):   # a page that answers with a version holds the pull (#172); an older one does not
+            v = body.get("version")
+            self.drive_holds, self.drive_version = isinstance(v, int), (v if isinstance(v, int) else None)
+        now = self.clock()
         if open_:
             if robots is None:   # the page did not answer well this time: keys stay as written; the robot drops them after 1.5 s
                 return
@@ -237,6 +308,21 @@ class Streamer:
             if had is None or had[0] != keys or (keys and now - had[1] >= DRIVE_REFRESH):
                 if self.hand(robot, list(keys)):
                     self.driven[robot] = (keys, now)
+
+    def _drive_loop(self) -> None:
+        """#172: the drive pull in its own thread; a refused token stops the streamer (through drive_error, read by the main loop)."""
+        while not self.stopping:
+            try:
+                before = self.drive_pulled
+                self.drive_step(self.drive_open and not self.blocked)
+                if self.drive_pulled == before:   # nothing asked (closed and said, or a page that does not hold): do not spin
+                    time.sleep(0.25)
+            except Stop as e:
+                self.drive_error = str(e)
+                return
+            except Exception as e:   # noqa: BLE001: the frames go on; driving is tried again
+                print(f"streamer: driving: {e}", file=sys.stderr)
+                time.sleep(1)
 
     # --- the loop -------------------------------------------------------------------------------------------------------
     def step(self, only: set | None = None) -> None:
@@ -266,6 +352,8 @@ class Streamer:
         next_check = 0.0
         blocked = None
         tick = 0
+        drive = None
+        self.stopping = False
         try:
             while True:
                 now = self.clock()
@@ -284,7 +372,16 @@ class Streamer:
                 if self.driven and (Path(self.a.state) / LIVE_OFF).exists():   # the switch is local: read on every tick while driven
                     blocked = "the live switch is off"
                     self.offline(blocked)
-                self.drive_step(self.drive_open and not blocked)
+                self.blocked = blocked
+                if blocked and self.driven:   # a stop reaches the robots now, not when the drive thread's held pull comes back
+                    for robot in list(self.driven):
+                        self.hand(robot, [])
+                    self.driven.clear()
+                if self.drive_error:
+                    raise Stop(self.drive_error)
+                if drive is None:   # #172: driving in its own thread, so a slow pull or exec never holds the frames back
+                    drive = threading.Thread(target=self._drive_loop, daemon=True)
+                    drive.start()
                 # only a robot with keys held now goes faster, and only while the page's 8 pushes a second hold it (3 views: 2 + 2 + 4)
                 driven = {r for r, (k, _) in self.driven.items() if k} if len(self.shown) <= 3 else set()
                 if not blocked:   # #122: a driven robot's view at 4 frames a second, the others at --fps (L5)
@@ -300,6 +397,9 @@ class Streamer:
             print(f"streamer: {e}", file=sys.stderr)
             return REFUSED
         finally:
+            self.stopping = True
+            for ch in self.channels.values():
+                ch.close()
             for t in self.taps.values():
                 t.close()
 

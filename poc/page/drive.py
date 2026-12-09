@@ -58,6 +58,8 @@ class Drive:
         self.cfg = {**DRIVE_DEFAULTS, **(cfg or {})}
         self.clock = clock
         self.lock = threading.Lock()
+        self.changed = threading.Condition(self.lock)   # #172: the host's long pull wakes on a change, not on a timer
+        self.version = 0
         self.sessions: dict[str, dict] = {}   # sha256(token) -> {robot, origin, started, until, last_key, hold, held_at, inputs}
         self.claims: dict[str, list[float]] = {}
         self.open_at: float | None = None      # when the host last said "open"
@@ -130,7 +132,10 @@ class Drive:
             if len(s["inputs"]) >= self.cfg["drive_inputs_per_second"]:
                 raise DriveRefusal(429, "rate", "too many key updates a second", 1)
             s["inputs"].append(now)
-            s["hold"], s["held_at"] = sorted(set(keys)), now
+            new = sorted(set(keys))
+            if new != s["hold"]:
+                self._bump()
+            s["hold"], s["held_at"] = new, now
             if keys:
                 s["last_key"] = now
             return self._status(s, now)
@@ -151,6 +156,7 @@ class Drive:
             s = self._session(token, origin, now)
             self.sessions = {k: v for k, v in self.sessions.items() if v is not s}
             self.ended[origin] = now
+            self._bump()
 
     def status(self, token, origin: str) -> dict:
         now = self.clock()
@@ -168,11 +174,14 @@ class Drive:
             return {"open": open_, "robots": list(ROBOTS), "busy": busy, "keys": list(DRIVE_KEYS), "session": mine}
 
     # --- the host ------------------------------------------------------------------------------------------------------
-    def state(self, open_: bool) -> dict:
+    def state(self, open_: bool, wait: float = 0, since: int | None = None, with_version: bool = False):
         """The streamer's pull: it says whether driving is open; the answer is what it hands to the robots, each driven robot's keys held
-        now (fresh only), nothing about who drives."""
-        now = self.clock()
+        now (fresh only), nothing about who drives. #172: with `wait` and the `since` version it last saw, the pull is held open until the
+        keys change or `wait` seconds pass (at most 10), so a key reaches the host as soon as it is pressed, not at the next poll."""
         with self.lock:
+            if wait > 0 and since is not None and since == self.version and open_:
+                self.changed.wait(timeout=min(float(wait), 10.0))
+            now = self.clock()
             self.pulls = [t for t in self.pulls if now - t < 1.0]
             if len(self.pulls) >= self.cfg["drive_state_per_second"]:
                 raise DriveRefusal(429, "rate", "at most %d pulls a second" % self.cfg["drive_state_per_second"], 1)
@@ -186,7 +195,12 @@ class Drive:
             for s in self.sessions.values():
                 fresh = now - s["held_at"] <= self.cfg["drive_hold_seconds"]
                 out[s["robot"]] = {"hold": s["hold"] if fresh else [], "left": int(s["until"] - now)}
-            return out
+            return (out, self.version) if with_version else out   # the version under the same lock: no change slips between
+
+    def _bump(self) -> None:
+        """Under the lock: something the host hands over changed; wake its long pull."""
+        self.version += 1
+        self.changed.notify_all()
 
     def _open(self, now: float) -> bool:
         return self.open_at is not None and now - self.open_at <= self.cfg["drive_open_seconds"]
@@ -197,6 +211,7 @@ class Drive:
             n = len(self.sessions)
             self._end(self.sessions.values(), self.clock())
             self.sessions, self.open_at = {}, None
+            self._bump()
             return n
 
     # --- inside ----------------------------------------------------------------------------------------------------------

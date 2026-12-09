@@ -113,6 +113,35 @@ class DriveAlone(unittest.TestCase):
         self.assertFalse(d.status(None, "1.1.1.1")["open"], "the page does not show the drive section")
 
 
+class LongPull(unittest.TestCase):
+    """#172: the host's pull is held until the keys change (or `wait` passes), so a key reaches the host at once."""
+
+    def test_a_change_wakes_the_pull_and_no_change_waits_it_out(self):
+        import time as _t
+        d = drivemod.Drive({"drive_rest_seconds": 0, "drive_state_per_second": 10 ** 6})
+        d.state(True)
+        tok, _ = d.claim("1.1.1.1", "robot-a", True)
+        _, v = d.state(True, with_version=True)
+        out = {}
+        def pull():
+            t0 = _t.monotonic()
+            out["robots"], out["v"] = d.state(True, wait=5, since=v, with_version=True)
+            out["took"] = _t.monotonic() - t0
+        th = threading.Thread(target=pull)
+        th.start()
+        _t.sleep(0.2)
+        d.hold(tok, "1.1.1.1", ["up"])
+        th.join(3)
+        self.assertLess(out["took"], 1.0, "woken by the change, not by the 5 s wait")
+        self.assertEqual(out["robots"]["robot-a"]["hold"], ["up"])
+        self.assertGreater(out["v"], v)
+        t0 = _t.monotonic()
+        d.state(True, wait=0.4, since=out["v"])
+        self.assertGreaterEqual(_t.monotonic() - t0, 0.35, "nothing changed: it waited")
+        d.hold(tok, "1.1.1.1", ["up"])                              # the same set again: no change, no wake
+        self.assertEqual(d.state(True, with_version=True)[1], out["v"])
+
+
 class DrivePage(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="drive-test-"))
@@ -249,6 +278,12 @@ class DrivePage(unittest.TestCase):
         self.assertEqual(self.claim("robot-b", challenge=c)[2]["error"], "one-each")
         self.page.drive.cut(); self.page.drive.ended.clear(); self.on_air()
         self.assertEqual(self.claim("robot-b", challenge=c)[0], 201, "the refused claim did not spend the puzzle")
+
+    def test_the_page_answers_a_version_and_refuses_a_bad_wait(self):
+        code, _, body = self.http("GET", "/api/v1/live/drive/state?open=1&wait=0.1&since=999", headers={"Authorization": "Bearer " + STREAM})
+        self.assertEqual(code, 200)
+        self.assertIsInstance(body["version"], int)
+        self.assertEqual(self.http("GET", "/api/v1/live/drive/state?open=1&wait=x", headers={"Authorization": "Bearer " + STREAM})[0], 400)
 
     def test_lv17_release_lets_go_at_once(self):
         _, h, _ = self.claim()
