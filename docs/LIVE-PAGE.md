@@ -148,11 +148,22 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
 
-**Choosing.** `HOUSE_BRAIN_A` and `HOUSE_BRAIN_B` (`reflex`, `pattern` or `random`; `reflex` when unset) at `mesh host house start`, which
-makes a robot that is missing; to change one, delete its pod (`doom-bot-a`) and start again. Under `live auto`, set them in its unit's
-environment. The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
+**Choosing (#129).** `poc/brains.yaml` names the profiles (level, perception, decision, frames a second) and which robot plays which;
+`poc/brains.py check` reads it strictly (an unknown key, a profile the brain does not run yet, a robot that is not the house's, or a level
+that would need a GPU is refused). The host changes a robot's brain without editing the file:
+
+```bash
+./mesh host bots                         # ROBOT PROFILE LEVEL POD RUNS NOW F/D LOG F/D FROM
+./mesh host bot-profile robot-b reflex   # kept in the game's state; only robot-b starts again with it, robot-a plays on
+```
+
+The effective profile is `HOUSE_BRAIN_A` / `HOUSE_BRAIN_B` when set at `mesh host house start` (the lab uses them), else the host's
+choice, else the file's. The host console has the same: `GET /api/v1/bots` and the verb `bot-profile` (a click to confirm); the public
+panel shows only counts: `house_robots` and `house_robots_seeing` (those whose brain reads its own screen). `NOW F/D` is the current
+session's frags and deaths, the server's own count (its playerlist); `LOG F/D` counts the obituaries in the server log's last 2 MB.
+The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
 of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
-(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits, 0 ticks driven`). Not yet: chasing items, the file, API and panel for profiles (#129).
+(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits, 0 ticks driven`). Not yet: chasing items, the map (#131).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
 frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).

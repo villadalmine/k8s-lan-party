@@ -82,6 +82,10 @@ REGISTRY: dict[str, Action] = {a.verb: a for a in (
     # the live page's switch (#119): off takes the house match off the public page and keeps it off; the match and the demo keep running
     Action("live-on", "mesh host live on", {}, confirm="click", timeout_seconds=60,
            summary="let the house match stream to the public page again (players in the house are broadcast)"),
+    Action("bot-profile", "mesh host bot-profile {robot} {profile}",
+           {"robot": {"enum": ["robot-a", "robot-b"]}, "profile": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$"}},
+           ("robot", "profile"), "click", timeout_seconds=180,
+           summary="#129: the brain a house robot plays with (a profile of poc/brains.yaml); that robot alone starts again"),
     Action("live-off", "mesh host live off", {}, timeout_seconds=60,
            summary="take the house match off the public page and keep it off; the match and the demo keep running"),
     Action("invite", "mesh host invite {name} --ttl {ttl} --trust {trust}",

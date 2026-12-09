@@ -32,7 +32,8 @@ BASH = shutil.which("bash")
 
 def sample(verb: str) -> dict:
     a = actions.REGISTRY[verb]
-    return {k: ("bob" if k == "b" else "ana") for k in a.required}
+    return {k: (a.params[k]["enum"][0] if "enum" in a.params.get(k, {}) else "reflex" if k == "profile" else "bob" if k == "b" else "ana")
+            for k in a.required}
 
 
 @unittest.skipUnless(LINUX and BASH, "the daemon needs Linux (SO_PEERCRED) and bash")

@@ -75,6 +75,10 @@ class Fake:
             return None
         if a == ["host", "party", "list", "--read-only", "--json"] and "parties" not in self.down:
             return j(self.parties)
+        if a == ["host", "bots", "--json", "--no-log", "--read-only"] and "bots" not in self.down:
+            # robot-b's chosen profile sees (level 1) but its pod still runs pattern: it is not counted as seeing
+            return json.dumps([{"robot": "robot-a", "level": 1, "runs_level": 1, "pod": "running"},
+                               {"robot": "robot-b", "level": 1, "runs_level": 0, "pod": "running"}])
         if a == ["host", "expiries", "--json", "--read-only"] and "expiries" not in self.down:
             return self.expiries
         if a == ["host", "admission-metrics", "--read-only"] and "metrics" not in self.down:
@@ -97,7 +101,7 @@ class Snapshot(unittest.TestCase):
             "player_namespaces": 2, "house_open": True,
             "wireguard": True, "node_encryption": False, "mutual_auth": True,
             "parties_active": 1, "parties_waiting": 1, "house_players": 1,
-            "admitted_total": 5, "expelled_total": 2, "refused_total": 1, "soonest_expiry_hours": 50})
+            "admitted_total": 5, "expelled_total": 2, "refused_total": 1, "soonest_expiry_hours": 50, "house_robots": 2, "house_robots_seeing": 1})
         self.assertEqual(sorted(f), sorted(panelspec.FIELDS), "the fake answers everything: every field is filled")
         for a in self.fake.calls:
             self.assertFalse({"apply", "create", "delete", "patch", "label", "annotate", "edit", "replace", "scale"} & set(a), a)

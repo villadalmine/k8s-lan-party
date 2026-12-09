@@ -218,6 +218,14 @@ def snapshot(r: Reader) -> dict:
         f["house_players"] = len({p.get("peer") if p.get("player") == "house" else p.get("player") for p in rows
                                   if isinstance(p, dict) and "house" in (p.get("player"), p.get("peer")) and st(p).startswith("active")}
                                  - {"house", "watch-host"})
+    bots = r.run([r.mesh, "host", "bots", "--json", "--no-log", "--read-only"], 60)   # #129: counts only; no server log is read
+    try:
+        rows = [x for x in json.loads(bots) if isinstance(x, dict) and x.get("pod") == "running"] if bots else None
+    except (ValueError, TypeError):
+        rows = None
+    if rows is not None:
+        f["house_robots"] = len(rows)
+        f["house_robots_seeing"] = sum(1 for x in rows if isinstance(x.get("runs_level"), int) and x["runs_level"] >= 1)   # what runs
     exp = r.run([r.mesh, "host", "expiries", "--json", "--read-only"], 60)   # #162: certificates only (a lease ending is the pool working)
     try:
         ends = [x["left_seconds"] for x in json.loads(exp) if isinstance(x, dict) and x.get("kind") in ("node", "ca")
