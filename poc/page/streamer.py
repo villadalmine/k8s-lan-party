@@ -40,6 +40,7 @@ DRIVE_ROBOTS = {"robot-a": "doom-bot-a", "robot-b": "doom-bot-b"}
 DRIVE_REFRESH = 0.5     # a held set is written again this often: the robot lets go of keys older than 1.5 s
 DRIVE_PULL = 0.5        # a page that does not hold the pull (no `version` in its answer) is asked at most this often
 DRIVE_WAIT_IDLE = 8.0   # #172: the page holds the pull open until the keys change, or this long (under Caddy's 15 s answer timeout)
+DRIVE_GAP = 0.3         # #172: at least this between two pulls even from a holding page (its limit: 4 pulls a second)
 DRIVE_WAIT_HELD = 0.5   # while keys are held the pull comes back this often anyway: the robot's file is refreshed (fresh = 1.5 s)
 DRIVE_CHECK = 2.0       # while someone drives, panic and the house's state are read this often (not every --check)
 LIVE_OFF = "live.off"   # the live switch, in the state directory (not under house/: it outlives `house down`)
@@ -112,7 +113,7 @@ class KeyChannel:
                 pass
             try:
                 self.p.terminate()
-                self.p.wait(timeout=3)
+                self.p.wait(timeout=0.5)
             except (OSError, subprocess.TimeoutExpired):
                 self.p.kill()
             self.p = None
@@ -142,7 +143,7 @@ class Streamer:
         self.drive_open = self.drive_said_open = False
         self.drive_holds, self.drive_version = False, None   # #172: whether the page holds the pull, and the version it last said
         self.channels: dict[str, "KeyChannel"] = {}
-        self.hand_lock = threading.Lock()   # the drive thread and the frame loop (which lets go at once on a stop) both hand keys
+        self.hand_lock = threading.RLock()   # also guards driven and channels, shared by the two threads   # the drive thread and the frame loop (which lets go at once on a stop) both hand keys
         self.blocked = None
         self.drive_error: str | None = None
         self.drive_pulled = -1e18
@@ -206,12 +207,14 @@ class Streamer:
         """#122: the keys a visitor holds, into that robot's pod (/tmp/drive, which its brain reads). #172: through one long-lived channel
         per robot (KeyChannel: one `kubectl exec -i`, a line per held set on its stdin), not an exec per change (0.7-1.2 s each); a channel
         that broke is opened again once, and a one-off exec is the last resort. Only the house's robots, only keys of the list."""
-        with self.hand_lock:
-            return self._hand_locked(robot, keys)
-
-    def _hand_locked(self, robot: str, keys: list) -> bool:
         pod = DRIVE_ROBOTS[robot]
         body = json.dumps({"hold": [k for k in keys if k in DRIVE_KEYS]})
+        with self.hand_lock:
+            if self._hand_locked(robot, pod, body):
+                return True
+        return self._hand_once(pod, body)   # outside the lock: a slow exec never holds a stop or the frames back
+
+    def _hand_locked(self, robot: str, pod: str, body: str) -> bool:
         for _ in range(2):
             ch = self.channels.get(robot)
             if ch is None or not ch.alive():
@@ -222,6 +225,9 @@ class Streamer:
                 return True
             ch.close()
             self.channels.pop(robot, None)
+        return False
+
+    def _hand_once(self, pod: str, body: str) -> bool:
         try:
             r = subprocess.run([str(Path(self.a.mesh).parent / "kc"), "exec", "-i", "-n", HOUSE, pod, "--", "sh", "-c",
                                 "cat > /tmp/drive.new && mv /tmp/drive.new /tmp/drive"], input=body, capture_output=True, text=True,
@@ -270,12 +276,14 @@ class Streamer:
         if not open_ and not self.drive_said_open:
             return
         now = self.clock()
-        if open_ and not self.drive_holds and now - self.drive_pulled < DRIVE_PULL:
+        if open_ and now - self.drive_pulled < (DRIVE_GAP if self.drive_holds else DRIVE_PULL):
             return
         self.drive_pulled = now
         path = f"/api/v1/live/drive/state?open={1 if open_ else 0}"
         if open_ and self.drive_holds and self.drive_version is not None:   # #172: held until the keys change
-            wait = DRIVE_WAIT_HELD if any(k for k, _ in self.driven.values()) else DRIVE_WAIT_IDLE
+            with self.hand_lock:
+                held = any(k for k, _ in self.driven.values())
+            wait = DRIVE_WAIT_HELD if held else DRIVE_WAIT_IDLE
             path += f"&wait={wait:g}&since={self.drive_version}"
         code, body = self.get(path)
         if code == 401:
@@ -286,6 +294,8 @@ class Streamer:
         if code == 200 and isinstance(body, dict):   # a page that answers with a version holds the pull (#172); an older one does not
             v = body.get("version")
             self.drive_holds, self.drive_version = isinstance(v, int), (v if isinstance(v, int) else None)
+        else:   # refused, down, rate-limited: back to the plain poll (DRIVE_PULL apart), never a tight loop of requests
+            self.drive_holds, self.drive_version = False, None
         now = self.clock()
         if open_:
             if robots is None:   # the page did not answer well this time: keys stay as written; the robot drops them after 1.5 s
@@ -297,17 +307,20 @@ class Streamer:
                 for r, x in (robots or {}).items() if r in DRIVE_ROBOTS and isinstance(x, dict) and isinstance(x.get("hold") or [], list)}
         if robots is None:
             want = {}
-        for robot in DRIVE_ROBOTS:
-            keys = want.get(robot)
-            had = self.driven.get(robot)
-            if keys is None:
-                if had is not None and had[0]:
-                    self.hand(robot, [])
-                self.driven.pop(robot, None)
-                continue
-            if had is None or had[0] != keys or (keys and now - had[1] >= DRIVE_REFRESH):
-                if self.hand(robot, list(keys)):
-                    self.driven[robot] = (keys, now)
+        with self.hand_lock:
+            if self.blocked:   # a stop came while this pull was out: the frame loop let go already; never hand keys again
+                want = {}
+            for robot in DRIVE_ROBOTS:
+                keys = want.get(robot)
+                had = self.driven.get(robot)
+                if keys is None:
+                    if had is not None and had[0]:
+                        self.hand(robot, [])
+                    self.driven.pop(robot, None)
+                    continue
+                if had is None or had[0] != keys or (keys and now - had[1] >= DRIVE_REFRESH):
+                    if self.hand(robot, list(keys)):
+                        self.driven[robot] = (keys, now)
 
     def _drive_loop(self) -> None:
         """#172: the drive pull in its own thread; a refused token stops the streamer (through drive_error, read by the main loop)."""
@@ -372,18 +385,20 @@ class Streamer:
                 if self.driven and (Path(self.a.state) / LIVE_OFF).exists():   # the switch is local: read on every tick while driven
                     blocked = "the live switch is off"
                     self.offline(blocked)
-                self.blocked = blocked
-                if blocked and self.driven:   # a stop reaches the robots now, not when the drive thread's held pull comes back
-                    for robot in list(self.driven):
-                        self.hand(robot, [])
-                    self.driven.clear()
+                with self.hand_lock:
+                    self.blocked = blocked
+                    if blocked and self.driven:   # a stop reaches the robots now, not when the drive thread's held pull comes back
+                        for robot in list(self.driven):
+                            self.hand(robot, [])
+                        self.driven.clear()
                 if self.drive_error:
                     raise Stop(self.drive_error)
                 if drive is None:   # #172: driving in its own thread, so a slow pull or exec never holds the frames back
                     drive = threading.Thread(target=self._drive_loop, daemon=True)
                     drive.start()
                 # only a robot with keys held now goes faster, and only while the page's 8 pushes a second hold it (3 views: 2 + 2 + 4)
-                driven = {r for r, (k, _) in self.driven.items() if k} if len(self.shown) <= 3 else set()
+                with self.hand_lock:
+                    driven = {r for r, (k, _) in self.driven.items() if k} if len(self.shown) <= 3 else set()
                 if not blocked:   # #122: a driven robot's view at 4 frames a second, the others at --fps (L5)
                     if not driven or tick % max(1, round(4 * period)) == 0:
                         self.step()
@@ -398,8 +413,12 @@ class Streamer:
             return REFUSED
         finally:
             self.stopping = True
-            for ch in self.channels.values():
-                ch.close()
+            if drive is not None:
+                drive.join(timeout=12)   # a held pull comes back within its wait (at most 10 s)
+            with self.hand_lock:
+                for ch in list(self.channels.values()):
+                    ch.close()
+                self.channels.clear()
             for t in self.taps.values():
                 t.close()
 

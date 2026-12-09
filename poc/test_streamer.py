@@ -304,10 +304,34 @@ class FastDrive(Base):
         s = self.make(None, get=lambda path: asked.append(path) or answers.pop(0), hand=lambda r, k: True, house_open=lambda: True)
         s.drive_step(True)
         self.assertNotIn("wait=", asked[0], "the first pull learns whether the page holds")
-        s.drive_step(True)                                   # no clock advance: a holding page is asked again at once
+        self.t[0] += 0.1
+        s.drive_step(True)
+        self.assertEqual(len(asked), 1, "at least DRIVE_GAP between pulls: the page's limit is 4 a second")
+        self.t[0] += st.DRIVE_GAP + 0.01                     # less than DRIVE_PULL: a holding page is asked sooner
+        s.drive_step(True)
         self.assertIn("wait=8&since=3", asked[1], "idle: a long wait")
+        self.t[0] += st.DRIVE_GAP + 0.01
         s.drive_step(True)
         self.assertIn("wait=0.5&since=4", asked[2], "keys held: back every half second to keep the robot's file fresh")
+
+    def test_a_failed_pull_falls_back_to_the_plain_poll_and_a_stop_is_never_undone(self):
+        asked = []
+        answers = [(200, {"robots": {}, "version": 3}), (0, None)]
+        s = self.make(None, get=lambda path: asked.append(path) or answers.pop(0), hand=lambda r, k: True, house_open=lambda: True)
+        s.drive_step(True)
+        self.t[0] += st.DRIVE_GAP + 0.01
+        s.drive_step(True)
+        self.assertFalse(s.drive_holds, "a failed pull: no more held pulls")
+        self.t[0] += st.DRIVE_GAP + 0.01
+        s.drive_step(True)
+        self.assertEqual(len(asked), 2, "after a failure: DRIVE_PULL apart, not a tight loop")
+        handed = []
+        s2 = self.make(None, get=lambda path: (200, {"robots": {"robot-a": {"hold": ["up"]}}, "version": 5}),
+                       hand=lambda r, k: handed.append((r, k)) or True, house_open=lambda: True)
+        s2.blocked = "panic"                                 # the stop came while the pull was out
+        s2.drive_step(True)
+        self.assertNotIn(("robot-a", ["up"]), handed)
+        self.assertEqual(s2.driven, {})
 
     def test_an_older_page_without_a_version_is_polled_as_before(self):
         asked = []
