@@ -36,10 +36,13 @@ KINDS = {
     "start": {1: "player 1 start", 2: "player 2 start", 3: "player 3 start", 4: "player 4 start", 11: "deathmatch start"},
 }
 KIND_OF = {t: (k, name) for k, types in KINDS.items() for t, name in types.items()}
-# LINEDEF specials (Doom's): doors a player opens (manual, or by walking or shooting), and lifts
-DOORS = {1, 2, 3, 4, 16, 26, 27, 28, 29, 31, 32, 33, 34, 42, 46, 50, 61, 63, 75, 76, 86, 90, 103, 105, 106, 107, 108, 109, 110, 111, 112,
-         113, 114, 115, 116, 117, 118, 133, 134, 135, 136, 137}
-LIFTS = {10, 21, 62, 88, 120, 121, 122, 123}
+# LINEDEF specials (Doom's). Manual doors: the door is the sector on the line's back side. Remote doors (walk, switch, gun): the
+# sectors with the line's tag. Close-only specials (3, 42, 50, 75, 107, 110, 113, 116) open nothing and are left out. Keyed doors
+# (26-28, 32-34, 99, 133-137) count as open: no key logic yet.
+MANUAL_DOORS = {1, 26, 27, 28, 31, 32, 33, 34, 117, 118}
+REMOTE_DOORS = {2, 4, 16, 29, 46, 61, 63, 76, 86, 90, 99, 103, 105, 106, 108, 109, 111, 112, 114, 115, 133, 134, 135, 136, 137}
+DOORS = MANUAL_DOORS | REMOTE_DOORS
+LIFTS = {10, 21, 53, 62, 87, 88, 120, 121, 122, 123}
 IMPASSABLE = 0x0001
 
 
@@ -85,6 +88,8 @@ class Map:
         lp = lumps(data, mapname)
         self.name = mapname
         self.vertexes = records(lp["VERTEXES"], "<hh")
+        if not self.vertexes or not lp["LINEDEFS"] or not lp["SECTORS"]:
+            raise WadError(f"{mapname} has no vertexes, lines or sectors")
         self.things = [{"x": x, "y": y, "angle": a, "type": t, "flags": f} for x, y, a, t, f in records(lp["THINGS"], "<hhhhh")]
         self.sides = [{"sector": s} for *_, s in records(lp["SIDEDEFS"], "<hh8s8s8sh")]
         self.sectors = [{"floor": fl, "ceiling": ce, "special": sp, "tag": tg} for fl, ce, _, _, _, sp, tg in records(lp["SECTORS"], "<hh8s8shhh")]
@@ -95,7 +100,7 @@ class Map:
                 raise WadError("a line names a vertex that does not exist")
             sec = []
             for side in (right, left):
-                if side == -1 or side == 0xFFFF:
+                if side == -1:   # no side (0xFFFF read as signed); indices past 32767 read negative and are refused below
                     sec.append(None)
                 elif 0 <= side < ns and 0 <= self.sides[side]["sector"] < nsec:
                     sec.append(self.sides[side]["sector"])
@@ -105,11 +110,10 @@ class Map:
         # a sector a door line opens: the sector on the line's back side (Doom's manual doors), or the tagged ones (remote doors)
         self.door_sectors = set()
         for ln in self.lines:
-            if ln["special"] in DOORS:
-                if ln["back"] is not None:
-                    self.door_sectors.add(ln["back"])
-                if ln["tag"]:
-                    self.door_sectors.update(i for i, s in enumerate(self.sectors) if s["tag"] == ln["tag"])
+            if ln["special"] in MANUAL_DOORS and ln["back"] is not None:
+                self.door_sectors.add(ln["back"])
+            elif ln["special"] in REMOTE_DOORS and ln["tag"]:
+                self.door_sectors.update(i for i, s in enumerate(self.sectors) if s["tag"] == ln["tag"])
         self.lift_sectors = {i for ln in self.lines if ln["special"] in LIFTS and ln["tag"] for i, s in enumerate(self.sectors) if s["tag"] == ln["tag"]}
         self.edges = self._edges()
         self.centres = self._centres()
@@ -123,8 +127,19 @@ class Map:
         return out
 
     def doors(self) -> list[dict]:
-        return [{"line": i, "special": ln["special"], "sector": ln["back"], "x": self.mid(i)[0], "y": self.mid(i)[1]}
-                for i, ln in enumerate(self.lines) if ln["special"] in DOORS]
+        """One entry per door: a door sector, with the lines that open it (a manual door has one on each face)."""
+        out: dict[int, dict] = {}
+        for i, ln in enumerate(self.lines):
+            if ln["special"] in MANUAL_DOORS and ln["back"] is not None:
+                targets = [ln["back"]]
+            elif ln["special"] in REMOTE_DOORS and ln["tag"]:
+                targets = [k for k, s in enumerate(self.sectors) if s["tag"] == ln["tag"]]
+            else:
+                continue
+            for sec in targets:
+                d = out.setdefault(sec, {"sector": sec, "lines": [], "special": ln["special"]})
+                d["lines"].append(i)
+        return sorted(out.values(), key=lambda d: d["sector"])
 
     def mid(self, i: int) -> tuple[float, float]:
         ln = self.lines[i]
@@ -143,9 +158,16 @@ class Map:
         fa, ca = self._floor_ceiling(a)
         fb, cb = self._floor_ceiling(b)
         room = min(ca, cb) - max(fa, fb) >= HEIGHT
-        if a in self.lift_sectors or b in self.lift_sectors:   # a lift carries a player up or down to its neighbour's floor
-            return room or min(ca, cb) - min(fa, fb) >= HEIGHT
+        if a in self.lift_sectors:   # a lift's floor moves between its top and its lowest neighbour's floor: off it, a step from either
+            low = min(self.sectors[n]["floor"] for n in self._neighbours(a)) if self._neighbours(a) else fa
+            return (fb - fa <= STEP or fb - low <= STEP) and min(ca, cb) - max(min(fa, low), fb) >= HEIGHT
+        if b in self.lift_sectors:   # onto a lift: its top or its bottom within a step
+            low = min(self.sectors[n]["floor"] for n in self._neighbours(b)) if self._neighbours(b) else fb
+            return (fb - fa <= STEP or low - fa <= STEP) and room
         return fb - fa <= STEP and room
+
+    def _neighbours(self, s: int) -> set[int]:
+        return {x for ln in self.lines for x in (ln["front"], ln["back"]) if s in (ln["front"], ln["back"]) and x not in (None, s)}
 
     def _edges(self) -> dict[int, set[int]]:
         e: dict[int, set[int]] = {i: set() for i in range(len(self.sectors))}
@@ -160,6 +182,8 @@ class Map:
         return e
 
     def _centres(self) -> dict[int, tuple[float, float]]:
+        """A sector's waypoint: the mean of its lines' ends (not a true centroid). A sector drawn as several separate pieces is one node:
+        a path may jump between its pieces (MAP15 has four such sectors; its starts stay reachable when they are split)."""
         pts: dict[int, list] = {}
         for ln in self.lines:
             for s in (ln["front"], ln["back"]):
@@ -291,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.json:
             print(json.dumps(s, sort_keys=True))
         else:
-            print(f"{s['map']}: {s['sectors']} sectors, {s['lines']} lines, {s['things']} things, {s['doors']} doors, {s['graph_edges']} graph edges")
+            print(f"{s['map']}: {s['sectors']} sectors, {s['lines']} lines, {s['things']} things, {s['doors']} door(s), {s['graph_edges']} graph edges")
             print("  " + ", ".join(f"{k} {v}" for k, v in sorted(s["by_kind"].items())))
             print(f"  weapons: {', '.join(s['weapons']) or 'none'}")
             print(f"  deathmatch starts: {s['deathmatch_starts']}, reachable from the first: {s['starts_reachable_from_the_first']}")

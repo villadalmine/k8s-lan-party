@@ -53,7 +53,7 @@ def build() -> bytes:
     line((256, 0), (256, 100), 0)                         # A's east wall, south part
     line((256, 100), (256, 156), 0, 2, special=1)         # the door line A|D (special 1: a manual door)
     line((256, 156), (256, 256), 0, 1, flags=1)           # A|B touching, flagged impassable: never an edge
-    line((288, 100), (288, 156), 2, 1, special=1)         # D|B
+    line((288, 156), (288, 100), 1, 2, special=1)         # B|D: a manual door has the door on the line's back side, on each face
     for (p, q) in [((256, 100), (288, 100)), ((256, 156), (288, 156))]:
         line(p, q, 2)
     for (p, q) in [((288, 0), (544, 0)), ((544, 0), (544, 256)), ((288, 256), (544, 256)), ((288, 0), (288, 100)), ((288, 156), (288, 256))]:
@@ -83,7 +83,8 @@ class MapGraph(unittest.TestCase):
         self.assertEqual(self.m.summary()["deathmatch_starts"], 2)
 
     def test_a_door_is_crossed_an_impassable_line_is_not_a_ledge_is_dropped_from_not_climbed(self):
-        self.assertEqual([d["sector"] for d in self.m.doors()], [2, 1])
+        self.assertEqual([(d["sector"], len(d["lines"])) for d in self.m.doors()], [(2, 2)], "one door, opened from both faces")
+        self.assertEqual(self.m.summary()["doors"], 1)
         self.assertIn(2, self.m.edges[0])                   # A -> the door sector: open, though its ceiling is down now
         self.assertNotIn(1, self.m.edges[0])                # A -> B straight: the impassable line
         self.assertIn(0, self.m.edges[3])                   # the ledge -> A: a drop of 64
@@ -108,9 +109,17 @@ class MapGraph(unittest.TestCase):
             self.assertEqual(wadmap.main(["path", "--wad", str(w), "--map", "MAP01", "--from", "10,10", "--to", "500,10", "--json"]), 0)
             self.assertEqual(wadmap.main(["path", "--wad", str(w), "--map", "MAP01", "--from", "10,10", "--to", "100,300"]), 1)
 
+    def test_a_remote_trigger_line_is_not_a_door_and_a_lift_keeps_the_step_limit(self):
+        m = self.m
+        m.lines[0]["special"], m.lines[0]["tag"] = 86, 0          # a walk-over open line with no tag: it opens nothing
+        self.assertEqual([d["sector"] for d in m.doors()], [2])
+        m.lift_sectors = {0}                                       # say room A were a lift at floor 0: the ledge (64 up) stays out of reach
+        self.assertFalse(m.passable(0, 3))
+
     def test_broken_wads_are_refused_not_crashed_on(self):
         good = build()
-        for bad in (b"", b"XWAD" + good[4:], good[:40], wad([("MAP01", b""), ("THINGS", b"\0" * 7)])):
+        empty = wad([("MAP01", b""), ("THINGS", b""), ("LINEDEFS", b""), ("SIDEDEFS", b""), ("VERTEXES", b""), ("SECTORS", b"")])
+        for bad in (b"", b"XWAD" + good[4:], good[:40], wad([("MAP01", b""), ("THINGS", b"\0" * 7)]), empty):
             with self.assertRaises((wadmap.WadError, struct.error)):
                 wadmap.Map(bad, "MAP01")
         with self.assertRaises(wadmap.WadError):

@@ -38,7 +38,7 @@ player has (FreeDM is free software). The server's truth (where everyone is) is 
 - **Idea.** A graph and shortest paths: the same tools as route planning. A* is Dijkstra with a hint that points at the goal.
 - **Analogy.** The building's floor plan, with the doors marked.
 - **For real.** Navigation meshes in game engines, route planners, robots that move around a known building.
-- **MAP15 in numbers** (read inside the robot's own pod, poc-doom DM45): 98 sectors, 469 lines, 40 things, 2 doors, 8 deathmatch
+- **MAP15 in numbers** (read inside the robot's own pod, poc-doom DM45): 98 sectors, 469 lines, 40 things, 1 door (opened from both faces), 8 deathmatch
   starts, all 8 reachable from the first; weapons: shotgun, super shotgun, chaingun, rocket launcher, chainsaw.
 
 ![MAP15 of FreeDM: its walls in black, lines between sectors in grey, the doors in red, the navigation graph as dashed blue lines between
@@ -52,7 +52,8 @@ wadmap.py path --from 1224,264 --to 96,480          # a deathmatch start to the 
 wadmap.py svg --out map15.svg
 ```
 
-**Not yet.** The robot does not use the graph to move yet, and "where am I" from its own screen (the automap) is perception, the
+**Limits.** A waypoint is the mean of a sector's line ends, not its true centre; a sector drawn as separate pieces is one node; a
+locked door counts as open (no key logic). **Not yet.** The robot does not use the graph to move yet, and "where am I" from its own screen (the automap) is perception, the
 next level (#130, v0.13).
 
 ## The next levels
