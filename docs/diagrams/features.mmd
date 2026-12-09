@@ -142,6 +142,7 @@ flowchart LR
     p_poc_poc_doom_sh["poc/poc-doom.sh"]
     p_poc_brains_py["poc/brains.py"]
     p_poc_brains_yaml["poc/brains.yaml"]
+    p_poc_doom_wadmap_py["poc/doom/wadmap.py"]
     p_poc_page_live_py["poc/page/live.py"]
     p_poc_page_drive_py["poc/page/drive.py"]
     p_poc_page_streamer_py["poc/page/streamer.py"]
@@ -318,7 +319,7 @@ flowchart LR
   f_doom --> c_Python_stdlib
   f_doom -.-> p_poc_doom__
   f_doom -.-> p_poc_poc_doom_sh
-  s_poc_doom -->|"DM34-DM38, DM40, DM41, DM44"| f_live_page
+  s_poc_doom -->|"DM34-DM38, DM40, DM41, DM44, DM45"| f_live_page
   f_live_page --> c_Odamex
   f_live_page --> c_FreeDM
   f_live_page --> c_ffmpeg
@@ -326,6 +327,7 @@ flowchart LR
   f_live_page --> c_Python_stdlib
   f_live_page -.-> p_poc_brains_py
   f_live_page -.-> p_poc_brains_yaml
+  f_live_page -.-> p_poc_doom_wadmap_py
   f_live_page -.-> p_poc_page_live_py
   f_live_page -.-> p_poc_page_drive_py
   f_live_page -.-> p_poc_page_streamer_py

@@ -539,6 +539,17 @@ r = {x["robot"]: x for x in json.load(sys.stdin)}
 b = r["robot-b"]
 sys.exit(0 if (b["profile"], b["runs"], b["from"], b["pod"], b["level"]) == ("reflex", "reflex", "the host'"'"'s choice", "running", 1) else 1)' ||
     { echo "mesh host bots: $j"; return 1; }; }
+map_graph() { # #131: inside robot-a's own pod (the image's FreeDM, the file every player has), MAP15 as a graph: its things, doors, the
+  # navigation graph between sectors, every deathmatch start reachable from the first, an A* path to the rocket launcher
+  say host "the map as a graph, read from the WAD inside the robot's own pod: items, doors, which sectors a player can cross, A* paths"
+  local o j; o=$(HouseK exec doom-bot-a -- python3 /usr/local/bin/wadmap.py summary 2>&1) || { echo "$o"; return 1; }
+  printf '%s\n' "$o" | told host "kubectl exec -n house doom-bot-a -- wadmap.py summary"
+  j=$(HouseK exec doom-bot-a -- python3 /usr/local/bin/wadmap.py summary --json) && printf '%s' "$j" | python3 -c 'import json,sys
+s = json.load(sys.stdin)
+sys.exit(0 if s["map"] == "MAP15" and s["deathmatch_starts"] == 8 and s["starts_reachable_from_the_first"] == 8 and
+         "rocket launcher" in s["weapons"] and s["things"] > 0 and s["graph_edges"] > 0 else 1)' || { echo "summary: $j"; return 1; }
+  o=$(HouseK exec doom-bot-a -- python3 /usr/local/bin/wadmap.py path --from 1224,264 --to 96,480 2>&1) || { echo "$o"; return 1; }
+  printf '%s\n' "$o" | told host "kubectl exec -n house doom-bot-a -- wadmap.py path --from 1224,264 --to 96,480   (a start to the rocket launcher)"; }
 house_up() { # LV08: house is the host's like watch-host (own node, never the control plane, no credential); its match runs there
   say host "the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows"
   out_has "house: namespace house ready" show host "mesh host house init" "$MESH" host house init &&
@@ -865,6 +876,7 @@ step DM33 "#102: the host stops romero's game server (game stop) and starts it a
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
 step DM40 "#121: the robots' brains: robot-a plays reflex (it reads its own screen) and robot-b the old pattern, as asked; over 5 minutes each robot's CPU and throttling are measured and the frags counted (data, not a condition)" dumped brains
 step DM44 "#129: the host changes robot-b's brain to reflex with mesh host bot-profile: only robot-b starts again, its pod runs reflex and reads its own screen, robot-a is not touched; mesh host bots says so" dumped bot_profile
+step DM45 "#131: inside robot-a's pod, MAP15 read from the WAD as a graph: 8 deathmatch starts, all reachable from the first, the rocket launcher among the weapons, an A* path from a start to it" dumped map_graph
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
