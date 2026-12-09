@@ -534,9 +534,14 @@ def call(method, path, body=None, cookie=None):
     c.request(method, path, None if body is None else json.dumps(body), h)
     r = c.getresponse(); d = r.read(); c.close()
     return r.status, r.getheader("Set-Cookie") or "", json.loads(d) if d else None
-_, _, ch = call("GET", "/api/v1/challenge"); n = 0
-while int.from_bytes(hashlib.sha256(f"{ch['challenge']}:{n}".encode()).digest(), "big") >> (256 - ch["difficulty"]): n += 1
-code, ck, b = call("POST", "/api/v1/live/drive", {"robot": "robot-a", "challenge": ch["challenge"], "nonce": str(n)})
+def claim():
+    _, _, ch = call("GET", "/api/v1/challenge"); n = 0
+    while int.from_bytes(hashlib.sha256(f"{ch['challenge']}:{n}".encode()).digest(), "big") >> (256 - ch["difficulty"]): n += 1
+    return call("POST", "/api/v1/live/drive", {"robot": "robot-a", "challenge": ch["challenge"], "nonce": str(n)})
+code, ck, b = claim()
+if code == 429 and isinstance(b, dict) and b.get("error") == "rest":   # DM41 drove from this address just before: wait out its rest
+    print("the address drove a moment ago (DM41): waiting out the page's rest", file=sys.stderr); time.sleep(125)
+    code, ck, b = claim()
 if code != 201: sys.exit(f"claim: {code} {b}")
 cookie = ck.split(";")[0]
 seen = []   # (time, content) as the watcher reads them
