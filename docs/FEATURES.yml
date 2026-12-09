@@ -303,10 +303,10 @@ features:
       real_world: "A shared service, such as a database or an inference endpoint, that each consumer reaches without reaching the other consumers."
       seen_in: "v0.3.0-poc: petersen cannot reach carmack although both play on romero's server. v0.10.0-poc: the house's robots run a brain that reads their own screen, measured at about 160m of CPU each (poc-doom DM40)."
     proven_by:
-      - {suite: poc-doom, steps: [DM01-DM23]}
+      - {suite: poc-doom, steps: [DM01-DM23, DM45]}
     paths: [poc/doom/*, poc/poc-doom.sh]
     components: [k3s, Cilium, NetworkPolicy, Odamex, FreeDM, ffmpeg, Python stdlib]
-    docs: [docs/DESIGN.md, docs/JOIN.md, docs/PUBLIC-PAGE.md]
+    docs: [docs/DESIGN.md, docs/JOIN.md, docs/PUBLIC-PAGE.md, docs/ROBOT-BRAINS.md]
 
   - id: live-page
     description: the live page (#113, docs/LIVE-PAGE.md) - the house match, the host's own Doom game on its own machine with two robots and whoever accepts the house's party, is shown on /live of the public page; a streamer on the host pushes its spectators' frames (one per robot and one per player who accepted the house, each named by the in-game name it follows (a robot's, or the player's nickname, never the player name), #120) outbound with its own token; the page keeps the last one of each in memory, limits viewers and has no visitor input; panic takes it offline; join and play goes through the ask flow and the player's own console

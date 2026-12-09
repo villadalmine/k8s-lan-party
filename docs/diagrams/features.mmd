@@ -308,7 +308,7 @@ flowchart LR
   f_party -.-> p_poc_watcher_py
   f_party -.-> p_poc_watcher_policy_yaml
   f_party -.-> p_poc_test_watcher_py
-  s_poc_doom -->|"DM01-DM23"| f_doom
+  s_poc_doom -->|"DM01-DM23, DM45"| f_doom
   f_doom --> c_k3s
   f_doom --> c_Cilium
   f_doom --> c_NetworkPolicy
