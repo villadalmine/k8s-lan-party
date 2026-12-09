@@ -1,0 +1,78 @@
+{
+  "version": "v0.11.0-poc",
+  "date": "2026-12-09",
+  "title": "renew before it expires: see what ends and when, be told a day ahead, renew a machine without rebuilding it",
+  "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.11.0-poc",
+  "summary": "On 2026-12-05 the week demo's mesh certificates reached their end with no warning: its machines left the mesh, the house match stopped and /live went off the air until every machine was rebuilt. v0.11.0-poc makes that a thing the host sees coming and fixes in place. mesh host expiries lists everything that ends (the mesh's CAs, every machine's certificate, every lease), soonest first; the host's tick warns a day before a certificate ends, once per end, and the public panel shows the hours left as a single number. mesh host renew signs a machine's same key again for a later end: nothing secret moves, nothing is rebuilt, and on the machine Nebula's own answer decides whether the new certificate stays or the old one comes back. The week demo was renewed this way: the machines the live page needs now end on 2027-01-07. Below, a real poc-doom run of this release.",
+  "issues": [161, 162, 163, 164],
+  "story": {
+    "player": {
+      "title": "A player: the renewal waits in their own namespace",
+      "steps": [
+        "romero's machine fetches a renewal from his own namespace with his own kubeconfig, with sudo edge-mesh renew; here it is his current certificate, so it answers that it is already installed. A friend's renewal is installed the same way.",
+        "romero has a pool place, so the host does not renew him: a pool place ends with its lease."
+      ]
+    },
+    "host": {
+      "title": "The host: see what ends, renew in place, and Nebula decides",
+      "steps": [
+        "mesh host expiries lists hostpc's certificate (hours left), the control plane's and the lighthouse's (a day), and the two CAs (a year), soonest first.",
+        "mesh host renew hostpc --for 6h --push signs hostpc's same key for a later end and installs it on hostpc: Nebula takes it and hostpc still reaches the lighthouse.",
+        "The tick's warnings in the admission events: one for hostpc's first certificate, one for its renewed one, each said once.",
+        "On hostpc, a certificate that is not hostpc's (carmack's, another key): Nebula refuses it, Could not load client cert, and the old certificate comes back by itself."
+      ]
+    }
+  },
+  "casts": [
+    {
+      "file": "player.cast",
+      "side": "player",
+      "title": "The players' screens",
+      "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+    },
+    {
+      "file": "host.cast",
+      "side": "host",
+      "title": "The host's screen",
+      "caption": "the same run from the host's machine; its new chapters are the renewal of hostpc, the pool place refused, another machine's certificate refused by Nebula, mesh host expiries and the tick's warnings."
+    }
+  ],
+  "media": [
+    {
+      "file": "match.gif",
+      "title": "carmack's screen during the match",
+      "alt": "A first-person view of a small FreeDM deathmatch map: a marine among corridors, with Doom's health, ammo and frags bar at the bottom.",
+      "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+    }
+  ],
+  "features": [
+    {
+      "name": "See what expires",
+      "what": "mesh host expiries lists, soonest first, the mesh's two CAs, every machine's certificate (the lighthouse and the control plane included) and every lease (#162). It reads only the certificates the host already keeps. The host's tick writes an expiring event a day before a certificate's end, once per end, and that reaches the host's notify hook like every other event. The public panel shows soonest_expiry_hours, a single number with no names. Revoked machines and players who left are not listed; the lighthouse, the control plane and the host's own machines always are.",
+      "why": "The outage of 2026-12-05 had no warning; now there is one, a day ahead.",
+      "command": "mesh host expiries [--json]",
+      "issues": [162]
+    },
+    {
+      "name": "Renew a machine in place",
+      "what": "mesh host renew <machine> --for <hours> signs the machine's same public key again, with the CA that issued it, for a later end (#163). Name, address and groups stay; no key is made or moved; the old certificate is kept. A machine the host reaches itself gets it at once (--push); a friend's waits in their namespace for sudo edge-mesh renew. On the machine, Nebula's own answer decides: refused (a key that is not the machine's) or the lighthouse not reached, and the old certificate comes back. A renewal never shortens a certificate, a pool place is not renewed (it ends with its lease), and a revoke blocks every certificate a renewal replaced.",
+      "why": "A game can stay open for weeks without rebuilding a single machine.",
+      "command": "mesh host renew <machine> --for 720h --push\nsudo edge-mesh renew   (on a friend's machine)",
+      "issues": [163]
+    },
+    {
+      "name": "The week demo, renewed",
+      "what": "poc/doom/week.sh renew renews in place the machines the live page needs: the lighthouse, the control plane and the host's own machine (#164). Run on the week demo itself: they went from ending on 2026-12-22 and 23 to 2027-01-07, and /live stayed on the air. docs/runbooks/renew.md is the whole procedure: see, back up, renew each kind of machine, verify on the machine, roll back.",
+      "why": "The demo the public page shows keeps running past its first fortnight.",
+      "command": "poc/doom/week.sh renew [days]",
+      "issues": [164]
+    },
+    {
+      "name": "Fixed on the way to the release",
+      "what": "Nothing here was in a published release; each was found before the tag. An expelled player's certificate stayed listed forever (the panel would have read 0 hours). A revoke after a renewal blocked only the new certificate. Nebula logs a refused certificate as Could not load client cert, not the line the first design waited for, and machines that log to the journal had no log file to read. The first run on the demo shortened two certificates (14 days asked, 15 left), and a failed push left the host believing in an end the machine did not have.",
+      "why": "Found by the independent review of each pull request, by the lab runs on the NAS-backed pool, and by running it on the demo itself.",
+      "command": "make regression ONLY=\"poc-doom poc-revoke poc-admission-auto\"",
+      "issues": [162, 163, 164]
+    }
+  ]
+}

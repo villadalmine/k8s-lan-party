@@ -111,11 +111,12 @@ features:
     description: mesh host init, invite with a TTL, play, players and kick; the API answers on the Nebula IP only
     layer: mesh
     user_facing: true
+    releases: ["v0.11.0-poc"]
     learn:
       concept: "A self-hosted control plane with bounded invitations: an invite expires, and the API listens on the mesh address only."
       analogy: "You host a game server, hand out invites that run out, and the server is not on the public internet."
       real_world: "A platform team opening a cluster to contractors or partner teams, by invitation and for a limited time."
-      seen_in: "The host's terminal: mesh host init, an invite with a TTL, the players list and kick."
+      seen_in: "The host's terminal: mesh host init, an invite with a TTL, the players list and kick. v0.11.0-poc: the host sees what expires (mesh host expiries) and renews a machine in place with the same key; the week demo was renewed without a rebuild (poc-doom DM42, DM43)."
     proven_by:
       - {suite: poc-host, runtime: docker, steps: [H01-H09c]}
       - {suite: poc-host, runtime: incus, steps: [H01-H09c]}
@@ -370,11 +371,12 @@ features:
     description: one command revokes a player (blocklist on every host, the external lighthouse included, the Node deleted); idempotent, measured
     layer: mesh
     user_facing: true
+    releases: ["v0.11.0-poc"]
     learn:
       concept: "Real revocation: access is cut at the mesh on every host, not only by deleting the Node object."
       analogy: "Banning a player at the server's door and at the lighthouse, not just crossing the name off the scoreboard."
       real_world: "Cutting a contractor's or a lost laptop's access now, not when its credential would have expired."
-      seen_in: "Deleting the Node alone leaves the machine in the mesh; one revoke command cuts it (poc-revoke R03 and R04)."
+      seen_in: "Deleting the Node alone leaves the machine in the mesh; one revoke command cuts it (poc-revoke R03 and R04). v0.11.0-poc: a revoke also blocks every certificate a renewal replaced."
     proven_by:
       - {suite: poc-revoke, runtime: docker, steps: [R01-R10]}
       - {suite: poc-revoke, runtime: incus, steps: [R01-R10]}
