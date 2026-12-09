@@ -29,6 +29,7 @@ ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
 RUNS = ("random", "pattern", "reflex")               # what poc/doom/brain.py runs today
 PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
 PERCEPTION = ("none", "screen")
+DECISION = ("random", "pattern", "rules")
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 
@@ -54,10 +55,10 @@ def parse(text: str) -> dict:
         if not line.strip():
             continue
         ind = len(line) - len(line.lstrip(" "))
-        m = re.fullmatch(r"\s*([a-z][a-z0-9_-]*):\s*(.*)", line)
+        m = re.fullmatch(r"\s*([a-z][a-z0-9_-]*):(?:\s+(.*)|\s*)", line)
         if not m or "\t" in raw:
             raise BrainsError(f"line {n}: not `key: value`")
-        key, val = m.group(1), m.group(2).strip()
+        key, val = m.group(1), (m.group(2) or "").strip()
         if ind == 0:
             if val:
                 raise BrainsError(f"line {n}: {key} takes a block below it")
@@ -104,11 +105,20 @@ def validate(cfg: dict) -> dict:
             raise BrainsError(f"profile {name}: the robot's brain does not run it yet (it runs {', '.join(RUNS)})")
         if p["level"] > 4:
             raise BrainsError(f"profile {name}: level {p['level']} needs a GPU or a provider: not before llm.yaml (#137)")
+        if p["level"] < 0:
+            raise BrainsError(f"profile {name}: level from 0")
+        if p["decision"] not in DECISION:
+            raise BrainsError(f"profile {name}: decision is one of {', '.join(DECISION)}")
         if p["perception"] not in PERCEPTION:
             raise BrainsError(f"profile {name}: perception is one of {', '.join(PERCEPTION)}")
         if "fps" in p and not 1 <= p["fps"] <= 10:
             raise BrainsError(f"profile {name}: fps from 1 to 10")
+    for robot in ROBOTS:
+        if robot not in robots:
+            raise BrainsError(f"robot {robot}: every house robot needs a profile")
     for robot, prof in robots.items():
+        if not isinstance(prof, str):
+            raise BrainsError(f"robot {robot}: a profile's name, on the same line")
         if robot not in ROBOTS:
             raise BrainsError(f"robot {robot}: the house's robots are {', '.join(ROBOTS)}")
         if prof not in profiles:
@@ -164,7 +174,8 @@ def set_choice(state: str | Path, robot: str, profile: str, cfg: dict) -> None:
 
 
 LINE = re.compile(r"^(?:\[[0-9:]+\] )?(.*)$")
-NOT_OBIT = re.compile(r" (has connected|joined the game|disconnected|is trying to connect|has left|is now (playing|spectating))")
+NOT_OBIT = re.compile(r" (has connected|joined the game|disconnected|is trying to connect|has left|is now (playing|spectating)|timed out|"
+                      r"became a spectator|was kicked|changed .* name to|switched to the|has joined the|tried to cheat)")
 
 
 def score(log: str, robot: str) -> tuple[int, int]:
@@ -174,7 +185,7 @@ def score(log: str, robot: str) -> tuple[int, int]:
     kill = re.compile(rf"(^| ){re.escape(robot)}'s |by {re.escape(robot)}\.$")
     for raw in log.splitlines():
         line = LINE.match(raw).group(1).strip()
-        if "<CHAT>" in raw or not line or NOT_OBIT.search(line):
+        if not line or line.startswith("<") or NOT_OBIT.search(line):   # <CHAT>, <PRIVMSG>: what players type is not the server's
             continue
         if line.startswith(robot + " ") and not line.startswith(robot + "'s"):
             deaths += 1
@@ -186,12 +197,13 @@ def score(log: str, robot: str) -> tuple[int, int]:
 def session(log: str, robot: str) -> tuple[int, int] | None:
     """(frags, deaths) of the robot's current session, the server's own numbers: the last `playerlist` line naming it (#148's query)."""
     last = None
-    for m in re.finditer(rf"\(\d+\): {re.escape(robot)} +- \S+ - time:\d+ - ping:\d+ - frags:(-?\d+) - deaths:(\d+)", log):
+    for m in re.finditer(rf"^(?:\[[0-9:]+\] )?\(\d+\): {re.escape(robot)} +- \S+ - time:\d+ - ping:\d+ - frags:(-?\d+) - deaths:(\d+)$",
+                         log, re.M):   # a line of the server's own; a chat line starts with <CHAT> and never matches
         last = (int(m.group(1)), int(m.group(2)))
     return last
 
 
-def status(brains: list, pods: dict, log: str) -> list[dict]:
+def status(brains: list, pods: dict, log: str, levels: dict | None = None) -> list[dict]:
     by = {(i.get("metadata") or {}).get("name"): i for i in (pods.get("items") or []) if isinstance(i, dict)}
     rows = []
     for b in brains:
@@ -205,7 +217,9 @@ def status(brains: list, pods: dict, log: str) -> list[dict]:
                      "pod": "running" if st.get("phase") == "Running" else (st.get("phase") or "absent").lower(),
                      "runs": runs.group(1) if runs else None, "frags": frags, "deaths": deaths,
                      "session_frags": now[0] if now else None, "session_deaths": now[1] if now else None,
-                     "restarts": sum(c.get("restartCount", 0) for c in st.get("containerStatuses") or [])})
+                     "restarts": sum(c.get("restartCount", 0) for c in st.get("containerStatuses") or []),
+                     # the level of the brain the pod RUNS (the panel counts this), not of the one chosen for its next start
+                     "runs_level": (levels or {}).get(runs.group(1)) if runs else None})
     return rows
 
 
@@ -222,8 +236,12 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "status":   # reads only the files it is given (mesh host bots makes them)
         try:
+            try:
+                levels = {n: p.get("level") for n, p in load(a.config)["profiles"].items()}
+            except BrainsError:
+                levels = {}
             rows = status(json.loads(Path(a.brains).read_text()), json.loads(Path(a.pods).read_text() or "{}"),
-                          Path(a.log).read_text(errors="replace") if a.log else "")
+                          Path(a.log).read_text(errors="replace") if a.log else "", levels)
         except (OSError, ValueError) as e:
             print(f"brains: {e}", file=sys.stderr)
             return 2

@@ -56,6 +56,11 @@ class File(unittest.TestCase):
             "a tab": GOOD.replace("  robot-a", "\trobot-a"),
             "bad indentation": GOOD.replace("    decision: rules", "   decision: rules"),
             "no robots": GOOD.split("robots:")[0],
+            "a robot left out": GOOD.replace("  robot-b: pattern\n", ""),
+            "a robot as a block": GOOD.replace("robot-b: pattern", "robot-b:\n    x: 1"),
+            "no space after the colon": GOOD.replace("robot-b: pattern", "robot-b:pattern"),
+            "a negative level": GOOD.replace("level: 0", "level: -7"),
+            "a decision it does not know": GOOD.replace("decision: rules", "decision: magic"),
         }
         for why, text in bad.items():
             with self.assertRaises(brains.BrainsError, msg=why):
@@ -105,6 +110,13 @@ class Score(unittest.TestCase):
     def test_the_session_is_the_servers_last_playerlist_line(self):
         self.assertEqual(brains.session(LOG, "robot-a"), (2, 2))
         self.assertIsNone(brains.session(LOG, "robot-b"))
+        forged = LOG + "[21:08:00] <CHAT> eve: (03): robot-a  - 1.2.3.4:1 - time:1 - ping:1 - frags:999 - deaths:0\n"
+        self.assertEqual(brains.session(forged, "robot-a"), (2, 2), "a player's chat line never sets the server's count")
+
+    def test_server_lines_that_are_not_deaths_and_private_messages(self):
+        extra = "\n".join(["[22:00:00] robot-a timed out.", "[22:00:01] robot-a became a spectator.", "[22:00:02] robot-a was kicked from the server!",
+                           "[22:00:03] robot-a changed his name to x.", "[22:00:04] <PRIVMSG> eve (to bob): shot by robot-a."]) + "\n"
+        self.assertEqual(brains.score(LOG + extra, "robot-a"), brains.score(LOG, "robot-a"))
 
     def test_status_joins_brains_pods_and_the_log(self):
         rows = brains.status(
@@ -115,6 +127,10 @@ class Score(unittest.TestCase):
         self.assertEqual({k: rows[0][k] for k in ("pod", "runs", "frags", "deaths", "session_frags", "restarts")},
                          {"pod": "running", "runs": "reflex", "frags": 2, "deaths": 2, "session_frags": 2, "restarts": 1})
         self.assertEqual((rows[1]["pod"], rows[1]["runs"]), ("absent", None))
+        lv = brains.status([{"robot": "robot-a", "profile": "reflex", "level": 1, "from": "x"}],
+                           {"items": [{"metadata": {"name": "doom-bot-a"}, "spec": {"containers": [{"command": ["sh", "-c", "BRAIN=pattern"]}]},
+                                       "status": {"phase": "Running"}}]}, "", {"pattern": 0, "reflex": 1})
+        self.assertEqual(lv[0]["runs_level"], 0, "the level of what the pod runs, not of the choice")
 
 
 if __name__ == "__main__":

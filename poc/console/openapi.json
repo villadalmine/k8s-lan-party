@@ -2521,6 +2521,13 @@
            },
            "restarts": {
             "type": "integer"
+           },
+           "runs_level": {
+            "type": [
+             "integer",
+             "null"
+            ],
+            "description": "the level of the brain the pod runs"
            }
           }
          }

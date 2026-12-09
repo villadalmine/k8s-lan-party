@@ -525,6 +525,7 @@ bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) wit
   # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
   say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
   local a0 b0 o j; a0=$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}') && b0=$(HouseK get pod doom-bot-b -o jsonpath='{.metadata.uid}') || return 1
+  HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=pattern' || { echo "robot-b did not run pattern before"; return 1; }
   o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b reflex 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b reflex"
   printf '%s\n' "$o" | grep -q "robot-b starts again with reflex" || return 1
   HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }

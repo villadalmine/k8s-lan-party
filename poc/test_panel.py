@@ -75,8 +75,10 @@ class Fake:
             return None
         if a == ["host", "party", "list", "--read-only", "--json"] and "parties" not in self.down:
             return j(self.parties)
-        if a == ["host", "bots", "--json", "--read-only"] and "bots" not in self.down:
-            return json.dumps([{"robot": "robot-a", "level": 1, "pod": "running"}, {"robot": "robot-b", "level": 0, "pod": "running"}])
+        if a == ["host", "bots", "--json", "--no-log", "--read-only"] and "bots" not in self.down:
+            # robot-b's chosen profile sees (level 1) but its pod still runs pattern: it is not counted as seeing
+            return json.dumps([{"robot": "robot-a", "level": 1, "runs_level": 1, "pod": "running"},
+                               {"robot": "robot-b", "level": 1, "runs_level": 0, "pod": "running"}])
         if a == ["host", "expiries", "--json", "--read-only"] and "expiries" not in self.down:
             return self.expiries
         if a == ["host", "admission-metrics", "--read-only"] and "metrics" not in self.down:
