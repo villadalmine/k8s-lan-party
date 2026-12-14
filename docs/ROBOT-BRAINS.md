@@ -81,6 +81,25 @@ perception.py font --wad freedm.wad --out FONT.json # the glyphs it needs, extra
 **Limits.** The status bar must be on screen (the death scoreboard and the automap hide it: no reading then); a mod with another font or
 another screen size needs its own glyphs and places. **Not yet.** The automap (where am I) is #177; deciding on what it reads is #132.
 
+## Level 3b: tactics (#132)
+
+- **What it does.** The profile `tactical` decides with a **finite state machine** over what it sees and reads: *explore* (run, turn at
+  walls without firing), *fight* (a player in sight: aim and fire), *search* (a player just lost: a short memory of the side it was last
+  seen, 2 s), *flee* (health under 30 in danger: back away sidestepping), *dead* (Use). The weapon is chosen by **utility**: each weapon
+  with ammo gets a score for the moment (rockets best at a far target, worst at a close one, at a wall or with nothing in sight), and it
+  switches only to leave the rocket launcher or to fight. One rule is safety: **never a rocket at a wall or at a point-blank target**.
+- **Idea.** A state machine keeps behaviour readable (one state at a time, clear transitions); utility scoring picks among options by
+  weighing the situation instead of hard rules.
+- **Analogy.** A goalkeeper: watching, diving, clearing, each with its moment; and choosing to punch or catch the ball by how hard it comes.
+- **For real.** Game AI (state machines and utility in most shooters' bots), robots' mission controllers, elevator and traffic-light
+  controllers.
+- **Measured.** poc-doom DM48: robot-b on tactical and robot-a on reflex for 5 minutes in the same match, judged by the server's own
+  obituaries (never an input to a brain): rocket suicides ("should have stood back") and frags of each. On the week demo reflex's robots
+  killed themselves with their rockets 215 times in a day.
+
+**Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
+graph) needs where am I (#177).
+
 ## The next levels
 
 | Level | Profile | Milestone |

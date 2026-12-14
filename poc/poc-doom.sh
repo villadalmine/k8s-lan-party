@@ -611,6 +611,27 @@ sys.exit(0 if ok else 1)' || { echo "not a full reading: $o"; return 1; }
   printf '%s\n' "$o" | told host "the brain's own latest reading, /tmp/perception.json in robot-a's pod (written once a second)"
   printf '%s' "$o" | python3 -c 'import json,sys; p=json.load(sys.stdin); sys.exit(0 if p["age"] < 10 and "events" in p else 1)' ||
     { echo "a stale or partial reading: $o"; return 1; }; }
+tactics() { # #132: robot-b plays tactical (a state machine on its screen and its status bar; never a rocket at a wall) and robot-a reflex,
+  # for 5 minutes in the same match; the server's own obituaries judge them: tactical kills itself with its rockets no more than reflex
+  say host "robot-b's brain becomes tactical: it reads its status bar, fights, searches, flees, and never fires a rocket at a wall; 5 minutes against reflex"
+  local o t0 log; o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b tactical 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b tactical"
+  printf '%s\n' "$o" | grep -q "robot-b starts again with tactical" || return 1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
+  HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=tactical' || { echo "robot-b's pod does not run tactical"; return 1; }
+  wait_for 60 sh -c "\"$POC/kc\" exec -n house doom-bot-b -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm'" || { echo "nothing reads robot-b's screen"; return 1; }
+  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
+  log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
+  o=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || o='{}'
+  local out rc; out=$(printf '%s' "$log" | python3 -c 'import json,sys
+sys.path.insert(0, sys.argv[1]); import brains
+log = sys.stdin.read(); seen = json.loads(sys.argv[2] or "{}")
+a, b = brains.stood_back(log, "robot-a"), brains.stood_back(log, "robot-b")
+fa, fb = brains.score(log, "robot-a"), brains.score(log, "robot-b")
+print(f"over 5 minutes, the server'"'"'s own obituaries: robot-a (reflex) {fa[0]} frags, {fa[1]} deaths, {a} rocket suicides; "
+      f"robot-b (tactical) {fb[0]} frags, {fb[1]} deaths, {b} rocket suicides")
+print(f"robot-b'"'"'s own perception (its status bar): {seen.get(\"counts\")}")
+sys.exit(0 if b <= a else 1)' "$POC" "$o"); rc=$?
+  printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
 map_graph() { # #131: inside robot-a's own pod (the image's FreeDM, the file every player has), MAP15 as a graph: its things, doors, the
   # navigation graph between sectors, every deathmatch start reachable from the first, an A* path to the rocket launcher
   say host "the map as a graph, read from the WAD inside the robot's own pod: items, doors, which sectors a player can cross, A* paths"
@@ -950,6 +971,7 @@ step DM40 "#121: the robots' brains: robot-a plays reflex (it reads its own scre
 step DM44 "#129: the host changes robot-b's brain to reflex with mesh host bot-profile: only robot-b starts again, its pod runs reflex and reads its own screen, robot-a is not touched; mesh host bots says so" dumped bot_profile
 step DM45 "#131: inside robot-a's pod, MAP15 read from the WAD as a graph: 8 deathmatch starts, all reachable from the first, the rocket launcher among the weapons, an A* path from a start to it" dumped map_graph
 step DM47 "#130: inside robot-a's pod, its status bar read from its own screen with the WAD's own font (no model): health, ammo, armour, frags and the four ammo counters, in well under 200 ms; the brain keeps its latest reading fresh in /tmp/perception.json with the events" dumped perceive
+step DM48 "#132: robot-b plays tactical (a state machine on its screen and its status bar, the weapon by a score, never a rocket at a wall) against robot-a on reflex for 5 minutes; by the server's own obituaries, tactical kills itself with its own rockets no more often than reflex" dumped tactics
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
