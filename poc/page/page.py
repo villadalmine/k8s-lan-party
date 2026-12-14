@@ -632,7 +632,7 @@ Only these keys reach the robot: no text, no chat. Let go for a while and the ro
 grey: steps and openings; red: the door; dashed blue: the paths between rooms a player can take. Dots: <span class=k-weapon>weapons</span>
 (the rocket launcher among them), <span class=k-ammo>ammo</span>, <span class=k-health>health</span>, <span class=k-armour>armour</span>,
 <span class=k-powerup>power-ups</span>, <span class=k-start>starts</span>. Hover a dot for its name. Where your robot is on it comes
-later (#130).</figcaption>
+later (#177).</figcaption>
 </figure>
 </section>
 <h2>What is running right now</h2>
