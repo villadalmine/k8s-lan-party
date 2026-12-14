@@ -766,7 +766,13 @@ class Handler(BaseHTTPRequestHandler):
         page, dv = self.page, self.page.drive
         if method == "GET" and p == "/api/v1/live/drive/state":
             page.live.auth(page.who(self._peer(), xff), self.headers.get("Authorization"), push=False)
-            return self._json(200, {"robots": dv.state(self._query().get("open") == "1" and not page.operator_closed())})
+            q = self._query()
+            try:   # #172: wait (seconds, at most 10) and since (the version the host last saw) hold the pull until the keys change
+                wait, since = min(float(q.get("wait") or 0), 10.0), (int(q["since"]) if q.get("since", "").isdigit() else None)
+            except ValueError:
+                raise Refusal(400, "bad-query", "wait is seconds, since a version number") from None
+            robots, version = dv.state(q.get("open") == "1" and not page.operator_closed(), max(0.0, wait), since, with_version=True)
+            return self._json(200, {"robots": robots, "version": version})
         ident = page.who(self._peer(), xff)
         token = self._cookie(drive.COOKIE)
         if method == "GET" and p == "/api/v1/live/drive":

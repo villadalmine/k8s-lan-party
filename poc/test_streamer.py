@@ -267,5 +267,79 @@ class Drive(Base):
         s.drive_step(False)
         self.assertEqual(len(self.asked), n)
 
+
+class FastDrive(Base):
+    """#172: one long-lived channel per driven robot, and a pull the page holds until the keys change."""
+
+    def test_a_channel_writes_one_line_per_held_set_and_is_opened_again_when_it_broke(self):
+        made = []
+
+        class P:
+            def __init__(self, argv, **kw):
+                self.argv, self.lines, self.dead = argv, [], False
+                outer = self
+                class In:
+                    def write(self, x): outer.lines.append(x)
+                    def flush(self):
+                        if outer.dead: raise BrokenPipeError()
+                    def close(self): pass
+                self.stdin = In()
+                made.append(self)
+            def poll(self): return 1 if self.dead else None
+            def terminate(self): pass
+            def wait(self, timeout=None): return 0
+            def kill(self): pass
+        ch = st.KeyChannel("kc", "doom-bot-a", popen=P)
+        self.assertTrue(ch.send('{"hold": ["up"]}'))
+        self.assertEqual(made[0].lines, ['{"hold": ["up"]}\n'])
+        self.assertIn("-i", made[0].argv)
+        self.assertNotIn("up", " ".join(made[0].argv), "the keys go on stdin, never in the command line")
+        made[0].dead = True
+        self.assertFalse(ch.send('{"hold": []}'))
+
+    def test_the_pull_carries_wait_and_since_once_the_page_answers_a_version(self):
+        asked = []
+        answers = [(200, {"robots": {}, "version": 3}), (200, {"robots": {"robot-a": {"hold": ["up"]}}, "version": 4}),
+                   (200, {"robots": {"robot-a": {"hold": ["up"]}}, "version": 4})]
+        s = self.make(None, get=lambda path: asked.append(path) or answers.pop(0), hand=lambda r, k: True, house_open=lambda: True)
+        s.drive_step(True)
+        self.assertNotIn("wait=", asked[0], "the first pull learns whether the page holds")
+        self.t[0] += 0.1
+        s.drive_step(True)
+        self.assertEqual(len(asked), 1, "at least DRIVE_GAP between pulls: the page's limit is 4 a second")
+        self.t[0] += st.DRIVE_GAP + 0.01                     # less than DRIVE_PULL: a holding page is asked sooner
+        s.drive_step(True)
+        self.assertIn("wait=8&since=3", asked[1], "idle: a long wait")
+        self.t[0] += st.DRIVE_GAP + 0.01
+        s.drive_step(True)
+        self.assertIn("wait=0.5&since=4", asked[2], "keys held: back every half second to keep the robot's file fresh")
+
+    def test_a_failed_pull_falls_back_to_the_plain_poll_and_a_stop_is_never_undone(self):
+        asked = []
+        answers = [(200, {"robots": {}, "version": 3}), (0, None)]
+        s = self.make(None, get=lambda path: asked.append(path) or answers.pop(0), hand=lambda r, k: True, house_open=lambda: True)
+        s.drive_step(True)
+        self.t[0] += st.DRIVE_GAP + 0.01
+        s.drive_step(True)
+        self.assertFalse(s.drive_holds, "a failed pull: no more held pulls")
+        self.t[0] += st.DRIVE_GAP + 0.01
+        s.drive_step(True)
+        self.assertEqual(len(asked), 2, "after a failure: DRIVE_PULL apart, not a tight loop")
+        handed = []
+        s2 = self.make(None, get=lambda path: (200, {"robots": {"robot-a": {"hold": ["up"]}}, "version": 5}),
+                       hand=lambda r, k: handed.append((r, k)) or True, house_open=lambda: True)
+        s2.blocked = "panic"                                 # the stop came while the pull was out
+        s2.drive_step(True)
+        self.assertNotIn(("robot-a", ["up"]), handed)
+        self.assertEqual(s2.driven, {})
+
+    def test_an_older_page_without_a_version_is_polled_as_before(self):
+        asked = []
+        s = self.make(None, get=lambda path: asked.append(path) or (200, {"robots": {}}), hand=lambda r, k: True, house_open=lambda: True)
+        s.drive_step(True)
+        s.drive_step(True)
+        self.assertEqual(len(asked), 1, "no version: at most every DRIVE_PULL")
+        self.assertNotIn("wait=", asked[0])
+
 if __name__ == "__main__":
     unittest.main()

@@ -319,7 +319,7 @@ features:
       real_world: "A public status page or live demo fed by an outbound push from a private network, never by a port opened to it."
       seen_in: "v0.7.0-poc: petersen accepts the house's party and plays in the match the public page shows. v0.8.0-poc: live auto keeps the match on the air with nobody starting it, and brings back a robot or a streamer that went away (poc-doom DM38). v0.9.0-poc: /live shows four views at once, one per robot and one per player in the house, each named by the in-game name it follows; petersen and carmack play under their nicknames eagle-eye and rocket and get a view each, romero who never accepted is never shown (poc-doom DM35-DM37). v0.10.0-poc: a visitor of /live solves the page's puzzle and drives robot-a; the robot holds exactly the visitor's keys, and letting go hands it back to its brain (poc-doom DM41). v0.12.0-poc: the host changes a robot's brain with one verb and sees what each pod runs; the map is read as a graph inside a robot's pod (poc-doom DM44, DM45)."
     proven_by:
-      - {suite: poc-doom, steps: [DM34-DM38, DM40, DM41, DM44, DM45]}
+      - {suite: poc-doom, steps: [DM34-DM38, DM40, DM41, DM44, DM45, DM46]}
     paths: [poc/brains.py, poc/brains.yaml, poc/doom/wadmap.py, poc/page/live.py, poc/page/drive.py, poc/page/streamer.py, poc/page/autolive.py, poc/page/static/live.js, poc/page/deploy/emesh-live-*.service]
     components: [Odamex, FreeDM, ffmpeg, Caddy, Python stdlib]
     docs: [docs/LIVE-PAGE.md, docs/PUBLIC-PAGE.md, docs/CONSOLE-BOTS.md, docs/ROBOT-BRAINS.md]

@@ -187,18 +187,23 @@ served over https (browsers count only localhost as secure over plain http).
   (a closed tab frees the robot). "Let go of the robot" ends it at once. A held set older than 1.5 s counts as no keys (the browser repeats
   it every second while held, one update at a time and in order), so a closed tab or a lost network never leaves a key held. At most 20 key
   updates a second.
-- **The host decides when.** The streamer, twice a second while it streams, pulls the held keys with its stream token
-  (`GET /api/v1/live/drive/state?open=1`) and in the same call says whether driving is open: only while the house is open, the live switch
-  is on and there is no panic. The pulls have their own limit (4 a second) and never spend the frames' 8 a second. While someone drives,
+- **The host decides when.** The streamer pulls the held keys with its stream token (`GET /api/v1/live/drive/state?open=1`) and in the
+  same call says whether driving is open: only while the house is open, the live switch is on and there is no panic. Since #172 the page
+  **holds the pull open** until the keys change (`wait` and `since`, the version the host last saw; at most 10 s, 8 s asked; half a second
+  while keys are held, to keep the robot's file fresh): a key reaches the host as soon as it is pressed, and the pull stays outbound. The
+  streamer pulls in its own thread, so a slow pull never holds the frames back. The pulls have their own limit (4 a second) and never spend the frames' 8 a second. While someone drives,
   the streamer reads panic and the house's state every 2 seconds (instead of every `--check`) and the local live switch on every tick; when
   one says stop, the robot gets no keys at once and the page hears `open=0`, which ends every session. So a stop reaches the robot within
   about 2 seconds (the live switch: half a second). The streamer's `offline`, the operator closing the page, or no pull for 15 s end every
   session too; a page that answers badly once leaves the keys as written, and the robot drops them 1.5 s later by itself. The page never
   connects to the host (as for the frames, L3).
-- **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`, one `kubectl exec -i`, the JSON
-  on stdin), again every half second while held. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision
+- **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`) through **one long-lived channel
+  per driven robot** (#172: one `kubectl exec -i` that stays open, a line of JSON on its stdin per held set, never in a command line; an
+  exec per change cost 0.7-1.2 s on the week demo), again every half second while held. A channel that broke is opened again. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision
   otherwise: when the visitor stops, the robot plays on its own again, nobody has to undo anything. The host never learns who drives (the
-  pull carries the robots' keys only).
+  pull carries the robots' keys only). **Latency** (#172): before, 3-4 s from a key to seeing it (an exec per change, a 0.5 s poll, a far
+  VPS, the frames' round trip); poc-doom DM46 measures the key's way from the page to the robot's pod, the target under 500 ms. What is
+  left on a far page is its round trip and the frames' (the local player console's path, #102, is the low-latency way to play: 33 ms).
 - **What it looks like.** The driven robot's view goes at 4 frames a second while keys are held (the others stay at 2, L5), when at most 3
   views are on the air: 2 + 2 + 4 frames keep within the page's 8 pushes a second.
 
