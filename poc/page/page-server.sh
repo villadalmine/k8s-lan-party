@@ -98,7 +98,7 @@ install_page() {
   local t; t=$(mktemp -d)
   mkdir -p "$t/opt/static"
   cp "$PAGE/page.py" "$PAGE/news.py" "$PAGE/seal.py" "$PAGE/live.py" "$PAGE/panelspec.py" "$PAGE/drive.py" "$POC/pool.py" "$POC/admission.py" "$POC/expiries.py" "$PAGE/page.yaml" "$t/opt/"
-  cp "$PAGE"/static/*.js "$PAGE"/static/*.css "$t/opt/static/"
+  cp "$PAGE"/static/*.js "$PAGE"/static/*.css "$PAGE"/static/*.svg "$t/opt/static/"
   # What's new: each release's JSON and its recordings (never the sources under rec/)
   ( cd "$PAGE" && find whatsnew -maxdepth 2 \( -name 'v*.json' -o -name 'learn.json' -o -name '*.cast' -o -name '*.gif' \) -print0 | tar cf - --null -T - ) | tar xf - -C "$t/opt"
   cp "$PAGE/deploy/k8s-lan-party-page.service" "$t/"
