@@ -11,3 +11,13 @@ label (`ROBOT-A`, a few grey pixels under the crosshair). No player is in any of
 | `house-robot-a-a8.rgb.gz`, `house-robot-a-a9.rgb.gz` | alive, then dead: the death screen (red, the scoreboard) |
 
 An enemy in sight is not among them (none in the 24 frames taken); its test uses a synthetic frame and says so.
+
+## `stfont.json` (#130)
+
+The status bar's fonts for `poc/test_perception.py`, extracted from FreeDM 0.13.0's `freedm.wad` with `perception.py font` (the same
+glyphs the robot reads from the WAD in its image): `STTNUM0`-`STTNUM9`, `STTMINUS`, `STYSNUM0`-`STYSNUM9`, each pixel with its colour
+from `PLAYPAL`. Freedoom is BSD-3-Clause (the Freedoom project; its licence in the image at `/opt/licenses/`). With `PERCEPTION_WAD`
+naming a `freedm.wad`, the test checks this file is that WAD's.
+
+The values the test expects of the recorded frames were read by eye from the pictures: `a3`, `a4`: ammo 40, health 100 %, frags 0,
+armour 0 %; `a6`, `a8`: ammo 40, health 55 %, frags 1, armour 0 %; all four: bullets 50/200, shells 40/50, rockets 0/50, cells 0/300.

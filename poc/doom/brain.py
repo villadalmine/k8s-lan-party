@@ -16,6 +16,10 @@ Driven (#122): while /tmp/drive holds keys newer than DRIVE_FRESH seconds (a vis
 streamer writes them), those keys are pressed instead of the brain's; when they stop coming the brain plays again. Only the names of
 DRIVE_MAP become keys: never text, never the console.
 
+Perception (#130): with frames (`reflex`), once a second it reads its own status bar (perception.py: the WAD's own font, no model): ammo,
+health, armour, frags, the ammo counters, and the events between two reads (hit, pickup, frag, self-kill, died, respawned). The latest
+reading goes to /tmp/perception.json (for the host and the lab); the counts go in the summary line. The next rungs decide on it (#132).
+
 Free software only (Odamex, FreeDM, Xvfb, ffmpeg, xdotool, Python's standard library); CPU only. The frames never leave the pod.
 
     brain.py --profile reflex --seconds 600 [--pattern a] [--fps 5] [--display :99]
@@ -29,6 +33,11 @@ import random
 import subprocess
 import sys
 import time
+
+try:   # #130: beside this file in the image (/usr/local/bin) and in the repository (poc/doom)
+    import perception
+except ImportError:   # pragma: no cover: an image without it plays without perception
+    perception = None
 
 W, H = 320, 200          # the robot's screen (client.sh: -width 320 -height 200)
 VIEW_H = 168             # the 3D view; the status bar is the bottom 32 rows
@@ -141,6 +150,56 @@ class Brain:
         return {FWD}
 
 
+class Seen:
+    """#130: the status bar read once every `every` frames; the latest reading written atomically for the host, the events counted."""
+
+    def __init__(self, wad: str, path: str, every: int):
+        self.path, self.every, self.n, self.last, self.bar, self.font = path, every, 0, None, None, None
+        self.count = {e: 0 for e in ("reads", "frags", "self-kills", "pickups", "hits", "deaths")}
+        self.ms = 0.0
+        if perception is None:
+            print("brain: no perception module: it plays without reading its status bar", file=sys.stderr, flush=True)
+            return
+        try:
+            self.font = perception.Font.from_wad(wad)
+        except perception.FontError as e:
+            print(f"brain: no status bar font ({e}): it plays without reading its status bar", file=sys.stderr, flush=True)
+
+    def frame(self, frame: bytes) -> dict | None:
+        self.n += 1
+        if self.font is None or self.n % self.every:
+            return None
+        t0 = time.process_time()
+        p = perception.perceive(frame, self.font)
+        self.ms += (time.process_time() - t0) * 1000
+        prev = None   # alive or dead: as the last read said; the numbers: as the last read that showed the bar (death hides it)
+        if self.last is not None:
+            prev = dict(self.bar or self.last, dead=self.last["dead"], statusbar=self.last["statusbar"])
+        ev = perception.events(prev, p)
+        for e, k in (("frag", "frags"), ("self-kill", "self-kills"), ("pickup", "pickups"), ("hit", "hits"), ("died", "deaths")):
+            self.count[k] += ev.count(e)
+        self.count["reads"] += 1
+        self.last = p
+        if p["statusbar"]:
+            self.bar = p
+        p = dict(p, events=ev, at=round(time.time(), 1))
+        try:
+            with open(self.path + ".new", "w") as f:
+                json.dump(p, f, sort_keys=True)
+            os.replace(self.path + ".new", self.path)
+        except OSError:
+            pass
+        return p
+
+    def summary(self) -> str:
+        c = self.count
+        if self.font is None:
+            return "no perception"
+        ms = self.ms / c["reads"] if c["reads"] else 0
+        return (f"perceived {c['reads']} times ({ms:.0f} ms each): {c['frags']} frags, {c['self-kills']} self-kills, {c['pickups']} pickups, "
+                f"{c['hits']} hits, {c['deaths']} deaths")
+
+
 def driven(path: str, now: float | None = None) -> set | None:
     """The keys a visitor holds (#122), or None: no file, or older than DRIVE_FRESH, or not what the streamer writes."""
     try:
@@ -172,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fps", type=float, default=5)
     ap.add_argument("--display", default=":99")
     ap.add_argument("--drive-file", default="/tmp/drive")   # #122
+    ap.add_argument("--wad", default="/opt/wad/freedm.wad")   # #130: the status bar's font
+    ap.add_argument("--perception-file", default="/tmp/perception.json")
     a = ap.parse_args(argv)
     brain = Brain(a.profile, a.pattern, a.fps)
     grab = None
@@ -180,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                                  "-video_size", f"{W}x{H}", "-i", a.display, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
+    seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
     try:
         while time.monotonic() < end:
             frame = None
@@ -189,6 +251,8 @@ def main(argv: list[str] | None = None) -> int:
                     frame, grab = None, None
                 else:
                     frames += 1
+                    if seen is not None:
+                        seen.frame(frame)
             else:
                 time.sleep(1 / a.fps)
             new = brain.decide(frame)
@@ -202,8 +266,8 @@ def main(argv: list[str] | None = None) -> int:
         if grab is not None:
             grab.kill()
     c = brain.count
-    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven",
-          flush=True)
+    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
+          + (f"; {seen.summary()}" if seen is not None else ""), flush=True)
     return 0
 
 
