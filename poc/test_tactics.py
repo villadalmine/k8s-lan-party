@@ -136,6 +136,14 @@ class Tactics(unittest.TestCase):
                 s.frame(f)
             self.assertEqual((s.count["deaths"], s.count["pickups"]), (1, 0), "one death; the respawn's full health is no pickup")
 
+    def test_every_profile_the_brain_runs_is_one_the_pod_accepts(self):
+        """DM48 found it: pod.sh checked its own list (pattern, random, reflex) and refused tactical. Every RUNS profile must pass it."""
+        import re
+        import brains
+        m = re.search(r'\[\[ "\$brain" =~ \^\(([a-z|]+)\)\$ \]\]', (HERE / "doom" / "pod.sh").read_text())
+        self.assertIsNotNone(m)
+        self.assertEqual(set(m.group(1).split("|")), set(brains.RUNS))
+
     def test_brains_yaml_has_tactical_at_level_3(self):
         import brains
         cfg = brains.load(HERE / "brains.yaml")
