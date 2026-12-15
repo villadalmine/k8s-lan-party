@@ -322,6 +322,83 @@ class Streamer:
                     if self.hand(robot, list(keys)):
                         self.driven[robot] = (keys, now)
 
+    # --- the checks (#180: off the frame loop) --------------------------------------------------------------------------
+    def _checks(self, with_players: bool) -> dict:
+        """Gate (panic, offline, the switch), the views, whether the house is open; the players' count when asked (slow: party list)."""
+        blocked = self.gate()
+        snap = {"blocked": blocked, "views": None, "open": False}
+        if blocked is None:
+            snap["views"] = self.views()
+            snap["open"] = self.house_open()
+        if with_players:
+            snap["players"] = self.players() if blocked is None else 0
+        return snap
+
+    def _apply(self, snap: dict) -> None:
+        """In the frame loop: take a check's results (the spectator channels belong to this loop)."""
+        blocked = snap["blocked"]
+        if "players" in snap:
+            self.n_players = snap["players"]
+        if blocked is None:
+            seen = snap["views"]
+            self.shown = self.shown if seen is None else seen   # a failed read keeps the views (and their channels) as they were
+            for pod in set(self.taps) - {p for _, p, _ in self.shown}:   # a spectator gone: its channel closed
+                self.taps.pop(pod).close()
+        else:
+            self.n_players = 0
+        self.drive_open = blocked is None and snap["open"]   # #122: driving only while on the air and the house open
+        if blocked:
+            self.offline(blocked)
+        self.blocked_now = blocked
+
+    def _publish(self, snap: dict) -> None:
+        """Only the safety thread makes a snapshot; the players' count, when there is one, is merged into it."""
+        with self.check_lock:
+            if self.players_n is not None:
+                snap = dict(snap, players=self.players_n)
+            self.snapshot, self.snapshot_seq = snap, self.snapshot_seq + 1
+
+    def _check_loop(self) -> None:
+        """The safety checks: every --check, every DRIVE_CHECK while someone drives (a stop reaches the robot within ~2 s)."""
+        while not self.stopping:
+            try:
+                snap = self._checks(with_players=False)
+                if snap["blocked"]:   # a stop reaches the robots from here, not after the frame loop's current push (up to 15 s)
+                    with self.hand_lock:
+                        self.blocked = snap["blocked"]
+                        for robot in list(self.driven):
+                            self.hand(robot, [])
+                        self.driven.clear()
+                self._publish(snap)
+            except Exception as e:   # noqa: BLE001: a failed check is tried again; the frames go on
+                print(f"streamer: checking: {e}", file=sys.stderr)
+            started = time.monotonic()   # real time (a thread's wait); read again as it goes: driving shortens it to DRIVE_CHECK
+            while not self.stopping and time.monotonic() - started < (min(self.a.check, DRIVE_CHECK) if self.driven else self.a.check):
+                time.sleep(0.2)
+
+    def _players_loop(self) -> None:
+        """The players' count (party list: seconds), every --check, never in the way of the frames or of a stop."""
+        while not self.stopping:
+            try:
+                n = self.players() if self.blocked_now is None else 0
+                with self.check_lock:
+                    self.players_n = n
+                    if self.snapshot is not None:   # never the first snapshot: that is the gate's to make
+                        self.snapshot, self.snapshot_seq = dict(self.snapshot, players=n), self.snapshot_seq + 1
+            except Exception as e:   # noqa: BLE001
+                print(f"streamer: counting players: {e}", file=sys.stderr)
+            end = time.monotonic() + self.a.check
+            while not self.stopping and time.monotonic() < end:
+                time.sleep(0.2)
+
+    def _wait_first_check(self) -> None:
+        """Before the first frame: the first safety check (never a frame before the gate has said yes)."""
+        while not self.stopping:
+            with self.check_lock:
+                if self.snapshot is not None:
+                    return
+            time.sleep(0.05)
+
     def _drive_loop(self) -> None:
         """#172: the drive pull in its own thread; a refused token stops the streamer (through drive_error, read by the main loop)."""
         while not self.stopping:
@@ -367,21 +444,31 @@ class Streamer:
         tick = 0
         drive = None
         self.stopping = False
+        self.check_lock = threading.Lock()
+        self.snapshot, self.snapshot_seq, self.blocked_now, self.players_n = None, 0, None, None
+        checks = None
+        seq = 0
         try:
             while True:
                 now = self.clock()
-                if now >= next_check:
-                    blocked = self.gate()
-                    self.n_players = self.players() if blocked is None else 0
-                    if blocked is None:
-                        seen = self.views()
-                        self.shown = self.shown if seen is None else seen   # a failed read keeps the views (and their channels) as they were
-                        for pod in set(self.taps) - {p for _, p, _ in self.shown}:   # a spectator gone: its channel closed
-                            self.taps.pop(pod).close()
-                    self.drive_open = blocked is None and self.house_open()   # #122: driving only while on the air and the house open
-                    next_check = now + (min(self.a.check, DRIVE_CHECK) if self.driven else self.a.check)
-                    if blocked:
-                        self.offline(blocked)
+                if once:   # one pass (the tests, --once): the checks inline, in order
+                    if now >= next_check:
+                        self._apply(self._checks(with_players=True))
+                        blocked = self.blocked_now
+                        next_check = now + self.a.check
+                else:   # #180: the checks in their own threads (party list alone takes seconds): the frames never wait for them
+                    if checks is None:
+                        checks = [threading.Thread(target=self._check_loop, daemon=True),
+                                  threading.Thread(target=self._players_loop, daemon=True)]
+                        for t in checks:
+                            t.start()
+                        self._wait_first_check()
+                    with self.check_lock:
+                        snap, fresh = self.snapshot, self.snapshot_seq != seq
+                        seq = self.snapshot_seq
+                    if fresh and snap is not None:
+                        self._apply(snap)
+                    blocked = self.blocked_now
                 if self.driven and (Path(self.a.state) / LIVE_OFF).exists():   # the switch is local: read on every tick while driven
                     blocked = "the live switch is off"
                     self.offline(blocked)

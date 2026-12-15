@@ -155,6 +155,79 @@ class Streamer(Base):
         s.run()
         self.assertTrue(self.sleeps and min(self.sleeps) >= 0.5, self.sleeps)
 
+    def test_180_a_slow_players_count_never_holds_the_frames(self):
+        """#180: party list took 5.2 s on the week demo, inside the frame loop (every 2 s while driving): the frames froze 5-7 s.
+        The checks run in their own threads; the loop pushes frames while the count is still running, and none before the gate."""
+        import time as _t
+        f = Fake()
+        f.code = 204
+        order = []
+        s = self.make(f)
+        s.players = lambda: _t.sleep(1.5) or 3              # party list: seconds
+        s.gate = lambda: order.append("gate") or None
+        calls = []
+        def step():
+            order.append("frame")
+            calls.append(1)
+            if len(calls) >= 20:
+                raise st.Stop("enough")
+        s.step = step
+        t0 = _t.monotonic()
+        s.run()
+        took = _t.monotonic() - t0
+        self.assertLess(took, 1.2, f"{took:.1f} s for 20 frames: the players' count held them")
+        self.assertEqual(order[0], "gate", "no frame before the first safety check")
+        self.assertEqual(len(calls), 20)
+
+    def test_180_threaded_a_panic_lets_go_of_a_driven_robot_without_the_frame_loop(self):
+        """The safety thread sees panic and lets go itself, while the frame loop is stuck in a slow push."""
+        import threading as _th, time as _t
+        f = Fake()
+        f.code = 204
+        handed = []
+        s = self.make(f, hand=lambda r, k: handed.append((r, list(k))) or True)
+        s.a.check = 0.3
+        says = {"gate": None}
+        s.gate = lambda: says["gate"]
+        s.house_open = lambda: True
+        s._drive_loop = lambda: None                        # driving is not under test here: robot-a is driven already
+        s.driven = {"robot-a": (("up",), 0.0)}
+        stuck = _th.Event()
+        def step(only=None):
+            stuck.wait(5)                                   # a push to a hung page
+            raise st.Stop("enough")
+        s.step = step
+        t = _th.Thread(target=s.run, daemon=True)
+        t.start()
+        _t.sleep(0.5)
+        says["gate"] = "panic"
+        deadline = _t.monotonic() + 3
+        while _t.monotonic() < deadline and ("robot-a", []) not in handed:
+            _t.sleep(0.05)
+        self.assertIn(("robot-a", []), handed, "the stop waited for the frame loop")
+        self.assertEqual(s.driven, {})
+        stuck.set()
+        t.join(5)
+
+    def test_180_threaded_a_players_count_before_the_gate_is_no_first_check(self):
+        import threading as _th, time as _t
+        f = Fake()
+        f.code = 204
+        s = self.make(f)
+        s.players = lambda: 3                               # fast
+        gate_free = _th.Event()
+        s.gate = lambda: gate_free.wait(5) and None         # slow: the engine busy
+        frames = []
+        s.step = lambda only=None: frames.append(1) or (_ for _ in ()).throw(st.Stop("enough"))
+        t = _th.Thread(target=s.run, daemon=True)
+        t.start()
+        _t.sleep(0.6)
+        self.assertEqual(frames, [], "a frame before the gate answered")
+        self.assertIsNone(s.snapshot, "the players' count made the first snapshot")
+        gate_free.set()
+        t.join(5)
+        self.assertEqual(frames, [1])
+
     def test_no_clear_text_url_but_the_loopback(self):
         args = ["run", "--token-file", str(self.tmp / "tok"), "--once"]
         self.assertEqual(st.main([*args, "--url", "http://page.example.org"]), 2)
