@@ -164,7 +164,7 @@ panel shows only counts: `house_robots` and `house_robots_seeing` (those whose b
 session's frags and deaths, the server's own count (its playerlist); `LOG F/D` counts the obituaries in the server log's last 2 MB.
 The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
 of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
-(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits, 0 ticks driven; perceived 600 times (12 ms each): 2 frags, 1 self-kills, ...`;
+(`brain reflex: 3000 frames (0 dropped), 41 walls, 12 aims, 3 hits, 0 ticks driven; perceived 600 times (12 ms each): 2 frags, 1 self-kills, ...`;
 tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
 Not yet: chasing items, moving by the map (#131's graph), where am I (#177).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings

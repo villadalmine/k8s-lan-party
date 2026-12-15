@@ -645,7 +645,10 @@ print(f"over 5 minutes, the server'"'"'s own obituaries: robot-a (reflex) {fa[0]
 counts, mind = seen.get("counts") or {}, seen.get("brain") or {}
 print(f"robot-b'"'"'s own perception (its status bar): {counts}; its brain: {mind}")
 reads = counts.get("reads", 0)
-sys.exit(0 if reads > 0 and b <= max(a, 1) else 1)' "$POC" "$o"); rc=$?
+aims, searches, walls = mind.get("aims", 0), mind.get("searches", 0), mind.get("walls", 0)
+plays = aims + searches   # #183: it plays (meets the other robot), not only stays alive
+print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
+sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 else 1)' "$POC" "$o"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
 map_graph() { # #131: inside robot-a's own pod (the image's FreeDM, the file every player has), MAP15 as a graph: its things, doors, the
   # navigation graph between sectors, every deathmatch start reachable from the first, an A* path to the rocket launcher
