@@ -92,6 +92,11 @@
   // when let go; the page drops a set older than 1.5 s, so a closed tab never leaves a key held.
   const dsec = document.getElementById("drive"), dstate = document.getElementById("drivestate"),
         pick = document.getElementById("drivepick"), pad = document.getElementById("pad");
+  const mapbtn = document.getElementById("mapbtn"), dmap = document.getElementById("drivemap");   // #174: the map, shown on demand
+  if (mapbtn && dmap) mapbtn.addEventListener("click", () => {
+    dmap.hidden = !dmap.hidden; mapbtn.setAttribute("aria-expanded", String(!dmap.hidden));
+    mapbtn.textContent = dmap.hidden ? "See the map" : "Hide the map";
+  });
   const KEYMAP = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Control: "fire", " ": "use"};
   const held = new Set();
   let mine = null, alt = false, repeat = null, renewAt = 0, lastSent = "";
