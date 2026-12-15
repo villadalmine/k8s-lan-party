@@ -17,6 +17,11 @@ profiles:
     perception: screen      # its own screen, a few frames a second (ffmpeg from its virtual screen)
     decision: rules         # turn at walls, aim at a player's colour, sidestep when hit, Use to respawn
     fps: 5
+  tactical:
+    level: 3
+    perception: screen-and-status-bar   # its screen as reflex, and its status bar read with the WAD's font (#130)
+    decision: state-machine # explore, fight, search, flee, dead; the weapon by a score; never a rocket at a wall (#132)
+    fps: 5
 robots:
   robot-a: reflex
   robot-b: pattern

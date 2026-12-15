@@ -11,10 +11,18 @@ Profiles (BRAIN, or --profile):
   - the view turned redder at once (a hit: Doom flashes red on damage): it strafes, firing;
   - otherwise it runs forward, sweeping left and right now and then.
   Item colours are not chased yet (the ladder's next rungs).
+- `tactical` (#132): a state machine on what `reflex` sees and what perception reads (#130): explore, fight, search (an enemy just lost:
+  it turns to where it was last seen, a short memory), flee (low health: it backs away sidestepping), dead (Use). Its weapon is chosen by
+  a score (utility: ammo, the target's distance, safety), and one rule keeps it alive: **never a rocket at a wall or at a target this
+  close** (the blast kills the shooter: Odamex's "should have stood back"); it switches to the shotgun, the chaingun or the pistol.
 
 Driven (#122): while /tmp/drive holds keys newer than DRIVE_FRESH seconds (a visitor of the live page drives this robot: the host's
 streamer writes them), those keys are pressed instead of the brain's; when they stop coming the brain plays again. Only the names of
 DRIVE_MAP become keys: never text, never the console.
+
+Perception (#130): with frames (`reflex`), once a second it reads its own status bar (perception.py: the WAD's own font, no model): ammo,
+health, armour, frags, the ammo counters, and the events between two reads (hit, pickup, frag, self-kill, died, respawned). The latest
+reading goes to /tmp/perception.json (for the host and the lab); the counts go in the summary line. The next rungs decide on it (#132).
 
 Free software only (Odamex, FreeDM, Xvfb, ffmpeg, xdotool, Python's standard library); CPU only. The frames never leave the pod.
 
@@ -30,6 +38,11 @@ import subprocess
 import sys
 import time
 
+try:   # #130: beside this file in the image (/usr/local/bin) and in the repository (poc/doom)
+    import perception
+except ImportError:   # pragma: no cover: an image without it plays without perception
+    perception = None
+
 W, H = 320, 200          # the robot's screen (client.sh: -width 320 -height 200)
 VIEW_H = 168             # the 3D view; the status bar is the bottom 32 rows
 STEP = 4                 # one pixel in 4 each way: 80 x 42 samples, cheap in plain Python
@@ -44,6 +57,11 @@ TARGET_MIN = 4           # samples of enemy colour that make a target (one sampl
 CENTRE = 24              # a target this close (in pixels) to the middle column is centred: fire
 
 FIRE, FWD, LEFT, RIGHT, STRAFE, USE = "ctrl", "Up", "Left", "Right", "alt", "space"   # Odamex's default binds (c_bind.cpp)
+BACK = "Down"
+SLOT = {"pistol": "2", "shotgun": "3", "chaingun": "4", "rockets": "5"}   # the weapon keys (Odamex's default binds 1-7)
+CLOSE = 120              # #132: this many enemy samples (4 x 4 pixels each; a far marine is ~15, one point-blank several hundred): a rocket's blast reaches back
+LOW_HEALTH = 30          # under this, tactical flees
+MEMORY = 10              # ticks (2 s at 5 fps) an enemy just lost is searched for where it was last seen
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
 DRIVE_FRESH = 1.5
@@ -79,21 +97,26 @@ class Brain:
     """The decision: `decide(frame)` returns the set of keys to hold until the next frame. State is kept between ticks."""
 
     def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None):
-        if profile not in ("pattern", "random", "reflex"):
+        if profile not in ("pattern", "random", "reflex", "tactical"):
             raise ValueError(f"unknown profile {profile}")
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
         self.turn, turn_s, fwd_s = PATTERNS.get(pattern, PATTERNS["c"])
         self.cycle = (max(1, round(turn_s * fps)), max(1, round(fwd_s * fps)))
         self.tick, self.prev, self.prev_red, self.keys = 0, None, None, set()
         self.mode, self.left, self.side = "", 0, LEFT
-        self.count = {"walls": 0, "aims": 0, "hits": 0}
+        self.count = {"walls": 0, "aims": 0, "hits": 0, "held": 0, "switches": 0, "flees": 0, "searches": 0}
+        self.state, self.seen_at, self.seen_side, self.at_wall, self.p = "explore", -10 ** 9, RIGHT, 0, None   # tactical
+        self.pressed, self.pressed_at, self.pressed_from, self.lacks = None, -10 ** 9, None, {}   # the last weapon key, slots not owned
 
-    def decide(self, frame: bytes | None) -> set:
+    def decide(self, frame: bytes | None, seen: dict | None = None) -> set:
+        """`seen`: perception's latest reading (#130), for `tactical`; None when there is none yet."""
         self.tick += 1
-        if self.profile == "pattern" or (self.profile == "reflex" and frame is None):   # no frames: the old pattern
+        if self.profile == "pattern" or (self.profile in ("reflex", "tactical") and frame is None):   # no frames: the old pattern
             keys = self.pattern()
         elif self.profile == "random":
             keys = self.random()
+        elif self.profile == "tactical":
+            keys = self.tactical(frame, seen)
         else:
             keys = self.reflex(frame)
         self.keys = keys
@@ -141,6 +164,173 @@ class Brain:
         return {FWD}
 
 
+    # --- tactical (#132) ------------------------------------------------------------------------------------------------
+    def tactical(self, frame: bytes, seen: dict | None) -> set:
+        f = features(frame, self.prev)
+        self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
+        self.p = seen
+        if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
+            self.state, self.mode = "dead", ""
+            return set() if USE in self.keys else {USE}
+        if FWD in self.keys and f["diff"] is not None and f["diff"] < WALL_DIFF:
+            self.at_wall = self.tick
+        target = len(f["cols"]) >= TARGET_MIN
+        if target:
+            self.seen_at, cx = self.tick, sum(f["cols"]) / len(f["cols"])
+            self.seen_side = LEFT if cx < W / 2 else RIGHT
+        health = seen.get("health") if seen else None
+        hit = red0 is not None and f["red"] - red0 >= HIT_RED
+        if hit:
+            self.count["hits"] += 1
+        # the state: flee when hurt and in danger, fight a target, search a target just lost, explore otherwise
+        if isinstance(health, int) and health < LOW_HEALTH and (target or hit):
+            self.state = "flee"
+        elif target:
+            self.state = "fight"
+        elif self.tick - self.seen_at <= MEMORY:
+            self.state = "search"
+        else:
+            self.state = "explore"
+        if self.mode and self.left > 0:          # finishing a turn or a strafe
+            self.left -= 1
+            keys = {self.side} if self.mode == "turn" else {STRAFE, self.side}
+            return keys | self.fire(len(f["cols"]))
+        self.mode = ""
+        switch = self.weapon(len(f["cols"]))
+        if switch:
+            return {switch}
+        if self.state == "flee":
+            self.count["flees"] += 1
+            self.mode, self.left, self.side = "strafe", 2, self.rng.choice([LEFT, RIGHT])
+            return {BACK, STRAFE, self.side} | self.fire(len(f["cols"]))
+        if hit:
+            self.mode, self.left, self.side = "strafe", 2, self.rng.choice([LEFT, RIGHT])
+            return {STRAFE, self.side} | self.fire(len(f["cols"]))
+        if self.state == "fight":
+            self.count["aims"] += 1
+            cx = sum(f["cols"]) / len(f["cols"])
+            turn = set() if abs(cx - W / 2) <= CENTRE else {LEFT if cx < W / 2 else RIGHT}
+            return turn | self.fire(len(f["cols"]))
+        if self.state == "search":
+            self.count["searches"] += 1
+            return {self.seen_side}
+        if self.at_wall == self.tick:            # at a wall: turn away, never firing (a rocket here is a suicide)
+            self.count["walls"] += 1
+            self.mode, self.left, self.side = "turn", self.rng.randint(2, 5), self.rng.choice([LEFT, RIGHT])
+            return {self.side}
+        if self.tick % 20 == 0:
+            self.mode, self.left, self.side = "turn", 1, self.rng.choice([LEFT, RIGHT])
+            return {self.side}
+        return {FWD}
+
+    def rockets_in_hand(self) -> bool:
+        """Conservative (a rocket at a wall kills): yes with no reading (no font, the bar hidden), when the ammo in hand equals the
+        rockets' count (two counters may match, then the weapon name is unknown), and for a second after pressing its key (the reading
+        is up to a second old)."""
+        p = self.p
+        if not p or not p.get("statusbar"):
+            return True
+        if p.get("weapon") == "rocket launcher" or (p.get("ammo") is not None and p.get("ammo") == p.get("rockets")):
+            return True
+        return self.pressed == "rockets" and self.tick - self.pressed_at <= 6
+
+    def fire(self, samples: int) -> set:
+        """Fire, unless it is the rocket launcher and the blast would reach back: a target this close, or a wall just met."""
+        if samples < TARGET_MIN:
+            return set()
+        if self.rockets_in_hand() and (samples >= CLOSE or self.tick - self.at_wall <= 3):
+            self.count["held"] += 1
+            return set()
+        return {FIRE}
+
+    def weapon(self, samples: int) -> str | None:
+        """Utility: each weapon with ammo, and not found missing, gets a score for this moment (rockets best at a far target, below
+        everything at a close one, at a wall or with nothing in sight); the best one's key when it is not in hand. It switches only to
+        leave the rocket launcher or to fight a target in sight (no thrashing while exploring), at most once a second, with a reading.
+        A key that did not change the weapon by the next reading is a weapon it does not own: left out for 30 s (ammo alone is not the
+        weapon: 50 bullets at respawn, shells without a shotgun)."""
+        p = self.p
+        if not p or not p.get("statusbar") or self.tick % 5:
+            return None
+        in_hand = "rockets" if self.rockets_in_hand() else {"shotgun": "shotgun", "pistol or chaingun": "chaingun"}.get(p.get("weapon"))
+        if self.pressed and self.tick - self.pressed_at >= 5:   # a reading after the key: did it take?
+            if in_hand == self.pressed_from and in_hand != self.pressed:
+                self.lacks[self.pressed] = self.tick
+            self.pressed = None
+        self.lacks = {k: t for k, t in self.lacks.items() if self.tick - t < 150}
+        target, close = samples >= TARGET_MIN, samples >= CLOSE or self.tick - self.at_wall <= 3
+        ammo = {"rockets": p.get("rockets") or 0, "shotgun": p.get("shells") or 0, "chaingun": p.get("bullets") or 0,
+                "pistol": p.get("bullets") or 0}
+        base = {"rockets": 3, "shotgun": 2, "chaingun": 1, "pistol": 0}
+        score = {k: (-1 if k == "rockets" and (close or not target) else base[k]) for k in base
+                 if ammo[k] > (9 if k == "chaingun" else 0) and k not in self.lacks}
+        if not score or in_hand is None:   # nothing to choose, or the weapon in hand unknown (fist, super shotgun...): no blind keys
+            return None
+        best = max(score, key=lambda k: score[k])
+        if in_hand == best or (in_hand == "chaingun" and best == "pistol"):
+            return None
+        if in_hand == "rockets" and score.get("rockets", -1) >= 0:
+            return None   # rockets in hand at a far target: keep them
+        if in_hand == "rockets" or target:
+            self.count["switches"] += 1
+            self.pressed, self.pressed_at, self.pressed_from = best, self.tick, in_hand
+            return SLOT[best]
+        return None
+
+
+class Seen:
+    """#130: the status bar read once every `every` frames; the latest reading written atomically for the host, the events counted."""
+
+    def __init__(self, wad: str, path: str, every: int):
+        self.path, self.every, self.n, self.last, self.bar, self.font = path, every, 0, None, None, None
+        self.count = {e: 0 for e in ("reads", "frags", "self-kills", "pickups", "hits", "deaths")}
+        self.ms = 0.0
+        if perception is None:
+            print("brain: no perception module: it plays without reading its status bar", file=sys.stderr, flush=True)
+            return
+        try:
+            self.font = perception.Font.from_wad(wad)
+        except perception.FontError as e:
+            print(f"brain: no status bar font ({e}): it plays without reading its status bar", file=sys.stderr, flush=True)
+
+    def frame(self, frame: bytes, brain_count: dict | None = None) -> dict | None:
+        self.n += 1
+        if self.font is None or self.n % self.every:
+            return None
+        t0 = time.process_time()
+        p = perception.perceive(frame, self.font)
+        self.ms += (time.process_time() - t0) * 1000
+        # dead until a bar shows health again: the death scoreboard hides the bar and is not always red (a robot opens no automap)
+        was = self.last["dead"] if self.last is not None else False
+        p["dead"] = p["dead"] or not p["statusbar"] or (was and not (p["statusbar"] and (p["health"] or 0) > 0))
+        prev = None   # alive or dead: as the last read said; the numbers: as the last read that showed the bar (death hides it)
+        if self.last is not None:
+            prev = dict(self.bar or self.last, dead=self.last["dead"], statusbar=self.last["statusbar"])
+        ev = perception.events(prev, p)
+        for e, k in (("frag", "frags"), ("self-kill", "self-kills"), ("pickup", "pickups"), ("hit", "hits"), ("died", "deaths")):
+            self.count[k] += ev.count(e)
+        self.count["reads"] += 1
+        self.last = p
+        if p["statusbar"]:
+            self.bar = p
+        p = dict(p, events=ev, at=round(time.time(), 1), counts=dict(self.count), brain=dict(brain_count or {}))
+        try:
+            with open(self.path + ".new", "w") as f:
+                json.dump(p, f, sort_keys=True)
+            os.replace(self.path + ".new", self.path)
+        except OSError:
+            pass
+        return p
+
+    def summary(self) -> str:
+        c = self.count
+        if self.font is None:
+            return "no perception"
+        ms = self.ms / c["reads"] if c["reads"] else 0
+        return (f"perceived {c['reads']} times ({ms:.0f} ms each): {c['frags']} frags, {c['self-kills']} self-kills, {c['pickups']} pickups, "
+                f"{c['hits']} hits, {c['deaths']} deaths")
+
+
 def driven(path: str, now: float | None = None) -> set | None:
     """The keys a visitor holds (#122), or None: no file, or older than DRIVE_FRESH, or not what the streamer writes."""
     try:
@@ -166,20 +356,23 @@ def press(old: set, new: set, display: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--profile", default="pattern", choices=["pattern", "random", "reflex"])
+    ap.add_argument("--profile", default="pattern", choices=["pattern", "random", "reflex", "tactical"])
     ap.add_argument("--pattern", default="a")
     ap.add_argument("--seconds", type=float, required=True)
     ap.add_argument("--fps", type=float, default=5)
     ap.add_argument("--display", default=":99")
     ap.add_argument("--drive-file", default="/tmp/drive")   # #122
+    ap.add_argument("--wad", default="/opt/wad/freedm.wad")   # #130: the status bar's font
+    ap.add_argument("--perception-file", default="/tmp/perception.json")
     a = ap.parse_args(argv)
     brain = Brain(a.profile, a.pattern, a.fps)
     grab = None
-    if a.profile == "reflex":   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
+    if a.profile in ("reflex", "tactical"):   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
                                  "-video_size", f"{W}x{H}", "-i", a.display, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
+    seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
     try:
         while time.monotonic() < end:
             frame = None
@@ -189,9 +382,11 @@ def main(argv: list[str] | None = None) -> int:
                     frame, grab = None, None
                 else:
                     frames += 1
+                    if seen is not None:
+                        seen.frame(frame, brain.count)
             else:
                 time.sleep(1 / a.fps)
-            new = brain.decide(frame)
+            new = brain.decide(frame, seen.last if seen is not None else None)
             held = driven(a.drive_file)
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
                 new, ticks_driven = held, ticks_driven + 1
@@ -202,8 +397,10 @@ def main(argv: list[str] | None = None) -> int:
         if grab is not None:
             grab.kill()
     c = brain.count
-    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven",
-          flush=True)
+    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
+          + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
+             if a.profile == "tactical" else "")
+          + (f"; {seen.summary()}" if seen is not None else ""), flush=True)
     return 0
 
 

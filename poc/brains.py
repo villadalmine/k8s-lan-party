@@ -26,10 +26,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROBOTS = ("robot-a", "robot-b")                      # the house's robots (poc/doom/pod.sh bot a, b)
 ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
-RUNS = ("random", "pattern", "reflex")               # what poc/doom/brain.py runs today
+RUNS = ("random", "pattern", "reflex", "tactical")   # what poc/doom/brain.py runs today
 PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
-PERCEPTION = ("none", "screen")
-DECISION = ("random", "pattern", "rules")
+PERCEPTION = ("none", "screen", "screen-and-status-bar")
+DECISION = ("random", "pattern", "rules", "state-machine")
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 
@@ -192,6 +192,17 @@ def score(log: str, robot: str) -> tuple[int, int]:
         elif kill.search(line):
             frags += 1
     return frags, deaths
+
+
+def stood_back(log: str, robot: str) -> int:
+    """#132: how often the robot killed itself with its own rocket: Odamex's obituary "<name> should have stood back." (the server's own
+    line; a chat line starts with <CHAT> and is skipped). For judging a brain in the lab, never an input to one (fair: no server truth)."""
+    n = 0
+    for raw in log.splitlines():
+        line = LINE.match(raw).group(1).strip()
+        if line == f"{robot} should have stood back.":
+            n += 1
+    return n
 
 
 def session(log: str, robot: str) -> tuple[int, int] | None:

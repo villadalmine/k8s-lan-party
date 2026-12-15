@@ -145,6 +145,7 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 | Brain | What it does |
 | :--- | :--- |
 | `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
+| `tactical` (#132) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
 
@@ -163,7 +164,9 @@ panel shows only counts: `house_robots` and `house_robots_seeing` (those whose b
 session's frags and deaths, the server's own count (its playerlist); `LOG F/D` counts the obituaries in the server log's last 2 MB.
 The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
 of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
-(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits, 0 ticks driven`). Not yet: chasing items, the map (#131).
+(`brain reflex: 3000 frames, 41 walls, 12 aims, 3 hits, 0 ticks driven; perceived 600 times (12 ms each): 2 frags, 1 self-kills, ...`;
+tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
+Not yet: chasing items, moving by the map (#131's graph), where am I (#177).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
 frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).

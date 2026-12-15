@@ -53,14 +53,63 @@ wadmap.py svg --out map15.svg
 ```
 
 **Limits.** A waypoint is the mean of a sector's line ends, not its true centre; a sector drawn as separate pieces is one node; a
-locked door counts as open (no key logic). **Not yet.** The robot does not use the graph to move yet, and "where am I" from its own screen (the automap) is perception, the
-next level (#130, v0.13).
+locked door counts as open (no key logic). **Not yet.** The robot does not use the graph to move yet, and "where am I" from its own
+automap is #177 (v0.14).
+
+## Level 3a: perception, the status bar (#130)
+
+- **What it does.** Once a second the robot reads its own status bar: ammo in hand, health, armour, frags (negative after a suicide), and
+  the four ammo counters with their maximums (bullets, shells, rockets, cells), so it knows the weapon in hand when its ammo is unique.
+  Each digit is matched against the **font in the WAD** (FreeDM's `STTNUM`, `STTMINUS`, `STYSNUM`, coloured by its `PLAYPAL`), at the
+  places Doom draws them (320x200, right-aligned at x 44, 90, 138, 221; the counters at 288 and 314). From two reads in a row come the
+  **events**: hit, pickup, frag, **self-kill** (frags down: a rocket at a wall next to it), died, respawned. The latest reading goes to
+  `/tmp/perception.json` in the pod; the brain's summary line counts the events.
+- **Idea.** Template matching: when you know exactly what a symbol looks like and where it is, you compare pixels; no learning needed.
+- **Analogy.** Reading a car's dashboard: the speedometer is always in the same place, in the same digits.
+- **For real.** Reading meters and displays in factories, licence plates in a fixed font, test automation that checks what a screen
+  shows, game bots that read a game's HUD.
+- **Measured.** On recorded frames of the week demo every number is read exactly (a digit's mean colour error 6.6-7.8 when right, 12 or
+  more when wrong); a read costs about 10-30 ms of CPU, under 3 % of a core at once a second. poc-doom DM47 reads robot-a's own screen
+  inside its pod. **Flashes** (found on the week demo, 2026-12-15): Odamex tints the whole screen, status bar included, red on a hit or
+  death and gold on a pickup, so an exact colour match failed and a pickup looked like a death. A digit that matches no glyph exactly is
+  matched again with the flash taken out (per colour channel a scale and an offset fitted to the glyph, the scale kept within 0.5-1.2);
+  90 s of a real robot's screen (180 frames) now read in full, the death screen included.
+
+```bash
+perception.py frame                                 # in the image: one frame of this pod's screen, read, as JSON
+perception.py file FRAME.rgb.gz --font FONT.json    # a recorded frame
+perception.py font --wad freedm.wad --out FONT.json # the glyphs it needs, extracted from a WAD
+```
+
+**Limits.** The status bar must be on screen (the death scoreboard and the automap hide it: no reading then); a mod with another font or
+another screen size needs its own glyphs and places. **Not yet.** The automap (where am I) is #177; deciding on what it reads is #132.
+
+## Level 3b: tactics (#132)
+
+- **What it does.** The profile `tactical` decides with a **finite state machine** over what it sees and reads: *explore* (run, turn at
+  walls without firing), *fight* (a player in sight: aim and fire), *search* (a player just lost: a short memory of the side it was last
+  seen, 2 s), *flee* (health under 30 in danger: back away sidestepping), *dead* (Use). The weapon is chosen by **utility**: each weapon
+  with ammo gets a score for the moment (rockets best at a far target, worst at a close one, at a wall or with nothing in sight), and it
+  switches only to leave the rocket launcher or to fight. One rule is safety: **never a rocket at a wall or at a point-blank target**.
+- **Idea.** A state machine keeps behaviour readable (one state at a time, clear transitions); utility scoring picks among options by
+  weighing the situation instead of hard rules.
+- **Analogy.** A goalkeeper: watching, diving, clearing, each with its moment; and choosing to punch or catch the ball by how hard it comes.
+- **For real.** Game AI (state machines and utility in most shooters' bots), robots' mission controllers, elevator and traffic-light
+  controllers.
+- **Measured.** poc-doom DM48: robot-b on tactical and robot-a on reflex for 5 minutes in the same match, judged by the server's own
+  obituaries (never an input to a brain): rocket suicides ("should have stood back") and frags of each; tactical must read its status
+  bar and kill itself with its rockets no more often than reflex (one unlucky splash allowed). On the week demo reflex's robots
+  killed themselves with their rockets 215 times in a day.
+
+**Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
+graph) needs where am I (#177).
 
 ## The next levels
 
 | Level | Profile | Milestone |
 | :- | :- | :- |
-| 3 | perception and tactics: read the HUD and the automap, a state machine or a behaviour tree | v0.13 (#130, #132) |
+| 3b | tactics: a state machine on what perception reads | v0.13 (#132) |
+| 3 | where am I: the automap matched against the map | v0.14 (#177) |
 | 3 | friends and foes: team play, a shared blackboard | v0.14 (#133) |
 | 4 | a small detector on CPU | v0.15 (#134) |
 | 4-5 | GPU nodes and the benchmark; reinforcement learning and V-JEPA 2 as spikes | v0.16, v0.17 |
