@@ -352,20 +352,28 @@ class Streamer:
         self.blocked_now = blocked
 
     def _publish(self, snap: dict) -> None:
+        """Only the safety thread makes a snapshot; the players' count, when there is one, is merged into it."""
         with self.check_lock:
-            if snap is not None and "players" not in snap and self.snapshot and "players" in self.snapshot:
-                snap = dict(snap, players=self.snapshot["players"])
+            if self.players_n is not None:
+                snap = dict(snap, players=self.players_n)
             self.snapshot, self.snapshot_seq = snap, self.snapshot_seq + 1
 
     def _check_loop(self) -> None:
         """The safety checks: every --check, every DRIVE_CHECK while someone drives (a stop reaches the robot within ~2 s)."""
         while not self.stopping:
             try:
-                self._publish(self._checks(with_players=False))
+                snap = self._checks(with_players=False)
+                if snap["blocked"]:   # a stop reaches the robots from here, not after the frame loop's current push (up to 15 s)
+                    with self.hand_lock:
+                        self.blocked = snap["blocked"]
+                        for robot in list(self.driven):
+                            self.hand(robot, [])
+                        self.driven.clear()
+                self._publish(snap)
             except Exception as e:   # noqa: BLE001: a failed check is tried again; the frames go on
                 print(f"streamer: checking: {e}", file=sys.stderr)
-            started = self.clock()   # the wait is read again as it goes: someone starting to drive shortens it to DRIVE_CHECK
-            while not self.stopping and self.clock() - started < (min(self.a.check, DRIVE_CHECK) if self.driven else self.a.check):
+            started = time.monotonic()   # real time (a thread's wait); read again as it goes: driving shortens it to DRIVE_CHECK
+            while not self.stopping and time.monotonic() - started < (min(self.a.check, DRIVE_CHECK) if self.driven else self.a.check):
                 time.sleep(0.2)
 
     def _players_loop(self) -> None:
@@ -374,12 +382,13 @@ class Streamer:
             try:
                 n = self.players() if self.blocked_now is None else 0
                 with self.check_lock:
-                    base = self.snapshot or {"blocked": self.blocked_now, "views": None, "open": self.drive_open}
-                    self.snapshot, self.snapshot_seq = dict(base, players=n), self.snapshot_seq + 1
+                    self.players_n = n
+                    if self.snapshot is not None:   # never the first snapshot: that is the gate's to make
+                        self.snapshot, self.snapshot_seq = dict(self.snapshot, players=n), self.snapshot_seq + 1
             except Exception as e:   # noqa: BLE001
                 print(f"streamer: counting players: {e}", file=sys.stderr)
-            end = self.clock() + self.a.check
-            while not self.stopping and self.clock() < end:
+            end = time.monotonic() + self.a.check
+            while not self.stopping and time.monotonic() < end:
                 time.sleep(0.2)
 
     def _wait_first_check(self) -> None:
@@ -436,7 +445,7 @@ class Streamer:
         drive = None
         self.stopping = False
         self.check_lock = threading.Lock()
-        self.snapshot, self.snapshot_seq, self.blocked_now = None, 0, None
+        self.snapshot, self.snapshot_seq, self.blocked_now, self.players_n = None, 0, None, None
         checks = None
         seq = 0
         try:
