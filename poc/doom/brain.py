@@ -106,6 +106,7 @@ class Brain:
         self.mode, self.left, self.side = "", 0, LEFT
         self.count = {"walls": 0, "aims": 0, "hits": 0, "held": 0, "switches": 0, "flees": 0, "searches": 0}
         self.state, self.seen_at, self.seen_side, self.at_wall, self.p = "explore", -10 ** 9, RIGHT, 0, None   # tactical
+        self.pressed, self.pressed_at, self.pressed_from, self.lacks = None, -10 ** 9, None, {}   # the last weapon key, slots not owned
 
     def decide(self, frame: bytes | None, seen: dict | None = None) -> set:
         """`seen`: perception's latest reading (#130), for `tactical`; None when there is none yet."""
@@ -223,7 +224,15 @@ class Brain:
         return {FWD}
 
     def rockets_in_hand(self) -> bool:
-        return bool(self.p) and self.p.get("weapon") == "rocket launcher"
+        """Conservative (a rocket at a wall kills): yes with no reading (no font, the bar hidden), when the ammo in hand equals the
+        rockets' count (two counters may match, then the weapon name is unknown), and for a second after pressing its key (the reading
+        is up to a second old)."""
+        p = self.p
+        if not p or not p.get("statusbar"):
+            return True
+        if p.get("weapon") == "rocket launcher" or (p.get("ammo") is not None and p.get("ammo") == p.get("rockets")):
+            return True
+        return self.pressed == "rockets" and self.tick - self.pressed_at <= 6
 
     def fire(self, samples: int) -> set:
         """Fire, unless it is the rocket launcher and the blast would reach back: a target this close, or a wall just met."""
@@ -235,28 +244,36 @@ class Brain:
         return {FIRE}
 
     def weapon(self, samples: int) -> str | None:
-        """Utility: each weapon with ammo gets a score for this moment (rockets score best at a far target, below everything at a close
-        one, at a wall or with nothing in sight); the best one's key when it is not in hand. It switches only to leave the rocket
-        launcher or to fight a target in sight (not while exploring: no thrashing), at most once a second, and only with a reading."""
+        """Utility: each weapon with ammo, and not found missing, gets a score for this moment (rockets best at a far target, below
+        everything at a close one, at a wall or with nothing in sight); the best one's key when it is not in hand. It switches only to
+        leave the rocket launcher or to fight a target in sight (no thrashing while exploring), at most once a second, with a reading.
+        A key that did not change the weapon by the next reading is a weapon it does not own: left out for 30 s (ammo alone is not the
+        weapon: 50 bullets at respawn, shells without a shotgun)."""
         p = self.p
         if not p or not p.get("statusbar") or self.tick % 5:
             return None
+        in_hand = "rockets" if self.rockets_in_hand() else {"shotgun": "shotgun", "pistol or chaingun": "chaingun"}.get(p.get("weapon"))
+        if self.pressed and self.tick - self.pressed_at >= 5:   # a reading after the key: did it take?
+            if in_hand == self.pressed_from and in_hand != self.pressed:
+                self.lacks[self.pressed] = self.tick
+            self.pressed = None
+        self.lacks = {k: t for k, t in self.lacks.items() if self.tick - t < 150}
         target, close = samples >= TARGET_MIN, samples >= CLOSE or self.tick - self.at_wall <= 3
         ammo = {"rockets": p.get("rockets") or 0, "shotgun": p.get("shells") or 0, "chaingun": p.get("bullets") or 0,
                 "pistol": p.get("bullets") or 0}
         base = {"rockets": 3, "shotgun": 2, "chaingun": 1, "pistol": 0}
         score = {k: (-1 if k == "rockets" and (close or not target) else base[k]) for k in base
-                 if ammo[k] > (9 if k == "chaingun" else 0)}
-        if not score:
+                 if ammo[k] > (9 if k == "chaingun" else 0) and k not in self.lacks}
+        if not score or in_hand is None:   # nothing to choose, or the weapon in hand unknown (fist, super shotgun...): no blind keys
             return None
         best = max(score, key=lambda k: score[k])
-        in_hand = {"rocket launcher": "rockets", "shotgun": "shotgun", "pistol or chaingun": "chaingun"}.get(p.get("weapon"))
         if in_hand == best or (in_hand == "chaingun" and best == "pistol"):
             return None
-        if in_hand == "rockets" and score.get("rockets", 0) >= 0 and not close:
+        if in_hand == "rockets" and score.get("rockets", -1) >= 0:
             return None   # rockets in hand at a far target: keep them
         if in_hand == "rockets" or target:
             self.count["switches"] += 1
+            self.pressed, self.pressed_at, self.pressed_from = best, self.tick, in_hand
             return SLOT[best]
         return None
 
@@ -276,13 +293,16 @@ class Seen:
         except perception.FontError as e:
             print(f"brain: no status bar font ({e}): it plays without reading its status bar", file=sys.stderr, flush=True)
 
-    def frame(self, frame: bytes) -> dict | None:
+    def frame(self, frame: bytes, brain_count: dict | None = None) -> dict | None:
         self.n += 1
         if self.font is None or self.n % self.every:
             return None
         t0 = time.process_time()
         p = perception.perceive(frame, self.font)
         self.ms += (time.process_time() - t0) * 1000
+        # dead until a bar shows health again: the death scoreboard hides the bar and is not always red (a robot opens no automap)
+        was = self.last["dead"] if self.last is not None else False
+        p["dead"] = p["dead"] or not p["statusbar"] or (was and not (p["statusbar"] and (p["health"] or 0) > 0))
         prev = None   # alive or dead: as the last read said; the numbers: as the last read that showed the bar (death hides it)
         if self.last is not None:
             prev = dict(self.bar or self.last, dead=self.last["dead"], statusbar=self.last["statusbar"])
@@ -293,7 +313,7 @@ class Seen:
         self.last = p
         if p["statusbar"]:
             self.bar = p
-        p = dict(p, events=ev, at=round(time.time(), 1), counts=dict(self.count))
+        p = dict(p, events=ev, at=round(time.time(), 1), counts=dict(self.count), brain=dict(brain_count or {}))
         try:
             with open(self.path + ".new", "w") as f:
                 json.dump(p, f, sort_keys=True)
@@ -363,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     frames += 1
                     if seen is not None:
-                        seen.frame(frame)
+                        seen.frame(frame, brain.count)
             else:
                 time.sleep(1 / a.fps)
             new = brain.decide(frame, seen.last if seen is not None else None)

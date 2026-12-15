@@ -2,8 +2,10 @@
 """poc/doom/brain.py's `tactical` profile (#132): the state machine and the weapon's utility on recorded situations. The frames are the
 recorded ones (poc/doom/testdata) with, where a player must be in sight, a synthetic block of a player's green (test_brain.py's, said
 so); the status bar's reading is given as perception (#130) would read it."""
+import os
 import random
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,9 +17,10 @@ from test_brain import rec, synthetic_enemy  # noqa: E402
 
 
 def seen(**kw) -> dict:
-    p = dict(statusbar=True, dead=False, health=100, armour=0, frags=0, ammo=20, bullets=50, shells=20, rockets=20, cells=0,
-             weapon="rocket launcher")
+    """A reading as perception gives it: the ammo in hand is the counter of the weapon in hand (shells 30, rockets 20, bullets 50)."""
+    p = dict(statusbar=True, dead=False, health=100, armour=0, frags=0, bullets=50, shells=30, rockets=20, cells=0, weapon="rocket launcher")
     p.update(kw)
+    p.setdefault("ammo", {"rocket launcher": p["rockets"], "shotgun": p["shells"]}.get(p["weapon"], p["bullets"]))
     return p
 
 
@@ -101,6 +104,37 @@ class Tactics(unittest.TestCase):
                "[12:00:10] <CHAT> robot-b: robot-a should have stood back.\nrobot-a should have stood back.\n"
                "robot-a was splattered by robot-b's rocket.\n")
         self.assertEqual((brains.stood_back(log, "robot-a"), brains.stood_back(log, "robot-b")), (2, 1))
+
+    def test_the_review_cases_rockets_are_assumed_when_unsure_and_a_missing_weapon_is_left_out(self):
+        near = synthetic_enemy(rec("a3"), *NEAR)
+        for p in (None, seen(weapon=None, ammo=20, rockets=20, shells=20), seen(statusbar=False, health=None)):
+            b = tactical()
+            b.decide(rec("a3"), p)
+            at(b, 3)
+            self.assertNotIn(brain.FIRE, b.decide(near, p), f"unsure what is in hand ({p and p.get('weapon')}): no fire point-blank")
+        b = tactical()                                             # just pressed the rocket launcher's key: rockets for a second
+        b.decide(rec("a3"), seen(weapon="shotgun"))
+        b.pressed, b.pressed_at = "rockets", 1
+        at(b, 3)
+        self.assertNotIn(brain.FIRE, b.decide(near, seen(weapon="shotgun")))
+        b = tactical()                                             # it presses the shotgun's key and nothing changes: no shotgun
+        b.decide(rec("a3"), seen())
+        at(b, 5)
+        self.assertEqual(b.decide(near, seen()), {brain.SLOT["shotgun"]})
+        at(b, 10)
+        keys = b.decide(near, seen())
+        self.assertIn("shotgun", b.lacks)
+        self.assertEqual(keys, {brain.SLOT["chaingun"]}, "the next best weapon it may own")
+
+    def test_a_death_is_counted_once_even_when_the_scoreboard_is_not_red(self):
+        import perception as pc
+        with tempfile.TemporaryDirectory() as d:
+            s = brain.Seen("/nonexistent.wad", os.path.join(d, "p.json"), 1)
+            s.font = pc.Font.from_json(str(HERE / "doom" / "testdata" / "stfont.json"))
+            scoreboard = bytes(pc.FRAME)                        # no bar, not red: a scoreboard frame (synthetic, said so)
+            for f in (rec("a6"), scoreboard, rec("a9"), scoreboard, rec("a6")):
+                s.frame(f)
+            self.assertEqual((s.count["deaths"], s.count["pickups"]), (1, 0), "one death; the respawn's full health is no pickup")
 
     def test_brains_yaml_has_tactical_at_level_3(self):
         import brains

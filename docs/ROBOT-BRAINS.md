@@ -94,7 +94,8 @@ another screen size needs its own glyphs and places. **Not yet.** The automap (w
 - **For real.** Game AI (state machines and utility in most shooters' bots), robots' mission controllers, elevator and traffic-light
   controllers.
 - **Measured.** poc-doom DM48: robot-b on tactical and robot-a on reflex for 5 minutes in the same match, judged by the server's own
-  obituaries (never an input to a brain): rocket suicides ("should have stood back") and frags of each. On the week demo reflex's robots
+  obituaries (never an input to a brain): rocket suicides ("should have stood back") and frags of each; tactical must read its status
+  bar and kill itself with its rockets no more often than reflex (one unlucky splash allowed). On the week demo reflex's robots
   killed themselves with their rockets 215 times in a day.
 
 **Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's

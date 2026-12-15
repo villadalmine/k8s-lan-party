@@ -67,7 +67,7 @@ class Font:
             lumps = {}
             for i in range(n):
                 p, sz, nm = struct.unpack_from("<ii8s", d, off + 16 * i)
-                lumps.setdefault(nm.rstrip(b"\0").decode("latin-1"), (p, sz))
+                lumps[nm.rstrip(b"\0").decode("latin-1")] = (p, sz)   # the last of a name wins, as in Doom
             if "PLAYPAL" not in lumps:
                 raise FontError(f"{path}: no PLAYPAL")
             pp = lumps["PLAYPAL"][0]
