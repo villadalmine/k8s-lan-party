@@ -629,8 +629,9 @@ a, b = brains.stood_back(log, "robot-a"), brains.stood_back(log, "robot-b")
 fa, fb = brains.score(log, "robot-a"), brains.score(log, "robot-b")
 print(f"over 5 minutes, the server'"'"'s own obituaries: robot-a (reflex) {fa[0]} frags, {fa[1]} deaths, {a} rocket suicides; "
       f"robot-b (tactical) {fb[0]} frags, {fb[1]} deaths, {b} rocket suicides")
-print(f"robot-b'"'"'s own perception (its status bar): {seen.get(\"counts\")}; its brain: {seen.get(\"brain\")}")
-reads = (seen.get("counts") or {}).get("reads", 0)
+counts, mind = seen.get("counts") or {}, seen.get("brain") or {}
+print(f"robot-b'"'"'s own perception (its status bar): {counts}; its brain: {mind}")
+reads = counts.get("reads", 0)
 sys.exit(0 if reads > 0 and b <= max(a, 1) else 1)' "$POC" "$o"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
 map_graph() { # #131: inside robot-a's own pod (the image's FreeDM, the file every player has), MAP15 as a graph: its things, doors, the
