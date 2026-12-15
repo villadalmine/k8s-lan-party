@@ -103,7 +103,8 @@ SECURITY_HEADERS = {
 JS, CSS = "application/javascript; charset=utf-8", "text/css; charset=utf-8"
 # asciinema-player 3.17.0 (Apache-2.0), from the npm tarball, self-hosted: its SHA-256 in static/VENDOR.md, checked by poc/test_whatsnew.py
 STATIC = {"/static/page.js": JS, "/static/page.css": CSS, "/static/whatsnew.js": JS, "/static/live.js": JS, "/static/asciinema-player.min.js": JS,
-          "/static/asciinema-player.css": CSS}
+          "/static/asciinema-player.css": CSS,
+          "/static/map15.svg": "image/svg+xml"}   # #174: MAP15 as wadmap.py draws it (docs/images/map15-graph.svg), shown while driving
 
 
 class Refusal(Exception):
@@ -624,6 +625,15 @@ Only these keys reach the robot: no text, no chat. Let go for a while and the ro
 <p id=drivestate class=onair></p>
 <p id=drivepick></p>
 <div id=pad class=pad hidden></div>
+<p><button type=button id=mapbtn aria-expanded=false aria-controls=drivemap>See the map</button></p>
+<figure id=drivemap class=drivemap hidden>
+<img src=/static/map15.svg alt="MAP15 from above: its walls, its door, the paths a player can take between rooms, and where the weapons, ammo, health, armour and starts are" loading=lazy>
+<figcaption>MAP15, the map the robots play, drawn from the same WAD file every player has (<code>wadmap.py svg</code>). Black: walls;
+grey: steps and openings; red: the door; dashed blue: the paths between rooms a player can take. Dots: <span class=k-weapon>weapons</span>
+(the rocket launcher among them), <span class=k-ammo>ammo</span>, <span class=k-health>health</span>, <span class=k-armour>armour</span>,
+<span class=k-powerup>power-ups</span>, <span class=k-start>starts</span>. Hover a dot for its name. Where your robot is on it comes
+later (#177).</figcaption>
+</figure>
 </section>
 <h2>What is running right now</h2>
 <p class=note id=panelstate>Asking the host&hellip;</p>

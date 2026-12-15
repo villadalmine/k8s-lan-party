@@ -200,6 +200,10 @@ served over https (browsers count only localhost as secure over plain http).
   about 2 seconds (the live switch: half a second). The streamer's `offline`, the operator closing the page, or no pull for 15 s end every
   session too; a page that answers badly once leaves the keys as written, and the robot drops them 1.5 s later by itself. The page never
   connects to the host (as for the frames, L3).
+- **See the map** (#174). A button in Drive a robot shows MAP15 from above: its walls, its door, the paths between rooms a player can take,
+  and where the weapons, ammo, health, armour and starts are. It is `wadmap.py svg`'s own drawing (the same file as
+  `docs/images/map15-graph.svg`, checked byte for byte), served by the page itself as a static picture: no script in it, nothing from the
+  host. The driven robot's own position on it comes with where am I (#177).
 - **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`) through **one long-lived channel
   per driven robot** (#172: one `kubectl exec -i` that stays open, a line of JSON on its stdin per held set, never in a command line; an
   exec per change cost 0.7-1.2 s on the week demo), again every half second while held. A channel that broke is opened again. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision

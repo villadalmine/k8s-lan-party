@@ -152,6 +152,19 @@ class LivePage(unittest.TestCase):
         self.assertIn(b"/#ask", body)                                            # join and play: the ask flow
         self.assertIn(b"href=/live", self.http("GET", "/")[2])                   # linked from the public page
 
+    def test_the_map_is_offered_while_driving_and_served_from_the_page_itself(self):
+        """#174: a 'See the map' button in Drive a robot; the picture is wadmap.py's own drawing, served by this page (img-src 'self')."""
+        body = self.http("GET", "/live")[2]
+        i, j = body.index(b"<section id=drive"), body.index(b"</section>", body.index(b"<section id=drive"))
+        self.assertIn(b"id=mapbtn", body[i:j])
+        self.assertIn(b"src=/static/map15.svg", body[i:j])
+        status, headers, svg = self.http("GET", "/static/map15.svg")
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/svg+xml"))
+        root = Path(__file__).resolve().parent.parent
+        self.assertEqual(svg, (root / "docs/images/map15-graph.svg").read_bytes(), "one drawing: the course's and the page's")
+        self.assertNotIn(b"<script", svg)
+        self.assertNotIn(b"href=", svg, "nothing in it loads or links elsewhere")
+
     def test_lv04_reads_are_limited_per_origin_and_in_total(self):
         self.push()
         codes = [self.http("GET", "/api/v1/live/frame")[0] for _ in range(6)]
