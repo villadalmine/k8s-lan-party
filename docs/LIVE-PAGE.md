@@ -191,7 +191,9 @@ served over https (browsers count only localhost as secure over plain http).
   same call says whether driving is open: only while the house is open, the live switch is on and there is no panic. Since #172 the page
   **holds the pull open** until the keys change (`wait` and `since`, the version the host last saw; at most 10 s, 8 s asked; half a second
   while keys are held, to keep the robot's file fresh): a key reaches the host as soon as it is pressed, and the pull stays outbound. The
-  streamer pulls in its own thread, so a slow pull never holds the frames back. The pulls have their own limit (4 a second) and never spend the frames' 8 a second. While someone drives,
+  streamer pulls in its own thread, so a slow pull never holds the frames back. Its checks (panic and the house's state, the spectators, the players' count) run in threads of
+  their own too (#180): `mesh host party list` alone took 5.2 s on the week demo, and inside the frame loop, every 2 s while someone
+  drove, it froze the driver's picture for 5-7 s. The frame loop takes their latest results; the first frame waits for the first check. The pulls have their own limit (4 a second) and never spend the frames' 8 a second. While someone drives,
   the streamer reads panic and the house's state every 2 seconds (instead of every `--check`) and the local live switch on every tick; when
   one says stop, the robot gets no keys at once and the page hears `open=0`, which ends every session. So a stop reaches the robot within
   about 2 seconds (the live switch: half a second). The streamer's `offline`, the operator closing the page, or no pull for 15 s end every

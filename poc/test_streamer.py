@@ -155,6 +155,30 @@ class Streamer(Base):
         s.run()
         self.assertTrue(self.sleeps and min(self.sleeps) >= 0.5, self.sleeps)
 
+    def test_180_a_slow_players_count_never_holds_the_frames(self):
+        """#180: party list took 5.2 s on the week demo, inside the frame loop (every 2 s while driving): the frames froze 5-7 s.
+        The checks run in their own threads; the loop pushes frames while the count is still running, and none before the gate."""
+        import time as _t
+        f = Fake()
+        f.code = 204
+        order = []
+        s = self.make(f)
+        s.players = lambda: _t.sleep(1.5) or 3              # party list: seconds
+        s.gate = lambda: order.append("gate") or None
+        calls = []
+        def step():
+            order.append("frame")
+            calls.append(1)
+            if len(calls) >= 20:
+                raise st.Stop("enough")
+        s.step = step
+        t0 = _t.monotonic()
+        s.run()
+        took = _t.monotonic() - t0
+        self.assertLess(took, 1.2, f"{took:.1f} s for 20 frames: the players' count held them")
+        self.assertEqual(order[0], "gate", "no frame before the first safety check")
+        self.assertEqual(len(calls), 20)
+
     def test_no_clear_text_url_but_the_loopback(self):
         args = ["run", "--token-file", str(self.tmp / "tok"), "--once"]
         self.assertEqual(st.main([*args, "--url", "http://page.example.org"]), 2)
