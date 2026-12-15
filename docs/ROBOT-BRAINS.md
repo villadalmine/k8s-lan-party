@@ -69,8 +69,11 @@ automap is #177 (v0.14).
 - **For real.** Reading meters and displays in factories, licence plates in a fixed font, test automation that checks what a screen
   shows, game bots that read a game's HUD.
 - **Measured.** On recorded frames of the week demo every number is read exactly (a digit's mean colour error 6.6-7.8 when right, 12 or
-  more when wrong); a read costs about 10-20 ms of CPU, under 2 % of a core at once a second. poc-doom DM47 reads robot-a's own screen
-  inside its pod.
+  more when wrong); a read costs about 10-30 ms of CPU, under 3 % of a core at once a second. poc-doom DM47 reads robot-a's own screen
+  inside its pod. **Flashes** (found on the week demo, 2026-12-15): Odamex tints the whole screen, status bar included, red on a hit or
+  death and gold on a pickup, so an exact colour match failed and a pickup looked like a death. A digit that matches no glyph exactly is
+  matched again with the flash taken out (per colour channel a scale and an offset fitted to the glyph, the scale kept within 0.5-1.2);
+  90 s of a real robot's screen (180 frames) now read in full, the death screen included.
 
 ```bash
 perception.py frame                                 # in the image: one frame of this pod's screen, read, as JSON

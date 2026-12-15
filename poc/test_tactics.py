@@ -24,6 +24,12 @@ def seen(**kw) -> dict:
     return p
 
 
+def number_frags(base: bytes, value: int) -> bytes:
+    from test_perception import number
+    import perception as pc
+    return number(base, value, pc.FIELDS["frags"])
+
+
 def tactical(seed=1) -> brain.Brain:
     return brain.Brain("tactical", rng=random.Random(seed))
 
@@ -132,7 +138,8 @@ class Tactics(unittest.TestCase):
             s = brain.Seen("/nonexistent.wad", os.path.join(d, "p.json"), 1)
             s.font = pc.Font.from_json(str(HERE / "doom" / "testdata" / "stfont.json"))
             scoreboard = bytes(pc.FRAME)                        # no bar, not red: a scoreboard frame (synthetic, said so)
-            for f in (rec("a6"), scoreboard, rec("a9"), scoreboard, rec("a6")):
+            back = number_frags(rec("a6"), 0)                   # respawned with a9's frags (the recordings are of other moments)
+            for f in (rec("a6"), scoreboard, rec("a9"), scoreboard, back):
                 s.frame(f)
             self.assertEqual((s.count["deaths"], s.count["pickups"]), (1, 0), "one death; the respawn's full health is no pickup")
 

@@ -70,9 +70,25 @@ class RealFrames(unittest.TestCase):
             self.assertTrue(p["statusbar"])
             self.assertFalse(p["dead"])
 
-    def test_the_death_screen_has_no_status_bar_and_is_dead(self):
+    def test_the_death_screen_is_read_through_its_red_and_is_dead(self):
+        """The death screen tints everything red, the status bar too: it is still read (ammo 5, health 0 %, frags 0, armour 0 %)."""
         p = pc.perceive(frame("a9"), FONT)
+        self.assertEqual((p["ammo"], p["health"], p["frags"], p["armour"]), (5, 0, 0, 0))
+        self.assertEqual((p["bullets"], p["shells"], p["rockets"], p["cells"]), (50, 40, 5, 0))
         self.assertTrue(p["dead"])
+
+    def test_a_pickup_flash_and_a_negative_frag_count_on_real_frames(self):
+        """Recorded on the week demo 2026-12-15: the gold flash of "You got the rocket launcher!" tints the whole screen (an exact
+        colour match failed: a false death); a real -4 on the frags."""
+        p = pc.perceive(pc.load(str(DATA / "house-robot-a-pickup-flash.rgb.gz")), FONT)
+        self.assertEqual((p["ammo"], p["health"], p["frags"], p["armour"]), (20, 100, -3, 0))
+        self.assertEqual((p["bullets"], p["shells"], p["rockets"], p["cells"]), (50, 20, 5, 0))   # the launcher brings 5 rockets
+        self.assertFalse(p["dead"])
+        p = pc.perceive(pc.load(str(DATA / "house-robot-a-frags-minus-4.rgb.gz")), FONT)
+        self.assertEqual((p["ammo"], p["health"], p["frags"], p["armour"]), (50, 100, -4, 0))
+
+    def test_a_frame_without_a_status_bar_reads_nothing(self):
+        p = pc.perceive(bytes(pc.FRAME), FONT)
         self.assertFalse(p["statusbar"])
         self.assertIsNone(p["health"])
 

@@ -129,13 +129,38 @@ def _err(frame: bytes, glyph: tuple, x: int, y: int) -> float:
     return e / (3 * len(px))
 
 
+def _err_tinted(frame: bytes, glyph: tuple, x: int, y: int) -> float:
+    """The error once a screen flash is taken out. Odamex blends the whole screen, status bar included, toward red (damage) or gold
+    (a pickup): each channel becomes c * s + o. Per channel, s and o are fitted (least squares) between the glyph's colours and the
+    frame's, s kept within 0.5-1.2 (a flash dims, it never flattens a digit into its background), and the rest is the error."""
+    w, h, lo, to, px = glyph
+    ox, oy = x - lo, y - to
+    if ox < 0 or oy < 0 or ox + w > W or oy + h > H or len(px) < 4:
+        return 1e9
+    total = 0.0
+    for c in range(3):
+        gs = [g[2 + c] for g in px]
+        fs = [frame[((oy + g[1]) * W + ox + g[0]) * 3 + c] for g in px]
+        n = len(gs)
+        mg, mf = sum(gs) / n, sum(fs) / n
+        var = sum((a - mg) ** 2 for a in gs)
+        sl = (sum((a - mg) * (b - mf) for a, b in zip(gs, fs)) / var) if var else 1.0
+        sl = min(1.2, max(0.5, sl))
+        off = mf - sl * mg
+        total += sum(abs(b - (sl * a + off)) for a, b in zip(gs, fs))
+    return total / (3 * len(px))
+
+
 def number(frame: bytes, font: Font, right: int, y: int, prefix: str, advance: int, digits: int, max_err: float,
            minus: bool = False) -> int | None:
-    """A right-aligned number: digits read from the right while one matches; None when not even one does (no number drawn there)."""
+    """A right-aligned number: digits read from the right while one matches; None when not even one does (no number drawn there).
+    A digit that matches no glyph exactly is matched again with the screen's flash taken out (_err_tinted)."""
     val, n = 0, 0
     for k in range(1, digits + 1):
         x = right - advance * k
         best, d = min((_err(frame, font.glyphs[f"{prefix}{i}"], x, y), i) for i in range(10))
+        if best > max_err:
+            best, d = min((_err_tinted(frame, font.glyphs[f"{prefix}{i}"], x, y), i) for i in range(10))
         if best > max_err:
             break
         val += d * 10 ** n
@@ -144,7 +169,8 @@ def number(frame: bytes, font: Font, right: int, y: int, prefix: str, advance: i
         return None
     if minus:   # Doom: the minus is drawn 8 to the left of the leftmost digit (its own left offset applies)
         x = right - advance * n - 8
-        if _err(frame, font.glyphs["STTMINUS"], x, y) <= max_err:
+        g = font.glyphs["STTMINUS"]
+        if _err(frame, g, x, y) <= max_err or _err_tinted(frame, g, x, y) <= max_err:
             val = -val
     return val
 
@@ -189,14 +215,14 @@ def events(prev: dict | None, cur: dict) -> list[str]:
         out.append("died")
     if prev.get("dead") and not cur.get("dead") and cur.get("statusbar"):
         out.append("respawned")
-    if both("health") and cur["health"] < prev["health"] and not cur.get("dead"):
+    if both("health") and cur["health"] < prev["health"] and not cur.get("dead") and not prev.get("dead"):
         out.append("hit")
     if both("frags") and cur["frags"] > prev["frags"]:
         out.append("frag")
     if both("frags") and cur["frags"] < prev["frags"]:
         out.append("self-kill")   # in deathmatch only a suicide takes a frag away (a rocket at a wall next to it, a fall)
     up = [k for k in ("health", "armour", *COUNTERS) if both(k) and cur[k] > prev[k]]
-    if up and "respawned" not in out:
+    if up and "respawned" not in out and not cur.get("dead"):   # dead, nothing is picked up
         out.append("pickup")
     return out
 
