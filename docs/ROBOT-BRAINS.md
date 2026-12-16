@@ -101,6 +101,11 @@ another screen size needs its own glyphs and places. **Not yet.** The automap (w
   bar and kill itself with its rockets no more often than reflex (one unlucky splash allowed). On the week demo reflex's robots
   killed themselves with their rockets 215 times in a day.
 
+**Paced by the clock (#183).** In a pod's first session ffmpeg handed the brain frames about 4 times faster than asked
+(11979 frames in 600 s instead of ~3000): two frames in a row were the same picture, "forward did not move it" read as a wall every
+tick, and every turn and memory counted in ticks was 4 times shorter. Tactical stood turning at walls (0 aims in the lab). The brain
+now decides at most 5 times a second by the clock and drops the extra frames; DM48 also requires that tactical plays (aims or searches).
+
 **Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
 graph) needs where am I (#177).
 
