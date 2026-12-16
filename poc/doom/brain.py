@@ -278,6 +278,25 @@ class Brain:
         return None
 
 
+class Pace:
+    """#183: the brain decides at most `fps` times a second, by the clock. In the first session after a pod started, ffmpeg handed over
+    frames about 4 times faster than asked (11979 and 20974 frames in a 600 s session instead of ~3000): two frames in a row were nearly
+    the same picture, so "forward did not move it" read as a wall every tick, and every turn and memory counted in ticks was 4 times
+    shorter. A tactical robot stood turning at walls (0 aims in the lab). A tick is now a tick of time, whatever the grabber does."""
+
+    def __init__(self, fps: float):
+        self.period, self.next = 1.0 / max(0.5, fps), None
+
+    def due(self, now: float) -> bool:
+        """True for a frame to decide on. A frame a quarter period early still counts (frames at fps jitter); far behind, the cadence
+        starts again from now rather than catching up in a burst."""
+        if self.next is not None and now < self.next - 0.25 * self.period:
+            return False
+        base = now if self.next is None or now - self.next > self.period else self.next
+        self.next = base + self.period
+        return True
+
+
 class Seen:
     """#130: the status bar read once every `every` frames; the latest reading written atomically for the host, the events counted."""
 
@@ -369,9 +388,11 @@ def main(argv: list[str] | None = None) -> int:
     grab = None
     if a.profile in ("reflex", "tactical"):   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
-                                 "-video_size", f"{W}x{H}", "-i", a.display, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                 "-video_size", f"{W}x{H}", "-i", a.display, "-vf", f"fps={a.fps:g}",   # #183: and at most fps out
+                                 "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
+    pace, skipped = Pace(a.fps), 0
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
     try:
         while time.monotonic() < end:
@@ -381,6 +402,9 @@ def main(argv: list[str] | None = None) -> int:
                 if len(frame) < FRAME:            # the grabber stopped: the rest of the session is the pattern
                     frame, grab = None, None
                 else:
+                    if not pace.due(time.monotonic()):   # #183: frames faster than fps are read and dropped, never decided on
+                        skipped += 1
+                        continue
                     frames += 1
                     if seen is not None:
                         seen.frame(frame, brain.count)
@@ -397,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         if grab is not None:
             grab.kill()
     c = brain.count
-    print(f"brain {a.profile}: {frames} frames, {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
+    print(f"brain {a.profile}: {frames} frames ({skipped} dropped), {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
           + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
              if a.profile == "tactical" else "")
           + (f"; {seen.summary()}" if seen is not None else ""), flush=True)

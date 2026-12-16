@@ -573,17 +573,22 @@ def shot():
     c = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
     c.request("GET", "/api/v1/live/frame?view=0&t=%d" % time.time_ns()); r = c.getresponse(); d = r.read(); c.close()
     return hashlib.sha1(d).hexdigest() if r.status == 200 else None
-hashes = []; end = time.monotonic() + 4; nxt = 0
-while time.monotonic() < end:
-    if time.monotonic() >= nxt:
-        call("POST", "/api/v1/live/drive/keys", {"hold": ["left"]}, cookie); nxt = time.monotonic() + 0.4
-    hashes.append(shot()); time.sleep(0.2)
+def turn():
+    hashes = []; end = time.monotonic() + 4; nxt = 0
+    while time.monotonic() < end:
+        if time.monotonic() >= nxt:
+            call("POST", "/api/v1/live/drive/keys", {"hold": ["left"]}, cookie); nxt = time.monotonic() + 0.4
+        hashes.append(shot()); time.sleep(0.2)
+    return sum(1 for a, b in zip(hashes, hashes[1:]) if a and b and a != b), len(hashes)
+changes, samples = turn()
+if changes < 6:   # the robot's 600 s session may end right then (it leaves, joins again, its spectator follows again): once more
+    print(f"turning: {changes} new frames of {samples}; the robot may have been between sessions: again in 20 s", file=sys.stderr)
+    time.sleep(20); changes, samples = turn()
 call("POST", "/api/v1/live/drive/release", {}, cookie)
-changes = sum(1 for a, b in zip(hashes, hashes[1:]) if a and b and a != b)
 got = [x for x in lags if x is not None]
 print("key to robot, ms: " + ", ".join("-" if x is None else f"{x:.0f}" for x in lags) +
       (f" | median {statistics.median(got):.0f} ms" if got else ""))
-print(f"what the driver sees (#180): turning left for 4 s, {changes} new frames of {len(hashes)} samples")
+print(f"what the driver sees (#180): turning left for 4 s, {changes} new frames of {samples} samples")
 sys.exit(0 if len(got) == len(lags) and statistics.median(got) < 500 and changes >= 6 else 1)
 PYEOF
 ); local rc=$?; printf '%s\n' "$out" | told host "a visitor's key to the robot's pod, measured (#172; the target: under 500 ms)"; return $rc; }
@@ -645,7 +650,10 @@ print(f"over 5 minutes, the server'"'"'s own obituaries: robot-a (reflex) {fa[0]
 counts, mind = seen.get("counts") or {}, seen.get("brain") or {}
 print(f"robot-b'"'"'s own perception (its status bar): {counts}; its brain: {mind}")
 reads = counts.get("reads", 0)
-sys.exit(0 if reads > 0 and b <= max(a, 1) else 1)' "$POC" "$o"); rc=$?
+aims, searches, walls = mind.get("aims", 0), mind.get("searches", 0), mind.get("walls", 0)
+plays = aims + searches   # #183: it plays (meets the other robot), not only stays alive
+print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
+sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 else 1)' "$POC" "$o"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
 map_graph() { # #131: inside robot-a's own pod (the image's FreeDM, the file every player has), MAP15 as a graph: its things, doors, the
   # navigation graph between sectors, every deathmatch start reachable from the first, an A* path to the rocket launcher

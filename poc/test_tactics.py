@@ -151,6 +151,20 @@ class Tactics(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertEqual(set(m.group(1).split("|")), set(brains.RUNS))
 
+    def test_183_the_brain_decides_at_fps_whatever_the_grabber_hands_over(self):
+        """#183: ffmpeg handed 20 frames a second in a pod's first session; the brain decides at 5, by the clock."""
+        import random as _r
+        pace = brain.Pace(5)
+        fast = sum(pace.due(i * 0.05) for i in range(200))           # 10 s of frames at 20 a second
+        self.assertTrue(48 <= fast <= 52, fast)
+        pace, rng = brain.Pace(5), _r.Random(7)
+        on_time = sum(pace.due(i * 0.2 + rng.uniform(-0.03, 0.03)) for i in range(50))   # 10 s at 5 a second, jittered
+        self.assertEqual(on_time, 50, "frames at fps are never dropped")
+        pace = brain.Pace(5)
+        self.assertTrue(pace.due(0.0))
+        self.assertTrue(pace.due(3.0), "after a stall the next frame is decided on at once")
+        self.assertFalse(pace.due(3.05))
+
     def test_brains_yaml_has_tactical_at_level_3(self):
         import brains
         cfg = brains.load(HERE / "brains.yaml")
