@@ -1,21 +1,22 @@
 {
   "version": "v0.13.0-poc",
-  "date": "2026-12-15",
+  "date": "2026-12-16",
   "title": "driving without lag; the robots read their own status bar, and one never fires a rocket at a wall",
   "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.13.0-poc",
-  "summary": "v0.13.0-poc makes driving a house robot from the live page feel immediate, and gives the robots the next level of the ladder. A key now reaches the robot in about 30 ms (it took 0.7-1.2 s, plus a half-second poll): the page holds the host's pull until the keys change and one channel stays open to each driven robot; and the picture no longer freezes while you drive (the host's checks left the frame loop). While driving, See the map shows MAP15 from above. The robots now read their own status bar with the WAD's own font, no model: health, ammo, the weapon, frags, and what happened between two reads, through the screen's red and gold flashes. On top of it, the tactical brain decides with a state machine and never fires a rocket at a wall or at a point-blank target: in the recorded run it killed itself with its own rockets 0 times. The release before, v0.12.0-poc, configured the brains and read the map as a graph; every release has its own page below. What follows is a real poc-doom run of this release.",
+  "summary": "v0.13.0-poc makes driving a house robot from the live page feel immediate, and gives the robots the next level of the ladder. A key now reaches the robot in about 20 ms (it took 0.7-1.2 s, plus a half-second poll): the page holds the host's pull until the keys change and one channel stays open to each driven robot; and the picture no longer freezes while you drive (the host's checks left the frame loop). While driving, See the map shows MAP15 from above. The robots now read their own status bar with the WAD's own font, no model: health, ammo, the weapon, frags, and what happened between two reads, through the screen's red and gold flashes. On top of it, the tactical brain decides with a state machine and never fires a rocket at a wall or at a point-blank target: in the recorded run it aimed 13 times, searched 74, and killed itself with its own rockets 0 times (reflex: 2). The release before, v0.12.0-poc, configured the brains and read the map as a graph; every release has its own page below. What follows is a real poc-doom run of this release.",
   "issues": [
     172,
     174,
     180,
     130,
-    132
+    132,
+    183
   ],
   "story": {
     "player": {
       "title": "The players, and anyone on the live page",
       "steps": [
-        "A visitor of /live takes a robot for a few minutes: a puzzle in the browser buys a session, the arrows and Ctrl move it. From the page to the robot's pod a key takes 26 ms in this run (six presses: 10-45 ms).",
+        "A visitor of /live takes a robot for a few minutes: a puzzle in the browser buys a session, the arrows and Ctrl move it. From the page to the robot's pod a key takes 23 ms in this run (six presses: 12-32 ms).",
         "Turning the robot for 4 seconds, the driver's picture showed 11 new frames: the host's checks no longer stop the frames while someone drives.",
         "See the map, next to the keys, shows MAP15 from above: the walls, the door, the paths between rooms and where the weapons, ammo, health and starts are."
       ]
@@ -23,10 +24,10 @@
     "host": {
       "title": "The host: robots that read their own screen, and a tactical brain",
       "steps": [
-        "Inside robot-a's own pod, perception.py reads one frame of its screen with the WAD's font in 19 ms: ammo 40, health 100, armour 0, frags 0, the four ammo counters, the shotgun in hand.",
-        "The brain keeps its latest reading in /tmp/perception.json and counts what happened: in that session robot-a (reflex) had 3 frags, 6 deaths and 3 self-kills by its own count.",
+        "Inside robot-a's own pod, perception.py reads one frame of its screen with the WAD's font in 27 ms: ammo 20, health 100, armour 0, frags -3, the four ammo counters, the shotgun in hand.",
+        "The brain keeps its latest reading in /tmp/perception.json and counts what happened: in that session robot-a (reflex) had 3 deaths and 3 self-kills by its own count.",
         "mesh host bot-profile robot-b tactical: only robot-b starts again, now on the state machine.",
-        "Five minutes later, by the server's own obituaries (never an input to a brain): reflex 0 rocket suicides, tactical 0. In the three lab runs before, reflex killed itself with its rockets up to 4 times in 5 minutes; tactical never did."
+        "Five minutes later, by the server's own obituaries (never an input to a brain): reflex 2 rocket suicides, tactical 0; and tactical plays: 13 aims, 74 searches, 1 frag."
       ]
     }
   },
@@ -57,7 +58,7 @@
       "name": "Driving without lag",
       "what": "A visitor's key used to take 3-4 s to show: a kubectl exec per key change (0.7-1.2 s), a 0.5 s poll, a far page. Now the page holds the host's drive pull until the held keys change (the pull stays outbound), one channel stays open to each driven robot (a line of JSON per held set), and driving runs in its own thread (#172). Then the owner drove a robot by hand and found the picture freezing 5-7 s: the host's checks ran in the frame loop and listing the parties takes 5 s; they now run in threads of their own, and a stop still reaches the robot from there at once (#180).",
       "why": "Driving from the live page feels like playing, and what the driver sees keeps up.",
-      "command": "poc-doom DM46: key to robot, median 26 ms\nturning for 4 s: 11 new frames",
+      "command": "poc-doom DM46: key to robot, median 23 ms\nturning for 4 s: 11 new frames",
       "issues": [
         172,
         180
@@ -83,23 +84,25 @@
     },
     {
       "name": "The tactical brain",
-      "what": "The profile tactical (brains.yaml, level 3): a state machine (explore, fight, search where the enemy was last seen, flee when hurt, dead), the weapon chosen by a score (ammo, the target's distance, safety), and one rule: never a rocket at a wall or a point-blank target, assumed rockets whenever it is unsure what is in hand (#132). poc-doom DM48 plays it against reflex for 5 minutes, judged by the server's own obituaries.",
+      "what": "The profile tactical (brains.yaml, level 3): a state machine (explore, fight, search where the enemy was last seen, flee when hurt, dead), the weapon chosen by a score (ammo, the target's distance, safety), and one rule: never a rocket at a wall or a point-blank target, assumed rockets whenever it is unsure what is in hand (#132). poc-doom DM48 plays it against reflex for 5 minutes, judged by the server's own obituaries. Its first lab runs found it safe but passive (0 aims): in a pod's first session the screen grabber handed the brain frames 4 times faster than asked, so two frames in a row looked like a wall; the brain now decides 5 times a second by the clock (#183), and DM48 requires that it plays.",
       "why": "Reflex's robots killed themselves with their own rockets 215 times in a day on the week demo; tactical does not.",
       "command": "mesh host bot-profile robot-b tactical",
       "issues": [
-        132
+        132,
+        183
       ]
     },
     {
       "name": "Fixed on the way to the release",
-      "what": "Nothing here was in a published release. Independent reviews found a streamer that could spin on a failed pull, exceed the page's pull limit, race between threads and undo a stop; rockets fired when the weapon was ambiguous; a weapon key pressed for a weapon it did not own; deaths counted twice. The lab found that the pod refused the new brain's name. The lab's numbers found that a pickup's gold flash read as a death.",
+      "what": "Nothing here was in a published release. Independent reviews found a streamer that could spin on a failed pull, exceed the page's pull limit, race between threads and undo a stop; rockets fired when the weapon was ambiguous; a weapon key pressed for a weapon it did not own; deaths counted twice. The lab found that the pod refused the new brain's name. The lab's numbers found that a pickup's gold flash read as a death. A tactical robot that stood turning at walls in the lab (frames 4 times faster than asked in a pod's first session) now plays.",
       "why": "Found by the independent reviews, the lab runs, and the owner's own test from the live page.",
       "command": "make regression ONLY=poc-doom",
       "issues": [
         172,
         180,
         130,
-        132
+        132,
+        183
       ]
     }
   ]

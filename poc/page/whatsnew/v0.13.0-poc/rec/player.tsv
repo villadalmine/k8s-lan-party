@@ -1,89 +1,89 @@
 0.000	note	romero: a Doom deathmatch server (Odamex, FreeDM) in his namespace, on a UDP Service
-0.050	cmd	sudo edge-mesh kubectl get pods,svc
-0.271	out	NAME              READY   STATUS    RESTARTS   AGE
-0.271	out	pod/doom-server   1/1     Running   0          2s
-0.271	out	
-0.271	out	NAME           TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)     AGE
-0.271	out	service/doom   ClusterIP   10.43.227.191   <none>        10666/UDP   2s
-9.163	note	carmack and petersen: a robot pod each in their own namespace (a virtual screen, a recorder, a script that plays); romero's is beside his server
-9.217	cmd	sudo edge-mesh kubectl get pods
-9.566	out	NAME          READY   STATUS    RESTARTS   AGE
-9.566	out	doom-client   1/1     Running   0          9s
-9.566	out	doom-probe    1/1     Running   0          7s
-9.637	note	romero runs the server in his namespace; his friends' robots try it. Nobody has agreed to anything yet
-17.565	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 carmack
-17.989	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
-36.657	out	client carmack: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
-36.795	out	command terminated with exit code 3
-40.700	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 petersen
-43.602	out	client petersen: connecting to doom.play-romero.svc.cluster.local:10666
-61.044	out	client petersen: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
-61.301	out	command terminated with exit code 3
-61.801	note	romero invites carmack: his consent alone opens nothing
-61.846	cmd	sudo edge-mesh party invite carmack
-62.202	out	party with carmack: your consent is recorded; it opens once carmack agrees too (the host's next tick); see: edge-mesh party list
-70.490	cmd	sudo edge-mesh party list
-70.741	out	PEER      PORTS   NICK     STATUS
-70.741	out	carmack           <none>   waiting for carmack to accept
-74.286	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 carmack
-74.743	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
-91.905	out	client carmack: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
-91.955	out	command terminated with exit code 3
-92.681	note	carmack accepts: now both agreed
-92.773	cmd	sudo edge-mesh party accept romero
-93.352	out	party with romero: your consent is recorded; it opens once romero agrees too (the host's next tick); see: edge-mesh party list
-103.539	cmd	sudo edge-mesh party list
-103.858	out	PEER     PORTS   NICK     STATUS
-103.858	out	romero           <none>   active: ports 10666/UDP
-139.487	note	romero's robot joins his own server first (it is in his namespace: no party needed)
-190.492	note	carmack is playing. petersen's robot tries the same server: carmack's party with romero is nothing to her
-194.913	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 petersen
-196.096	out	client petersen: connecting to doom.play-romero.svc.cluster.local:10666
-214.461	out	client petersen: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
-214.514	out	command terminated with exit code 3
-223.051	note	romero invites petersen; petersen accepts
-223.159	cmd	sudo edge-mesh party invite petersen
-223.809	out	party with petersen: your consent is recorded; it opens once petersen agrees too (the host's next tick); see: edge-mesh party list
-223.914	cmd	sudo edge-mesh party accept romero
-224.674	out	party with romero: your consent is recorded; it opens once romero agrees too (the host's next tick); see: edge-mesh party list
-281.111	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 40 petersen
-281.578	out	client petersen: connecting to doom.play-romero.svc.cluster.local:10666
-285.742	out	client petersen: server: k8s-lan-party doom
-285.742	out	client petersen: map MAP15 "Shallow Complex"
-289.934	out	client petersen: in the game, playing 40 s
-332.499	out	client petersen: brain pattern: 0 frames, 0 walls, 0 aims, 0 hits, 0 ticks driven
-334.177	out	client petersen: left the game after 40 s
-368.223	note	carmack's session (played in the background while the others joined; the robot's own output)
-368.273	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 150 carmack
-368.273	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
-368.273	out	client carmack: server: k8s-lan-party doom
-368.273	out	client carmack: map MAP15 "Shallow Complex"
-368.273	out	client carmack: in the game, playing 150 s
-368.273	out	client carmack: brain pattern: 0 frames, 0 walls, 0 aims, 0 hits, 0 ticks driven
-368.273	out	client carmack: left the game after 150 s
-368.273	out	client carmack: match.gif 2567242 bytes
-372.405	note	carmack leaves the party: the same robot, the same server, and nobody answers again; petersen's party stays
-372.467	cmd	sudo edge-mesh party leave
-372.727	out	left: the host closes the party at its next tick
-387.840	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 carmack
-388.318	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
-405.476	out	client carmack: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
-405.527	out	command terminated with exit code 3
-595.707	note	romero accepts the host as a spectator of his server: the same consent as a player's
-595.773	cmd	sudo edge-mesh party accept watch-host
-596.148	out	party with watch-host: your consent is recorded; it opens once watch-host agrees too (the host's next tick); see: edge-mesh party list
-848.346	note	romero's machine fetches a renewal from his own namespace with his own kubeconfig (here his current certificate: already installed)
-849.292	cmd	sudo edge-mesh renew
-849.292	out	renew: this certificate is already installed
-860.889	note	petersen plays from her browser: her own game client runs on her machine, and only the picture and her keys cross to her tab
-1889.211	note	petersen chooses to play in the house match (broadcast): she accepts the house's party under a nickname of hers (#120)
-1889.737	cmd	sudo edge-mesh party accept house --nick eagle-eye
-1890.097	out	party with house: your consent is recorded; it opens once house agrees too (the host's next tick); see: edge-mesh party list
-1890.097	out	the house match is BROADCAST on the public page (/live): anyone can watch it, you in it, as eagle-eye: your nickname and a view through your eyes are shown there, never your player name. Leave it with: edge-mesh party leave house
-1978.169	note	carmack joins the house too: the host refuses a nickname already taken, then he plays as rocket
-2114.803	note	carmack starts a client of his own under petersen's nickname: the host closes his house party at the next tick (#148)
-2261.564	note	a visitor of /live (not a player, nothing installed) solves the page's puzzle and drives robot-a with the arrow keys and fire; a second robot and a key not in the list are refused
-2264.923	cmd	a visitor of /live, from its browser: POST /api/v1/live/drive (a puzzle), /keys {hold: [fire, up]}, /release
-2264.923	out	a visitor drives robot-a: 180 s of lease; cookie flags: HttpOnly, Max-Age=600, Path=/api/v1/live/drive, SameSite=Strict, Secure
-2264.923	out	a second robot from the same address: 409 one-each; a key not in the list: 400
-2264.923	out	let go: release 204, robots driven now: none
+0.049	cmd	sudo edge-mesh kubectl get pods,svc
+0.469	out	NAME              READY   STATUS    RESTARTS   AGE
+0.469	out	pod/doom-server   1/1     Running   0          6s
+0.470	out	
+0.470	out	NAME           TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)     AGE
+0.470	out	service/doom   ClusterIP   10.43.180.12   <none>        10666/UDP   6s
+12.435	note	carmack and petersen: a robot pod each in their own namespace (a virtual screen, a recorder, a script that plays); romero's is beside his server
+12.493	cmd	sudo edge-mesh kubectl get pods
+12.759	out	NAME          READY   STATUS    RESTARTS   AGE
+12.759	out	doom-client   1/1     Running   0          11s
+12.759	out	doom-probe    1/1     Running   0          9s
+12.827	note	romero runs the server in his namespace; his friends' robots try it. Nobody has agreed to anything yet
+19.908	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 carmack
+20.342	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
+37.462	out	client carmack: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
+37.591	out	command terminated with exit code 3
+38.186	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 petersen
+38.650	out	client petersen: connecting to doom.play-romero.svc.cluster.local:10666
+55.929	out	client petersen: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
+56.064	out	command terminated with exit code 3
+56.760	note	romero invites carmack: his consent alone opens nothing
+56.809	cmd	sudo edge-mesh party invite carmack
+57.171	out	party with carmack: your consent is recorded; it opens once carmack agrees too (the host's next tick); see: edge-mesh party list
+65.257	cmd	sudo edge-mesh party list
+65.521	out	PEER      PORTS   NICK     STATUS
+65.521	out	carmack           <none>   waiting for carmack to accept
+69.048	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 carmack
+69.432	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
+86.566	out	client carmack: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
+86.612	out	command terminated with exit code 3
+87.658	note	carmack accepts: now both agreed
+87.757	cmd	sudo edge-mesh party accept romero
+88.230	out	party with romero: your consent is recorded; it opens once romero agrees too (the host's next tick); see: edge-mesh party list
+97.594	cmd	sudo edge-mesh party list
+97.887	out	PEER     PORTS   NICK     STATUS
+97.887	out	romero           <none>   active: ports 10666/UDP
+114.223	note	romero's robot joins his own server first (it is in his namespace: no party needed)
+154.837	note	carmack is playing. petersen's robot tries the same server: carmack's party with romero is nothing to her
+158.387	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 petersen
+158.827	out	client petersen: connecting to doom.play-romero.svc.cluster.local:10666
+175.945	out	client petersen: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
+176.000	out	command terminated with exit code 3
+183.671	note	romero invites petersen; petersen accepts
+183.760	cmd	sudo edge-mesh party invite petersen
+184.742	out	party with petersen: your consent is recorded; it opens once petersen agrees too (the host's next tick); see: edge-mesh party list
+184.823	cmd	sudo edge-mesh party accept romero
+185.227	out	party with romero: your consent is recorded; it opens once romero agrees too (the host's next tick); see: edge-mesh party list
+245.783	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 40 petersen
+246.222	out	client petersen: connecting to doom.play-romero.svc.cluster.local:10666
+250.295	out	client petersen: server: k8s-lan-party doom
+250.295	out	client petersen: map MAP15 "Shallow Complex"
+254.460	out	client petersen: in the game, playing 40 s
+294.847	out	client petersen: brain pattern: 0 frames (0 dropped), 0 walls, 0 aims, 0 hits, 0 ticks driven
+296.468	out	client petersen: left the game after 40 s
+337.366	note	carmack's session (played in the background while the others joined; the robot's own output)
+337.412	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 150 carmack
+337.412	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
+337.412	out	client carmack: server: k8s-lan-party doom
+337.412	out	client carmack: map MAP15 "Shallow Complex"
+337.412	out	client carmack: in the game, playing 150 s
+337.412	out	client carmack: brain pattern: 0 frames (0 dropped), 0 walls, 0 aims, 0 hits, 0 ticks driven
+337.412	out	client carmack: left the game after 150 s
+337.412	out	client carmack: match.gif 2965951 bytes
+342.775	note	carmack leaves the party: the same robot, the same server, and nobody answers again; petersen's party stays
+342.827	cmd	sudo edge-mesh party leave
+343.233	out	left: the host closes the party at its next tick
+359.207	cmd	sudo edge-mesh kubectl exec doom-client -- client.sh doom.play-romero.svc.cluster.local 10666 10 carmack
+359.621	out	client carmack: connecting to doom.play-romero.svc.cluster.local:10666
+376.781	out	client carmack: no server answered at doom.play-romero.svc.cluster.local:10666 in 15 s
+376.871	out	command terminated with exit code 3
+571.854	note	romero accepts the host as a spectator of his server: the same consent as a player's
+571.903	cmd	sudo edge-mesh party accept watch-host
+572.331	out	party with watch-host: your consent is recorded; it opens once watch-host agrees too (the host's next tick); see: edge-mesh party list
+813.190	note	romero's machine fetches a renewal from his own namespace with his own kubeconfig (here his current certificate: already installed)
+814.133	cmd	sudo edge-mesh renew
+814.133	out	renew: this certificate is already installed
+825.284	note	petersen plays from her browser: her own game client runs on her machine, and only the picture and her keys cross to her tab
+1845.057	note	petersen chooses to play in the house match (broadcast): she accepts the house's party under a nickname of hers (#120)
+1845.624	cmd	sudo edge-mesh party accept house --nick eagle-eye
+1846.009	out	party with house: your consent is recorded; it opens once house agrees too (the host's next tick); see: edge-mesh party list
+1846.009	out	the house match is BROADCAST on the public page (/live): anyone can watch it, you in it, as eagle-eye: your nickname and a view through your eyes are shown there, never your player name. Leave it with: edge-mesh party leave house
+1919.569	note	carmack joins the house too: the host refuses a nickname already taken, then he plays as rocket
+2034.647	note	carmack starts a client of his own under petersen's nickname: the host closes his house party at the next tick (#148)
+2184.514	note	a visitor of /live (not a player, nothing installed) solves the page's puzzle and drives robot-a with the arrow keys and fire; a second robot and a key not in the list are refused
+2187.951	cmd	a visitor of /live, from its browser: POST /api/v1/live/drive (a puzzle), /keys {hold: [fire, up]}, /release
+2187.951	out	a visitor drives robot-a: 180 s of lease; cookie flags: HttpOnly, Max-Age=600, Path=/api/v1/live/drive, SameSite=Strict, Secure
+2187.951	out	a second robot from the same address: 409 one-each; a key not in the list: 400
+2187.951	out	let go: release 204, robots driven now: none
