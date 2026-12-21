@@ -148,5 +148,45 @@ class Driven(unittest.TestCase):
         self.write([])
         self.assertEqual(brain.driven(str(self.f)), set(), "driven with no key held: nothing pressed, not the brain")
 
+    def test_186_a_session_does_not_end_under_its_driver(self):
+        import os
+        f = str(self.f)
+        self.assertFalse(brain.over(-1, f), "its time is not up")
+        self.assertTrue(brain.over(0, f), "nobody ever drove")
+        self.write([])
+        t = os.stat(f).st_mtime
+        self.assertFalse(brain.over(5, f, now=t + 30), "between two keys nothing is written: still the driver's")
+        self.assertTrue(brain.over(5, f, now=t + 61), "no key for a minute: the page ended the drive too")
+        self.assertTrue(brain.over(brain.DRIVE_MORE, f, now=t), "never for ever")
+
+    def test_186_the_limits_are_the_pages(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "page"))
+        import drive
+        self.assertEqual(brain.DRIVE_KEEP, drive.DRIVE_DEFAULTS["drive_idle_seconds"])
+        self.assertEqual(brain.DRIVE_MORE, drive.DRIVE_DEFAULTS["drive_max_seconds"] + drive.DRIVE_DEFAULTS["drive_idle_seconds"])
+
+    def test_186_the_loop_goes_on_while_driven_and_ends_after(self):
+        import threading
+        import time
+        keep, brain.DRIVE_KEEP = brain.DRIVE_KEEP, 0.4
+        real, brain.subprocess.run = brain.subprocess.run, lambda *a, **k: None
+        stop = time.monotonic() + 1.2
+        def drives():
+            while time.monotonic() < stop:
+                self.write(["left"])
+                time.sleep(0.1)
+        try:
+            self.write(["left"])
+            t = threading.Thread(target=drives)
+            t.start()
+            t0 = time.monotonic()
+            brain.main(["--profile", "pattern", "--seconds", "0.2", "--fps", "20", "--drive-file", str(self.f)])
+            took = time.monotonic() - t0
+            t.join()
+        finally:
+            brain.DRIVE_KEEP, brain.subprocess.run = keep, real
+        self.assertGreater(took, 1.2, "driven past its 0.2 s")
+        self.assertLess(took, 4, "and it ended once nobody drove")
+
 if __name__ == "__main__":
     unittest.main()

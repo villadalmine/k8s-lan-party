@@ -166,6 +166,8 @@ The brain's thresholds were set on recorded frames of the house match (`poc/doom
 of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
 (`brain reflex: 3000 frames (0 dropped), 41 walls, 12 aims, 3 hits, 0 ticks driven; perceived 600 times (12 ms each): 2 frags, 1 self-kills, ...`;
 tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
+A session does not end under its driver (#186): its time up, it goes on until no key came for a minute (the page ends an idle drive then
+too), 11 minutes more at most; before, the driver saw the robot leave the match and join again, about 12 s. Lab: DM49.
 Not yet: chasing items, moving by the map (#131's graph), where am I (#177).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the

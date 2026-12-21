@@ -581,7 +581,7 @@ def turn():
         hashes.append(shot()); time.sleep(0.2)
     return sum(1 for a, b in zip(hashes, hashes[1:]) if a and b and a != b), len(hashes)
 changes, samples = turn()
-if changes < 6:   # the robot's 600 s session may end right then (it leaves, joins again, its spectator follows again): once more
+if changes < 6:   # the robot's 600 s session may end right then (before the drive began, #186: it leaves, joins again, its spectator follows again): once more
     print(f"turning: {changes} new frames of {samples}; the robot may have been between sessions: again in 20 s", file=sys.stderr)
     time.sleep(20); changes, samples = turn()
 call("POST", "/api/v1/live/drive/release", {}, cookie)
@@ -592,6 +592,47 @@ print(f"what the driver sees (#180): turning left for 4 s, {changes} new frames 
 sys.exit(0 if len(got) == len(lags) and statistics.median(got) < 500 and changes >= 6 else 1)
 PYEOF
 ); local rc=$?; printf '%s\n' "$out" | told host "a visitor's key to the robot's pod, measured (#172; the target: under 500 ms)"; return $rc; }
+drive_session() { # #186: robot-a's 600 s session runs out while its keys come (written where the streamer writes them): the same brain, in the
+  # same game, plays on; nobody drives for a minute: that session ends and the next one begins. Up to 11 minutes of waiting for its end
+  say host "robot-a's 10-minute session runs out while someone drives it: it stays in the match, and leaves only a minute after the last key"
+  local out rc
+  out=$(HouseK exec -i doom-bot-a -- python3 - 2>&1 <<'PYEOF'
+import json, os, sys, time
+def brain():   # its pid and the seconds left in its session
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            argv = open(f"/proc/{p}/cmdline").read().split("\0")
+            if len(argv) > 2 and argv[1].endswith("/brain.py"):
+                start = int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+                return p, float(argv[argv.index("--seconds") + 1]) - (float(open("/proc/uptime").read().split()[0]) - start)
+        except (OSError, ValueError):
+            pass
+    return None, 0
+def alive(p): return brain()[0] == p
+limit = time.monotonic() + 700
+while True:
+    pid, left = brain()
+    if pid and left > 12: break
+    if time.monotonic() > limit: sys.exit("no session with time left")
+    time.sleep(2)
+time.sleep(left - 10)
+if not alive(pid): sys.exit("the brain ended before its time")
+end = time.monotonic() + 10
+def hold(keys):
+    with open("/tmp/drive.new", "w") as f: json.dump({"hold": keys}, f)
+    os.rename("/tmp/drive.new", "/tmp/drive")
+while time.monotonic() < end + 10: hold(["left"]); time.sleep(0.5)
+hold([]); print("no key held", flush=True)
+time.sleep(15)                      # between two keys nothing is written
+if not alive(pid): sys.exit("the session ended under its driver")
+print(f"25 s past its time the same brain (pid {pid}) still plays")
+last = time.monotonic()
+while alive(pid) and time.monotonic() < last + 90: time.sleep(1)
+if alive(pid): sys.exit("the session never ended")
+print(f"nobody drives: the session ended {time.monotonic() - end:.0f} s past its time")
+PYEOF
+  ); rc=$?; printf '%s\n' "$out" | told host "robot-a's session, its time up while driven (#186)"
+  return $rc; }
 bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) with one verb; only robot-b starts again, and its pod runs the new
   # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
   say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
@@ -999,6 +1040,7 @@ step DM35 "L3-L5: a page server and the streamer: the page shows the house's cha
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
+step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
