@@ -30,7 +30,7 @@ case "${TEAM:-}" in
 esac
 # idmypos (#177): Odamex's own readout of where its player stands and faces, an option any player can turn on; brain.py reads it in the
 # game's log. show_messages 0 keeps it (and every notice) off the robot's screen, which its brain looks at; the log has them all.
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
 cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/where.json; }
@@ -41,8 +41,13 @@ until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9]
 done
 sed -n 's/^> Hostname: /client '"$NAME"': server: /p; s/^MAP\([0-9][0-9]\): /client '"$NAME"': map MAP\1 /p' "$LOG" | head -2
 sleep 1
-key grave; xdotool type --delay 100 "join"; sleep 0.3; key Return; key grave   # leave spectator mode, close the console
-sleep 1
+# leave spectator mode: F8 is bound to `join`, pressed until the server says this player joined (a second press changes nothing). Typed once
+# into the console, a lost key left a robot watching its whole session. A number after the name: the server's, while an old session times out
+t=0
+until grep -qE "^$NAME[0-9]* joined the game" "$LOG"; do
+  if [ "$t" -ge 15 ]; then echo "client $NAME: connected, but the server did not let it into the game"; cleanup; exit 3; fi
+  key F8; sleep 1; t=$((t + 1))
+done
 echo "client $NAME: in the game, playing ${SECS} s"
 if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS of the screen (a late start catches the others who joined)
   ( sleep "${RECORD_AFTER:-0}"; exec ffmpeg -loglevel error -y -draw_mouse 0 -f x11grab -framerate 6 -video_size 320x200 -t "$RECSECS" -i :99 \
