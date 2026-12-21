@@ -469,6 +469,7 @@ host_watch_closes() { # romero's second robot ended; the host leaves (the party 
 # --- the live page (docs/LIVE-PAGE.md, #113): the house match on hostpc, a page server here, the streamer between them -------------------
 HouseK() { k -n house "$@"; }
 house_log() { HouseK exec doom-server -- cat /tmp/server.log; }
+house_says() { house_log | grep -q "$1"; }
 house_joined() { [ "$(house_log | grep -c "$1 joined the game")" -gt 0 ]; }
 house_kicked() { house_log | grep -q "$1 was kicked from the server"; }
 house_dump() { # a failed house step says what the house looked like: its pods, Service, the server's and robots' last lines, the streamer's
@@ -696,6 +697,31 @@ plays = aims + searches   # #183: it plays (meets the other robot), not only sta
 print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
 sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 else 1)' "$POC" "$o"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
+team_match() { # #133: the house's match becomes a team match: robot-a and robot-b (team) are blue against robot-c and robot-d (tactical), friendly
+  # fire on, for 5 minutes. The server's own obituaries judge: robot-a and robot-b kill no teammate; frags are data. Then a deathmatch again
+  say host "a team match: robot-a and robot-b on one side, telling friend from foe by what they see and talking on the game's team chat; friendly fire is on"
+  local o r t0 log a b out rc
+  "$MESH" host house mode team | told host "mesh host house mode team"
+  "$MESH" host house stop >/dev/null || return 1
+  o=$(env -u HOUSE_BRAIN_RED HOUSE_BRAIN_A=team HOUSE_BRAIN_B=team "$MESH" host house start 2>&1); printf '%s\n' "$o" | told host "mesh host house start"
+  printf '%s\n' "$o" | grep -q "a team match" || return 1
+  for r in "robot-a joined the game on the BLUE" "robot-b joined the game on the BLUE" "robot-c joined the game on the RED" "robot-d joined the game on the RED"; do
+    wait_for 240 house_says "$r" || { echo "not seen in the server's log: $r"; HouseK get pods; return 1; }; done
+  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
+  log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
+  a=$(HouseK exec doom-bot-a -- cat /tmp/perception.json 2>/dev/null) || a='{}'; b=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || b='{}'
+  out=$(printf '%s' "$log" | python3 -c 'import json,sys
+sys.path.insert(0, sys.argv[1]); import brains
+log = sys.stdin.read(); minds = [json.loads(x or "{}").get("brain") or {} for x in sys.argv[2:4]]
+rows = [(r, *brains.score(log, r), brains.team_kills(log, r)) for r in ("robot-a", "robot-b", "robot-c", "robot-d")]
+for r, f, d, t in rows: print(f"{r}: {f} frags, {d} deaths, {t} teammates killed")
+s = {k: sum(m.get(k, 0) for m in minds) for k in ("aims", "searches", "spared", "follows", "calls", "heard")}
+print("robot-a and robot-b, the brain itself: " + ", ".join(f"{v} {k}" for k, v in s.items()))
+sys.exit(0 if rows[0][3] + rows[1][3] == 0 and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b"); rc=$?
+  printf '%s\n' "$out" | told host "the team match, judged by the server's own obituaries (never an input to a brain)"
+  "$MESH" host house mode dm >/dev/null && "$MESH" host house stop >/dev/null && "$MESH" host house start >/dev/null || return 1
+  [ -z "$(HouseK get pod doom-bot-c doom-bot-d --ignore-not-found -o name)" ] || { echo "the other side's robots stayed in the deathmatch"; return 1; }
+  return $rc; }
 map_graph() { # #131: inside robot-a's own pod (the image's FreeDM, the file every player has), MAP15 as a graph: its things, doors, the
   # navigation graph between sectors, every deathmatch start reachable from the first, an A* path to the rocket launcher
   say host "the map as a graph, read from the WAD inside the robot's own pod: items, doors, which sectors a player can cross, A* paths"
@@ -1042,6 +1068,7 @@ step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
+step DM50 "#133: a team match in the house: robot-a and robot-b on the team brain (blue) against two on tactical (red), friendly fire on, 5 minutes: they aim, call each other on the team chat, hear it, and kill no teammate (the server's obituaries); then a deathmatch again" dumped team_match
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
 step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate once per end (DM43 renews it: a new end)" dumped expiries_seen

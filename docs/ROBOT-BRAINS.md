@@ -106,6 +106,25 @@ another screen size needs its own glyphs and places. **Not yet.** The automap (w
 tick, and every turn and memory counted in ticks was 4 times shorter. Tactical stood turning at walls (0 aims in the lab). The brain
 now decides at most 5 times a second by the clock and drops the extra frames; DM48 also requires that tactical plays (aims or searches).
 
+## Level 3c: friends and foes (#133)
+
+- **What it does.** In a team match (`mesh host house mode team`) the profile `team` plays as `tactical` and knows its side. The robot's
+  client draws teammates in magenta and foes in green (an option every Odamex player has), so one look tells them apart. It **never
+  fires with a teammate in the line of fire** (48 pixels each side, the super shotgun's spread; and for a second after one was there), nor
+  a rocket with one in sight: it steps aside for a clear shot. With nobody to fight it follows a teammate for 10 s, then goes its own
+  way, so two robots split the map. The **shared blackboard is the game's own team chat**: "enemy here" and "need help", a key each, at
+  most one every 5 s; whoever hears it goes to the teammate in sight or looks around. People on the team read the same lines, and may say
+  them too; the other team never sees them. No new network path between the robots.
+- **Idea.** Cooperation from three simple rules (do no harm, stay near, tell the others) and a shared, small vocabulary.
+- **Analogy.** Two firefighters in smoke: never spray where your partner stands, keep them in sight, shout what you find.
+- **For real.** Warehouse robots that yield to each other, drone teams, any fleet with a "who saw what" channel; and interlocks: a rule that
+  can only hold an action back.
+- **Measured.** poc-doom DM50: 5 minutes, friendly fire on, the server's obituaries: no teammate killed. The first version did kill one (a
+  teammate crossing between two looks); that is why the line of fire is wide and remembered.
+
+**Limits.** It tells a side by colour, so a teammate hidden behind a wall or a foe is unknown to it. A call says what, not where: the
+robots do not know where they are yet (#177).
+
 **Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
 graph) needs where am I (#177).
 

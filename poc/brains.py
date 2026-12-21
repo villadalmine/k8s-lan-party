@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROBOTS = ("robot-a", "robot-b")                      # the house's robots (poc/doom/pod.sh bot a, b)
 ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
-RUNS = ("random", "pattern", "reflex", "tactical")   # what poc/doom/brain.py runs today
+RUNS = ("random", "pattern", "reflex", "tactical", "team")   # what poc/doom/brain.py runs today
 PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
 PERCEPTION = ("none", "screen", "screen-and-status-bar")
 DECISION = ("random", "pattern", "rules", "state-machine")
@@ -143,8 +143,17 @@ def choices(state: str | Path | None) -> dict:
         return {}
 
 
+def mode(state: str | Path | None) -> str:
+    """#133: the house's match, `dm` or `team` (mesh host house mode), kept in the state."""
+    try:
+        m = (Path(state) / "house" / "mode").read_text().strip() if state else "dm"
+    except OSError:
+        return "dm"
+    return m if m in ("dm", "team") else "dm"
+
+
 def effective(cfg: dict, state=None, env=None) -> dict:
-    """{robot: (profile, where it comes from)}: env, the host's choice, or the file."""
+    """{robot: (profile, where it comes from)}: env, the host's choice, or the file; in a team match (#133) `team` before the file's."""
     env = os.environ if env is None else env
     chosen = choices(state)
     out = {}
@@ -153,6 +162,8 @@ def effective(cfg: dict, state=None, env=None) -> dict:
             out[robot] = (env[ENV[robot]], ENV[robot])
         elif robot in chosen and chosen[robot] in cfg["profiles"]:
             out[robot] = (chosen[robot], "the host's choice")
+        elif mode(state) == "team" and "team" in cfg["profiles"]:
+            out[robot] = ("team", "the team match")
         else:
             out[robot] = (cfg["robots"].get(robot, "reflex"), "brains.yaml")
     return out
@@ -185,7 +196,7 @@ def score(log: str, robot: str) -> tuple[int, int]:
     kill = re.compile(rf"(^| ){re.escape(robot)}'s |by {re.escape(robot)}\.$")
     for raw in log.splitlines():
         line = LINE.match(raw).group(1).strip()
-        if not line or line.startswith("<") or NOT_OBIT.search(line):   # <CHAT>, <PRIVMSG>: what players type is not the server's
+        if not line or line.startswith("<") or NOT_OBIT.search(line) or FRIENDLY.fullmatch(line):   # <CHAT>, <PRIVMSG>: what players type is not the server's
             continue
         if line.startswith(robot + " ") and not line.startswith(robot + "'s"):
             deaths += 1
@@ -202,6 +213,18 @@ def stood_back(log: str, robot: str) -> int:
         line = LINE.match(raw).group(1).strip()
         if line == f"{robot} should have stood back.":
             n += 1
+    return n
+
+
+FRIENDLY = re.compile(r"(\S+) (?:mows down a teammate|checks \S+ glasses|gets a frag for the other team|loses another friend)\.")
+
+
+def team_kills(log: str, robot: str) -> int:
+    """#133: how often the robot killed a teammate: Odamex's OB_FRIENDLY obituaries (they name the killer, never the one killed)."""
+    n = 0
+    for raw in log.splitlines():
+        m = FRIENDLY.fullmatch(LINE.match(raw).group(1).strip())
+        n += bool(m and m.group(1) == robot)
     return n
 
 

@@ -12,8 +12,15 @@
 # and up to 4 spectators (the live page's views).
 # #148: the host's console into the running server, a named pipe (Odamex 12.3.0 -confile, common/m_consolecommandstream.cpp: a fifo is
 # opened again after each writer, so it is a live console). Only who can exec into this pod writes to it: the host, never a player.
+# #133: GAME=team: team deathmatch (sv_gametype 2, GM_TEAMDM), blue against red, friendly fire on (a robot that spares its teammates does so
+# by itself, not because the server forgives it), room for two people beside four robots, and a spectator each. A client that names no team is blue
+case "${GAME:-dm}" in
+  dm) TYPE=1 PLAYERS=4 CLIENTS=8 ;;
+  team) TYPE=2 PLAYERS=6 CLIENTS=12 ;;
+  *) echo "server: GAME is dm or team" >&2; exit 2 ;;
+esac
 cd /opt/odamex || exit 1
 rm -f /tmp/console && mkfifo -m 600 /tmp/console || exit 1
-exec ./odasrv -confile /tmp/console -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers 4 +sv_maxclients 8 \
-  +sv_hostname "k8s-lan-party doom" +sv_gametype 1 +sv_nomonsters 1 +sv_warmup 0 \
+exec ./odasrv -confile /tmp/console -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers $PLAYERS +sv_maxclients $CLIENTS \
+  +sv_hostname "k8s-lan-party doom" +sv_gametype $TYPE +sv_friendlyfire 1 +sv_nomonsters 1 +sv_warmup 0 \
   +sv_infiniteammo 1 +sv_weapondamage 3 +sv_forcerespawn 1 +sv_forcerespawntime 3 +map MAP15 2>&1 | tee /tmp/server.log

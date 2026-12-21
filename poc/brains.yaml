@@ -22,6 +22,11 @@ profiles:
     perception: screen-and-status-bar   # its screen as reflex, and its status bar read with the WAD's font (#130)
     decision: state-machine # explore, fight, search, flee, dead; the weapon by a score; never a rocket at a wall (#132)
     fps: 5
+  team:
+    level: 3
+    perception: screen-and-status-bar   # and its teammates' colour, and what they say on the team chat
+    decision: state-machine # tactical, with friends: never fire at or through one, follow, split the map, call (#133)
+    fps: 5
 robots:
   robot-a: reflex
   robot-b: pattern

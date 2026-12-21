@@ -163,6 +163,8 @@ class Auto:
             self.tell("the cluster is up, but there is no house (the operator runs mesh host house init once); nothing to show")
             return
         missing = [p for p in HOUSE_PODS if p not in pods]
+        rivals = [p for p in ("doom-bot-c", "doom-bot-d") if p not in pods]   # #133: a team match has both, a deathmatch none
+        missing += rivals if len(rivals) == 1 else []
         if not missing:
             self.tell("the cluster is up and the house match runs")
             self.house_runs = True

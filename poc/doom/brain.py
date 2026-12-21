@@ -15,6 +15,11 @@ Profiles (BRAIN, or --profile):
   it turns to where it was last seen, a short memory), flee (low health: it backs away sidestepping), dead (Use). Its weapon is chosen by
   a score (utility: ammo, the target's distance, safety), and one rule keeps it alive: **never a rocket at a wall or at a target this
   close** (the blast kills the shooter: Odamex's "should have stood back"); it switches to the shotgun, the chaingun or the pistol.
+- `team` (#133): `tactical` in a team match (server.sh GAME=team). Its client draws every teammate in magenta (Odamex's own option, any
+  player has it) and every foe in the green it aims at, so one look tells them apart. It never fires with a teammate in the line of fire,
+  nor a rocket with one in sight; exploring, it follows a teammate for a while, then goes its own way (the map split); and it shares what
+  it sees on the game's own team chat (a key each: "enemy here", "need help"), which the other robots, and people on its team, read. A
+  call makes the others go to the teammate they see, or look around. In a match without teams it plays as `tactical`.
 
 Driven (#122): while /tmp/drive holds keys newer than DRIVE_FRESH seconds (a visitor of the live page drives this robot: the host's
 streamer writes them), those keys are pressed instead of the brain's; when they stop coming the brain plays again. Only the names of
@@ -60,6 +65,13 @@ CENTRE = 24              # a target this close (in pixels) to the middle column 
 FIRE, FWD, LEFT, RIGHT, STRAFE, USE = "ctrl", "Up", "Left", "Right", "alt", "space"   # Odamex's default binds (c_bind.cpp)
 BACK = "Down"
 SLOT = {"pistol": "2", "shotgun": "3", "chaingun": "4", "rockets": "5"}   # the weapon keys (Odamex's default binds 1-7)
+CALLS = {"enemy here": "F9", "need help": "F10"}   # #133: what a robot says on the team chat, and the key client.sh binds each to
+CALL_EVERY = 25          # ticks (5 s) between two calls of one robot
+HEARD = 25               # ticks (5 s) a teammate's call is acted on
+LINE = 48                # a teammate this near the middle column (pixels, either side of what is seen of them) is in the line of fire: the super
+                         # shotgun spreads 11 degrees each way (40 pixels), and they move while the shot is on its way
+WARY = 5                 # ticks (1 s) a teammate just seen there still holds the fire: they cross faster than 5 looks a second
+FOLLOW = 50              # ticks (10 s) of following a teammate, then as many of going its own way
 CLOSE = 120              # #132: this many enemy samples (4 x 4 pixels each; a far marine is ~15, one point-blank several hundred): a rocket's blast reaches back
 LOW_HEALTH = 30          # under this, tactical flees
 MEMORY = 10              # ticks (2 s at 5 fps) an enemy just lost is searched for where it was last seen
@@ -77,11 +89,17 @@ def enemy(r: int, g: int, b: int) -> bool:
     return g >= 90 and g > r + 45 and g > b + 45
 
 
+def friend(r: int, g: int, b: int) -> bool:
+    """#133: a teammate's colour: the magenta client.sh asks Odamex to draw them in; nothing on the map is near it."""
+    return r >= 60 and b >= 60 and r > g + 45 and b > g + 45
+
+
 def features(frame: bytes, prev: bytes | None) -> dict:
-    """What `reflex` needs from a frame (and the one before): the grey change, the red tint, the enemy samples' columns."""
+    """What `reflex` needs from a frame (and the one before): the grey change, the red tint, the enemy samples' columns; #133: the
+    teammates' columns too (all of the view: one point-blank fills it from top to bottom)."""
     diff = n = 0
     red = 0
-    cols = []
+    cols, friends = [], []
     for y in range(0, VIEW_H, STEP):
         row = y * W
         for x in range(0, W, STEP):
@@ -90,37 +108,43 @@ def features(frame: bytes, prev: bytes | None) -> dict:
             red += r - g
             if BAND[0] <= y < BAND[1] and enemy(r, g, b):
                 cols.append(x)
+            if friend(r, g, b):
+                friends.append(x)
             if prev is not None and not (WEAPON[0] <= x < WEAPON[1] and y >= WEAPON[2]):
                 diff += abs((r + g + b) - (prev[i] + prev[i + 1] + prev[i + 2])) / 3
                 n += 1
     samples = (VIEW_H // STEP) * (W // STEP)
-    return {"diff": diff / n if n else None, "red": red / samples, "cols": cols}
+    return {"diff": diff / n if n else None, "red": red / samples, "cols": cols, "friends": friends}
 
 
 class Brain:
     """The decision: `decide(frame)` returns the set of keys to hold until the next frame. State is kept between ticks."""
 
     def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None):
-        if profile not in ("pattern", "random", "reflex", "tactical"):
+        if profile not in ("pattern", "random", "reflex", "tactical", "team"):
             raise ValueError(f"unknown profile {profile}")
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
         self.turn, turn_s, fwd_s = PATTERNS.get(pattern, PATTERNS["c"])
         self.cycle = (max(1, round(turn_s * fps)), max(1, round(fwd_s * fps)))
         self.tick, self.prev, self.prev_red, self.keys = 0, None, None, set()
         self.mode, self.left, self.side = "", 0, LEFT
-        self.count = {"walls": 0, "aims": 0, "hits": 0, "held": 0, "switches": 0, "flees": 0, "searches": 0}
+        self.count = {"walls": 0, "aims": 0, "hits": 0, "held": 0, "switches": 0, "flees": 0, "searches": 0,
+                      "spared": 0, "follows": 0, "calls": 0, "heard": 0}   # the last four: team
         self.state, self.seen_at, self.seen_side, self.at_wall, self.p = "explore", -10 ** 9, RIGHT, 0, None   # tactical
         self.pressed, self.pressed_at, self.pressed_from, self.lacks = None, -10 ** 9, None, {}   # the last weapon key, slots not owned
+        self.friends, self.called_at, self.heard_at, self.ahead_at, self.together = [], -10 ** 9, -10 ** 9, -10 ** 9, 0   # team
 
     def decide(self, frame: bytes | None, seen: dict | None = None) -> set:
         """`seen`: perception's latest reading (#130), for `tactical`; None when there is none yet."""
         self.tick += 1
-        if self.profile == "pattern" or (self.profile in ("reflex", "tactical") and frame is None):   # no frames: the old pattern
+        if self.profile == "pattern" or (self.profile in ("reflex", "tactical", "team") and frame is None):   # no frames: the old pattern
             keys = self.pattern()
         elif self.profile == "random":
             keys = self.random()
         elif self.profile == "tactical":
             keys = self.tactical(frame, seen)
+        elif self.profile == "team":
+            keys = self.team(frame, seen)
         else:
             keys = self.reflex(frame)
         self.keys = keys
@@ -169,8 +193,8 @@ class Brain:
 
 
     # --- tactical (#132) ------------------------------------------------------------------------------------------------
-    def tactical(self, frame: bytes, seen: dict | None) -> set:
-        f = features(frame, self.prev)
+    def tactical(self, frame: bytes, seen: dict | None, f: dict | None = None) -> set:
+        f = f or features(frame, self.prev)
         self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
@@ -227,6 +251,59 @@ class Brain:
             return {self.side}
         return {FWD}
 
+    # --- team (#133) ----------------------------------------------------------------------------------------------------
+    def hear(self, calls: list) -> None:
+        """What teammates said on the team chat since the last tick (Radio)."""
+        if calls:
+            self.count["heard"] += len(calls)
+            self.heard_at = self.tick
+
+    def friend_ahead(self) -> bool:
+        if self.friends and min(self.friends) - LINE <= W / 2 <= max(self.friends) + LINE:
+            self.ahead_at = self.tick
+        return self.tick - self.ahead_at < WARY
+
+    def team(self, frame: bytes, seen: dict | None) -> set:
+        f = features(frame, self.prev)
+        self.friends = f["friends"] if self.state != "dead" else []   # one sample is enough to hold fire: a teammate far away is a pixel
+        keys = self.tactical(frame, seen, f)
+        if self.state == "dead":
+            self.friends = []
+            return keys
+        n, health = len(self.friends), (seen or {}).get("health")
+        self.friend_ahead()   # looked at every tick, firing or not: the memory of where they were
+        if n and FIRE not in keys and self.state == "fight" and self.friend_ahead():   # a foe behind a teammate: step aside for a clear shot
+            cx = sum(f["cols"]) / len(f["cols"]) if f["cols"] else W / 2
+            return {STRAFE, LEFT if cx < sum(self.friends) / n else RIGHT}
+        say = None
+        if self.tick - self.called_at >= CALL_EVERY:
+            if isinstance(health, int) and 0 < health < LOW_HEALTH:
+                say = "need help"
+            elif self.state == "fight":
+                say = "enemy here"
+        if say:
+            self.called_at = self.tick
+            self.count["calls"] += 1
+            return keys | {CALLS[say]}
+        if self.state != "explore" or self.mode or self.at_wall == self.tick or keys != {FWD}:
+            return keys
+        # nothing in sight: with a teammate, or alone. A call heard: to the teammate in sight, or a look around
+        called = self.tick - self.heard_at <= HEARD
+        if n < TARGET_MIN:
+            if called and self.tick - self.heard_at < 10:
+                return {self.seen_side}
+            self.together = max(0, self.together - 1)
+            return keys
+        cx = sum(self.friends) / n
+        side = LEFT if cx < W / 2 else RIGHT
+        if n >= CLOSE or (self.together >= FOLLOW and not called):   # on top of them, or long enough together: the other way
+            self.together = 2 * FOLLOW if self.together >= FOLLOW else self.together
+            self.mode, self.left, self.side = "turn", 3, RIGHT if side == LEFT else LEFT
+            return {self.side}
+        self.together += 1
+        self.count["follows"] += 1
+        return {FWD} if abs(cx - W / 2) <= CENTRE else {FWD, side}
+
     def rockets_in_hand(self) -> bool:
         """Conservative (a rocket at a wall kills): yes with no reading (no font, the bar hidden), when the ammo in hand equals the
         rockets' count (two counters may match, then the weapon name is unknown), and for a second after pressing its key (the reading
@@ -241,6 +318,9 @@ class Brain:
     def fire(self, samples: int) -> set:
         """Fire, unless it is the rocket launcher and the blast would reach back: a target this close, or a wall just met."""
         if samples < TARGET_MIN:
+            return set()
+        if self.friend_ahead() or (self.friends and self.rockets_in_hand()):   # #133: never at, or through, a teammate; a blast reaches wide
+            self.count["spared"] += 1
             return set()
         if self.rockets_in_hand() and (samples >= CLOSE or self.tick - self.at_wall <= 3):
             self.count["held"] += 1
@@ -371,6 +451,34 @@ def driven(path: str, now: float | None = None) -> set | None:
     return keys
 
 
+class Radio:
+    """#133: the team chat as this robot's own game prints it (`robot-b: enemy here`), only what was added since the last look. Odamex
+    sends it to the team alone. Only the words of CALLS count, whoever on the team says them; never this robot's own."""
+
+    def __init__(self, path: str, name: str):
+        self.path, self.name, self.at = path, name, 0
+        try:
+            self.at = os.path.getsize(path)
+        except OSError:
+            pass
+
+    def calls(self) -> list:
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.at)
+                data = f.read(65536)
+        except OSError:
+            return []
+        end = data.rfind(b"\n") + 1   # a line half written waits for the next look
+        self.at += end
+        out = []
+        for line in data[:end].decode("utf-8", "replace").splitlines():
+            who, _, what = line.strip().partition(": ")
+            if what in CALLS and who != self.name:
+                out.append((who, what))
+        return out
+
+
 class Link:
     """#186: whether the game's server still sends: the pod's own count of UDP datagrams received (the game's are its only traffic, ~35 a
     second). Odamex says nothing when its server vanishes, and it never joins the new one by itself: only a new session does."""
@@ -410,7 +518,7 @@ def press(old: set, new: set, display: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--profile", default="pattern", choices=["pattern", "random", "reflex", "tactical"])
+    ap.add_argument("--profile", default="pattern", choices=["pattern", "random", "reflex", "tactical", "team"])
     ap.add_argument("--pattern", default="a")
     ap.add_argument("--seconds", type=float, required=True)
     ap.add_argument("--fps", type=float, default=5)
@@ -418,10 +526,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--drive-file", default="/tmp/drive")   # #122
     ap.add_argument("--wad", default="/opt/wad/freedm.wad")   # #130: the status bar's font
     ap.add_argument("--perception-file", default="/tmp/perception.json")
+    ap.add_argument("--name", default="")   # #133: its own name, so its own calls are not a teammate's
+    ap.add_argument("--game-log", default="/tmp/.odamex/odamex.log")
     a = ap.parse_args(argv)
     brain = Brain(a.profile, a.pattern, a.fps)
     grab = None
-    if a.profile in ("reflex", "tactical"):   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
+    if a.profile in ("reflex", "tactical", "team"):   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
                                  "-video_size", f"{W}x{H}", "-i", a.display, "-vf", f"fps={a.fps:g}",   # #183: and at most fps out
                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -429,6 +539,7 @@ def main(argv: list[str] | None = None) -> int:
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
+    radio = Radio(a.game_log, a.name) if a.profile == "team" else None
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
@@ -445,6 +556,8 @@ def main(argv: list[str] | None = None) -> int:
                         seen.frame(frame, brain.count)
             else:
                 time.sleep(1 / a.fps)
+            if radio is not None:
+                brain.hear(radio.calls())
             new = brain.decide(frame, seen.last if seen is not None else None)
             held = driven(a.drive_file)
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
@@ -458,7 +571,8 @@ def main(argv: list[str] | None = None) -> int:
     c = brain.count
     print(f"brain {a.profile}: {frames} frames ({skipped} dropped), {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
           + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
-             if a.profile == "tactical" else "")
+             if a.profile in ("tactical", "team") else "")
+          + (f", {c['spared']} shots held for a teammate, {c['follows']} follows, {c['calls']} calls, {c['heard']} heard" if a.profile == "team" else "")
           + (f"; {seen.summary()}" if seen is not None else ""), flush=True)
     return 0
 

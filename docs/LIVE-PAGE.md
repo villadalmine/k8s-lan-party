@@ -146,8 +146,14 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 | :--- | :--- |
 | `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
 | `tactical` (#132) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
+| `team` (#133) | `tactical` in a team match: it tells a teammate from a foe by colour, never fires at or through one, follows a teammate for a while and then splits the map, and calls "enemy here" or "need help" on the game's own team chat |
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
+
+**A team match (#133).** `mesh host house mode team` (then `house stop` and `house start`: nobody's game is cut without the host saying so)
+makes the house's match a team deathmatch, friendly fire on: robot-a and robot-b are blue and play `team` (unless the host chose
+otherwise), robot-c and robot-d are red and play `tactical`. A player who joins is blue, on the robots' side, unless their own client's
+`cl_team` says red; there is room for two. `mesh host house mode dm` goes back. The live page shows robot-a and robot-b as before.
 
 **Choosing (#129).** `poc/brains.yaml` names the profiles (level, perception, decision, frames a second) and which robot plays which;
 `poc/brains.py check` reads it strictly (an unknown key, a profile the brain does not run yet, a robot that is not the house's, or a level

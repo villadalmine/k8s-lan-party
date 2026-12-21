@@ -11,8 +11,10 @@ label (`ROBOT-A`, a few grey pixels under the crosshair). No player is in any of
 | `house-robot-a-a8.rgb.gz`, `house-robot-a-a9.rgb.gz` | alive, then dead: the death screen (red, the scoreboard; the status bar is still there, tinted: ammo 5, health 0 %) |
 | `house-robot-a-pickup-flash.rgb.gz` | 2026-12-15: the gold flash of "You got the rocket launcher!" over the whole screen, status bar included: ammo 20, health 100 %, frags -3, armour 0 %; counters 50/200, 20/50, 5/50 (the launcher brings 5 rockets), 0/300 |
 | `house-robot-a-frags-minus-4.rgb.gz` | 2026-12-15: a real negative frag count: ammo 50, health 100 %, frags -4, armour 0 % |
+| `house-robot-a-team-mate.rgb.gz` | 2026-12-21, a team deathmatch on a workstation (#133): a teammate at arm's length, in the magenta client.sh asks for |
+| `house-robot-a-team-foe.rgb.gz` | the same match: a foe down the corridor, in the default green |
 
-An enemy in sight is not among them (none in the 24 frames taken); its test uses a synthetic frame and says so.
+The `a` frames have no enemy in sight (none in the 24 taken); `test_brain.py` uses a synthetic frame for it and says so.
 
 ## `stfont.json` (#130)
 
