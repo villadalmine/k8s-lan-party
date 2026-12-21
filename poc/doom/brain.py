@@ -503,7 +503,7 @@ class Where:
     """#177: where the robot is, for the host: /tmp/where.json, one line, at most twice a second and only when it changed or is a second old."""
 
     def __init__(self, wad: str, path: str, mapname: str = "MAP15"):
-        self.path, self.at, self.map, self.last = path, -1e9, None, None
+        self.path, self.at, self.map, self.last, self.sectors = path, -1e9, None, None, set()
         try:
             self.map = wadmap.Map(Path(wad).read_bytes(), mapname) if wadmap is not None else None
         except (OSError, ValueError, wadmap.WadError) as e:
@@ -516,6 +516,7 @@ class Where:
         x, y, deg = where
         px, py = self.map.on_picture(x, y)
         out = {"x": x, "y": y, "deg": deg, "sector": self.map.locate(x, y), "px": px, "py": py}
+        self.sectors.add(out["sector"])
         try:
             with open(self.path + ".new", "w") as f:
                 f.write(json.dumps(out, sort_keys=True) + "\n")
@@ -622,7 +623,8 @@ def main(argv: list[str] | None = None) -> int:
           + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
              if a.profile in ("tactical", "team") else "")
           + (f", {c['spared']} shots held for a teammate, {c['follows']} follows, {c['calls']} calls, {c['heard']} heard" if a.profile == "team" else "")
-          + (f"; {seen.summary()}" if seen is not None else ""), flush=True)
+          + (f"; {seen.summary()}" if seen is not None else "")
+          + f"; {len(where.sectors - {None})} sectors, {1000 * time.process_time() / max(1.0, a.seconds):.0f} ms of CPU a second", flush=True)
     return 0
 
 

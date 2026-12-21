@@ -10,11 +10,11 @@ if [ "${1:-}" = --probe ]; then   # one datagram on a new local port (a new flow
 fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
-export DISPLAY=:99 SDL_AUDIODRIVER=dummy HOME=/tmp
+export DISPLAY=":${DISPLAY_NUM:-99}" SDL_AUDIODRIVER=dummy HOME=/tmp   # another number when clients share a network (doom/bench.py)
 mkdir -p "$OUT"; rm -f "$OUT"/* /tmp/where.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
 IP=$(getent ahostsv4 "$HOSTNAME_ARG" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOSTNAME_ARG"
 echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
-Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
+Xvfb "$DISPLAY" -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
 sleep 2
 cd /opt/odamex || exit 4
 # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
@@ -50,12 +50,12 @@ until grep -qE "^$NAME[0-9]* joined the game" "$LOG"; do
 done
 echo "client $NAME: in the game, playing ${SECS} s"
 if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS of the screen (a late start catches the others who joined)
-  ( sleep "${RECORD_AFTER:-0}"; exec ffmpeg -loglevel error -y -draw_mouse 0 -f x11grab -framerate 6 -video_size 320x200 -t "$RECSECS" -i :99 \
+  ( sleep "${RECORD_AFTER:-0}"; exec ffmpeg -loglevel error -y -draw_mouse 0 -f x11grab -framerate 6 -video_size 320x200 -t "$RECSECS" -i "$DISPLAY" \
     -vf "split[a][b];[a]palettegen=max_colors=40:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" "$OUT/match.gif" 2>"$OUT/ffmpeg.log" ) & REC_PID=$!
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$NAME" --seconds "$SECS")"
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$NAME" --display "$DISPLAY" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done
