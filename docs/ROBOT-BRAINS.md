@@ -53,8 +53,22 @@ wadmap.py svg --out map15.svg
 ```
 
 **Limits.** A waypoint is the mean of a sector's line ends, not its true centre; a sector drawn as separate pieces is one node; a
-locked door counts as open (no key logic). **Not yet.** The robot does not use the graph to move yet, and "where am I" from its own
-automap is #177 (v0.14).
+locked door counts as open (no key logic). Where the robot is on it: the next section. **Not yet.** The robot does not use the graph to move.
+
+## Where am I (#177)
+
+- **What it does.** Every robot knows where it stands and which way it faces. Its own game says so: Odamex has a readout, `idmypos`, that any
+  player can turn on, and the client prints it in its own log on every frame. The brain reads the log, finds the sector of the map graph it
+  stands in, and writes `/tmp/where.json` twice a second. While a visitor drives, the host sends the place on the map's picture and the
+  heading with its usual pull, and the page shows an arrow on **See the map**, to that driver only.
+- **Idea.** Localisation: a map is only useful once you know where you are on it.
+- **Analogy.** The "you are here" arrow of a shopping centre's map.
+- **For real.** Warehouse robots, a vacuum cleaner going back to its dock, a car's navigation: position first, then a route.
+- **Decided.** The plan was to match the lines of the automap against the map, by picture. The game already prints the exact numbers to the same
+  player, so that was dropped: simpler, exact, no CPU, and as fair (the client's own word about its own player, never the server's about
+  others). The text is kept off the robot's screen (`show_messages 0`), which its brain looks at.
+- **Measured.** poc-doom DM51: 30 s in robot-a's pod, a fresh reading each second, always in a sector of MAP15. DM46: the driver is told
+  the position, a visitor without the session is not.
 
 ## Level 3a: perception, the status bar (#130)
 
@@ -82,7 +96,7 @@ perception.py font --wad freedm.wad --out FONT.json # the glyphs it needs, extra
 ```
 
 **Limits.** The status bar must be on screen (the death scoreboard and the automap hide it: no reading then); a mod with another font or
-another screen size needs its own glyphs and places. **Not yet.** The automap (where am I) is #177; deciding on what it reads is #132.
+another screen size needs its own glyphs and places. Deciding on what it reads is #132.
 
 ## Level 3b: tactics (#132)
 
@@ -122,19 +136,21 @@ now decides at most 5 times a second by the clock and drops the extra frames; DM
 - **Measured.** poc-doom DM50: 5 minutes, friendly fire on, the server's obituaries: no teammate killed. The first version did kill one (a
   teammate crossing between two looks); that is why the line of fire is wide and remembered.
 
-**Limits.** It tells a side by colour, so a teammate hidden behind a wall or a foe is unknown to it. A call says what, not where: the
-robots do not know where they are yet (#177).
+**Limits.** It tells a side by colour, so a teammate hidden behind a wall or a foe is unknown to it. A call says what, not where:
+each robot knows its own place (#177) but does not tell it. **Against `tactical` it did not win more** (8 matches of robots, 13 minutes, before
+the last fixes: 9 frags to 10): what it brings so far is not hurting its own side.
 
 **Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
-graph) needs where am I (#177).
+graph), now that it knows where it is (#177).
 
 ## The next levels
 
 | Level | Profile | Milestone |
 | :- | :- | :- |
 | 3b | tactics: a state machine on what perception reads | v0.13 (#132) |
-| 3 | where am I: the automap matched against the map | v0.14 (#177) |
+| 3 | where am I: the game's own readout, placed on the map | v0.14 (#177) |
 | 3 | friends and foes: team play, a shared blackboard | v0.14 (#133) |
-| 4 | a small detector on CPU | v0.15 (#134) |
-| 4-5 | GPU nodes and the benchmark; reinforcement learning and V-JEPA 2 as spikes | v0.16, v0.17 |
-| 6 | an LLM that plans a few times a minute | v0.18 |
+| 3 | a real rival: a benchmark, aim, going for items by the map, difficulty | v0.15 (#187-#190) |
+| 4 | a small detector on CPU | v0.16 (#134) |
+| 4-5 | GPU nodes and the benchmark; reinforcement learning and V-JEPA 2 as spikes | v0.17, v0.18 |
+| 6 | an LLM that plans a few times a minute | v0.19 |

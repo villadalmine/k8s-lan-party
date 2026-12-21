@@ -400,7 +400,9 @@ case "$1 ${2:-}" in
         img=$("$POC/doom/build.sh" --name) || exit 1
         mode=$(cat "$HD/mode" 2>/dev/null) || mode=dm; [ "$mode" = team ] || mode=dm   # #133: mesh host house mode
         runs=$(k get pod doom-server -n "$h" --ignore-not-found -o jsonpath='{.spec.containers[0].command}')
-        [ -z "$runs" ] || case "$runs" in *GAME=team*) mode=team ;; *) mode=dm ;; esac   # a match that runs stays what it is
+        # a match that runs stays what it is; its server lost, the robots that still play say which it was
+        now=$runs; [ -n "$now" ] || now=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].command}{"\n"}{end}' | grep '^doom-bot-') || now=""
+        [ -z "$now" ] || case "$now" in *GAME=team*|*TEAM=*) mode=team ;; *) mode=dm ;; esac
         # the house's quota as this version sets it (a house made before #120 had no room for a spectator per robot); apply changes nothing else
         python3 "$POC/watcher.py" manifests --house $([ "$mode" != team ] || echo --team) --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
         # #143: said, never refused: the quota is limits, and the pods use less (docs/CAPACITY.md)
@@ -420,7 +422,7 @@ case "$1 ${2:-}" in
         for b in a b; do   # each robot's brain (#129): HOUSE_BRAIN_A/B, else the host's choice (mesh host bot-profile), else poc/brains.yaml
           [ -z "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || continue
           # a broken brains.yaml skips the missing robot (said, and the exit says so), never the spectators and views below
-          brain=$(python3 "$POC/brains.py" profile-of "robot-$b" --state "$STATE") || { bad_brains=1; continue; }
+          brain=$(python3 "$POC/brains.py" profile-of "robot-$b" --state "$STATE" --mode "$mode") || { bad_brains=1; continue; }
           "$POC/doom/pod.sh" bot "$img" "$b" "$brain" $([ "$mode" != team ] || echo blue) | k apply -n "$h" -f - >/dev/null || exit 1
         done
         if [ "$mode" = team ]; then for b in c d; do   # #133: the other side: two robots on tactical, the same brain without the team

@@ -57,6 +57,7 @@ class Auto:
         self.run_cmd = run or self._run
         self.spawn = spawn or self._spawn
         self.sleep, self.clock = sleep, clock
+        self.team = False   # #133: whether the match that runs is a team match
         self.say = say or (lambda m: print(f"autolive: {m}", file=sys.stderr, flush=True))
         self.child = None
         self.backoff = BACKOFF_MIN
@@ -124,6 +125,8 @@ class Auto:
             raise Unknown() from None
         if not isinstance(items, list):
             raise Unknown()
+        self.team = any(i.get("metadata", {}).get("name") == "doom-server" and "GAME=team" in json.dumps(i.get("spec") or {})
+                        for i in items if isinstance(i, dict))
         return [i.get("metadata", {}).get("name", "") for i in items if isinstance(i, dict)]
 
     # --- one pass -------------------------------------------------------------------------------------------------------
@@ -163,8 +166,8 @@ class Auto:
             self.tell("the cluster is up, but there is no house (the operator runs mesh host house init once); nothing to show")
             return
         missing = [p for p in HOUSE_PODS if p not in pods]
-        rivals = [p for p in ("doom-bot-c", "doom-bot-d") if p not in pods]   # #133: a team match has both, a deathmatch none
-        missing += rivals if len(rivals) == 1 else []
+        if self.team:   # #133: the server that runs says whether there are red robots
+            missing += [p for p in ("doom-bot-c", "doom-bot-d") if p not in pods]
         if not missing:
             self.tell("the cluster is up and the house match runs")
             self.house_runs = True

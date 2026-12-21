@@ -97,6 +97,20 @@
     dmap.hidden = !dmap.hidden; mapbtn.setAttribute("aria-expanded", String(!dmap.hidden));
     mapbtn.textContent = dmap.hidden ? "See the map" : "Hide the map";
   });
+  const dot = document.getElementById("mapdot");   // #177: where the robot I drive is on that map, as its own game says (only its driver is told)
+  function place() {
+    const at = mine && mine.at;
+    if (!dot) return;
+    dot.hidden = !at;
+    if (at) { dot.style.left = at[0] / 10 + "%"; dot.style.top = at[1] / 10 + "%"; dot.style.transform = `rotate(${-at[2]}deg)`; }
+  }
+  setInterval(async () => {   // with the map open: asked every second, keys held or not
+    if (!mine || !dot || dmap.hidden) return;
+    try {
+      const s = await (await fetch("/api/v1/live/drive", { cache: "no-store", credentials: "same-origin" })).json();
+      if (mine && s.session) { mine = s.session; place(); }
+    } catch (_) { /* the next second asks again */ }
+  }, 1000);
   const KEYMAP = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Control: "fire", " ": "use"};
   const held = new Set();
   let mine = null, alt = false, repeat = null, renewAt = 0, lastSent = "";
@@ -138,10 +152,10 @@
       const n = await post("/api/v1/live/drive/renew", {});
       if (n.status === 200) mine = n.body.session;
     }
-    if (r.status === 200) { mine = r.body.session; dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. Keys: ${k.join(" ") || "none"}`; }
+    if (r.status === 200) { mine = r.body.session; place(); dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. Keys: ${k.join(" ") || "none"}`; }
   }
   function ended(why) {
-    mine = null; held.clear(); alt = false; clearInterval(repeat); repeat = null;
+    mine = null; place(); held.clear(); alt = false; clearInterval(repeat); repeat = null;
     pad.hidden = true; dstate.textContent = why; dstate.className = "onair"; loadDrive();
   }
   function startPad() {

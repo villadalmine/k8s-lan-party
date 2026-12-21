@@ -82,18 +82,46 @@ class Team(unittest.TestCase):
         self.assertGreaterEqual(follows, brain.FOLLOW - 10)
         self.assertGreater(away, 0)
 
+    def test_with_the_launcher_and_a_teammate_in_sight_it_takes_another_weapon(self):
+        b = self.brain()
+        b.tick = 4                                              # weapons are chosen on every fifth tick
+        self.assertEqual(b.decide(paint(rec("a3"), (GREEN, 150, 158), (MAGENTA, 280, 300)), seen()), {brain.SLOT["shotgun"]})
+        b = self.brain()
+        b.tick = 4                                              # the same with them in the line of fire: the key is pressed, no step aside eats it
+        self.assertEqual(b.decide(paint(rec("a3"), (GREEN, 150, 158), (MAGENTA, 130, 145)), seen()), {brain.SLOT["shotgun"]})
+
+    def test_the_first_look_after_a_respawn_already_spares_a_teammate(self):
+        b = self.brain()
+        b.state = "dead"
+        self.assertNotIn(brain.FIRE, b.decide(paint(rec("a3"), (GREEN, 140, 180), (MAGENTA, 150, 170)), shotgun()))
+
+    def test_two_teammates_apart_leave_a_clear_shot_between_them(self):
+        self.assertIn(brain.FIRE, self.brain().decide(paint(rec("a3"), (GREEN, 150, 170), (MAGENTA, 10, 30), (MAGENTA, 290, 310)), shotgun()))
+
+    def test_with_no_frames_it_never_fires(self):
+        b = self.brain()
+        self.assertFalse(any(brain.FIRE in b.decide(None) for _ in range(60)))
+
     def test_it_calls_an_enemy_once_in_five_seconds_and_help_when_hurt(self):
         b = brain.Brain("team", rng=random.Random(1))
         b.decide(rec("a3"), shotgun())
         said = [brain.CALLS["enemy here"] in b.decide(paint(rec("a3"), (GREEN, 140 + i, 180)), shotgun()) for i in range(20)]
         self.assertEqual(sum(said), 1)
         b = brain.Brain("team", rng=random.Random(1))
-        self.assertIn(brain.CALLS["need help"], b.decide(rec("a3"), dict(shotgun(), health=12)))
+        self.assertIn(brain.CALLS["need help"], b.decide(paint(rec("a3"), (GREEN, 140, 180)), dict(shotgun(), health=12)))
+        b = brain.Brain("team", rng=random.Random(1))
+        self.assertFalse(any(brain.CALLS["need help"] in b.decide(rec("a3" if i % 2 else "a4"), dict(shotgun(), health=12)) for i in range(60)),
+                         "hurt but alone: nothing to call about")
 
     def test_a_call_makes_it_look_around(self):
         b = self.brain()
         b.hear([("robot-b", "enemy here")])
         self.assertEqual(b.decide(rec("a4"), shotgun()), {b.seen_side})
+        at = b.heard_at
+        for i in range(30):
+            b.decide(rec("a3" if i % 2 else "a4"), shotgun())
+            b.hear([("robot-b", "need help")])
+        self.assertEqual(b.heard_at, at, "the same trouble said again does not keep it turning")
 
     def test_without_teammates_it_plays_as_tactical(self):
         t, m = brain.Brain("tactical", rng=random.Random(3)), brain.Brain("team", rng=random.Random(3))
@@ -103,20 +131,20 @@ class Team(unittest.TestCase):
             self.assertEqual(t.decide(f, seen()), m.decide(f, seen()), i)
 
 
-class Radio(unittest.TestCase):
+class TeamChat(unittest.TestCase):
     def test_teammates_calls_only_new_whole_lines_never_its_own(self):
         p = Path(tempfile.mkdtemp()) / "odamex.log"
         p.write_text("robot-b: enemy here\n")
-        r = brain.Radio(str(p), "robot-a")
-        self.assertEqual(r.calls(), [], "said before this session")
+        r = brain.GameLog(str(p), "robot-a")
+        self.assertEqual(r.read(), [], "said before this session")
         with p.open("a") as f:
             f.write("robot-b: enemy here\nrobot-a: need help\nrobot-b: hello there\nYou got the shotgun!\ncarmack: need he")
-        self.assertEqual(r.calls(), [("robot-b", "enemy here")])
+        self.assertEqual(r.read(), [("robot-b", "enemy here")])
         with p.open("a") as f:
             f.write("lp\n")
-        self.assertEqual(r.calls(), [("carmack", "need help")], "a person on the team counts too")
-        self.assertEqual(r.calls(), [])
-        self.assertEqual(brain.Radio(str(p) + ".none", "x").calls(), [])
+        self.assertEqual(r.read(), [("carmack", "need help")], "a person on the team counts too")
+        self.assertEqual(r.read(), [])
+        self.assertEqual(brain.GameLog(str(p) + ".none", "x").read(), [])
 
     def test_client_sh_binds_each_call_to_the_key_the_brain_presses(self):
         sh = (HERE / "doom" / "client.sh").read_text()
@@ -140,6 +168,7 @@ class House(unittest.TestCase):
         (st / "house" / "mode").write_text("team\n")
         (st / "house" / "brains.json").write_text(json.dumps({"robot-b": "tactical"}))
         self.assertEqual({r: p for r, (p, _) in brains.effective(cfg, st, {}).items()}, {"robot-a": "team", "robot-b": "tactical"})
+        self.assertEqual(brains.effective(cfg, st, {}, match="dm")["robot-a"][0], "reflex", "the match that runs wins over the next one's mode")
 
     def test_a_team_match_has_room_for_two_robots_more_and_a_deathmatch_the_same_quota_as_before(self):
         import watcher

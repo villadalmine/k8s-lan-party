@@ -152,8 +152,9 @@ def mode(state: str | Path | None) -> str:
     return m if m in ("dm", "team") else "dm"
 
 
-def effective(cfg: dict, state=None, env=None) -> dict:
-    """{robot: (profile, where it comes from)}: env, the host's choice, or the file; in a team match (#133) `team` before the file's."""
+def effective(cfg: dict, state=None, env=None, match: str | None = None) -> dict:
+    """{robot: (profile, where it comes from)}: env, the host's choice, or the file; in a team match (#133) `team` before the file's. `match`: the one that
+    runs, when the caller knows it (the state says the next one)."""
     env = os.environ if env is None else env
     chosen = choices(state)
     out = {}
@@ -162,7 +163,7 @@ def effective(cfg: dict, state=None, env=None) -> dict:
             out[robot] = (env[ENV[robot]], ENV[robot])
         elif robot in chosen and chosen[robot] in cfg["profiles"]:
             out[robot] = (chosen[robot], "the host's choice")
-        elif mode(state) == "team" and "team" in cfg["profiles"]:
+        elif (match or mode(state)) == "team" and "team" in cfg["profiles"]:
             out[robot] = ("team", "the team match")
         else:
             out[robot] = (cfg["robots"].get(robot, "reflex"), "brains.yaml")
@@ -264,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default=str(HERE / "brains.yaml"))
     ap.add_argument("--state", default="")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--mode", choices=["dm", "team"], help="profile-of: the match that runs (#133)")
     ap.add_argument("--brains", default="")
     ap.add_argument("--pods", default="")
     ap.add_argument("--log", default="")
@@ -313,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if len(a.args) != 1 or a.args[0] not in ROBOTS:
                 raise BrainsError(f"profile-of <{'|'.join(ROBOTS)}>")
-            print(effective(cfg, a.state)[a.args[0]][0])
+            print(effective(cfg, a.state, match=a.mode)[a.args[0]][0])
     except BrainsError as e:
         print(f"brains: {e}", file=sys.stderr)
         return 2

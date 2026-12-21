@@ -28,7 +28,9 @@ case "${TEAM:-}" in
                       +bind f9 "say_team enemy here" +bind f10 "say_team need help") ;;
   *) echo "client $NAME: TEAM is blue or red" >&2; exit 4 ;;
 esac
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" "${TEAMARGS[@]}" -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
+# idmypos (#177): Odamex's own readout of where its player stands and faces, an option any player can turn on; brain.py reads it in the
+# game's log. show_messages 0 keeps it (and every notice) off the robot's screen, which its brain looks at; the log has them all.
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
 cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; }

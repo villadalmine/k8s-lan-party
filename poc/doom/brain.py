@@ -26,6 +26,10 @@ streamer writes them), those keys are pressed instead of the brain's; when they 
 DRIVE_MAP become keys: never text, never the console. A session does not end under its driver (#186): past its time it goes on until no
 key came for DRIVE_KEEP seconds, DRIVE_MORE seconds at most, and only while the server still sends (a server gone: join again), so the robot never leaves the match and joins again in the middle of a drive.
 
+Where am I (#177): the robot's own game says where its player stands and faces (Odamex's `idmypos`, a readout any player can turn on; the
+client prints it in its own log, never the server's word). Every profile reads it there; twice a second /tmp/where.json has the position, the
+heading, the map's sector (wadmap.py) and the place on the map's picture, for the host's drive map.
+
 Perception (#130): with frames (`reflex`), once a second it reads its own status bar (perception.py: the WAD's own font, no model): ammo,
 health, armour, frags, the ammo counters, and the events between two reads (hit, pickup, frag, self-kill, died, respawned). The latest
 reading goes to /tmp/perception.json (for the host and the lab); the counts go in the summary line. The next rungs decide on it (#132).
@@ -40,14 +44,20 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 try:   # #130: beside this file in the image (/usr/local/bin) and in the repository (poc/doom)
     import perception
 except ImportError:   # pragma: no cover: an image without it plays without perception
     perception = None
+try:   # #177: the map, to say which sector a position is in and where on its picture
+    import wadmap
+except ImportError:   # pragma: no cover
+    wadmap = None
 
 W, H = 320, 200          # the robot's screen (client.sh: -width 320 -height 200)
 VIEW_H = 168             # the 3D view; the status bar is the bottom 32 rows
@@ -138,7 +148,7 @@ class Brain:
         """`seen`: perception's latest reading (#130), for `tactical`; None when there is none yet."""
         self.tick += 1
         if self.profile == "pattern" or (self.profile in ("reflex", "tactical", "team") and frame is None):   # no frames: the old pattern
-            keys = self.pattern()
+            keys = self.pattern() - ({FIRE} if self.profile == "team" else set())   # blind among teammates: never firing
         elif self.profile == "random":
             keys = self.random()
         elif self.profile == "tactical":
@@ -253,31 +263,31 @@ class Brain:
 
     # --- team (#133) ----------------------------------------------------------------------------------------------------
     def hear(self, calls: list) -> None:
-        """What teammates said on the team chat since the last tick (Radio)."""
-        if calls:
-            self.count["heard"] += len(calls)
+        """What teammates said on the team chat since the last tick (GameLog)."""
+        self.count["heard"] += len(calls)
+        if calls and self.tick - self.heard_at > 3 * HEARD:   # the same trouble said again is not answered again at once
             self.heard_at = self.tick
 
     def friend_ahead(self) -> bool:
-        if self.friends and min(self.friends) - LINE <= W / 2 <= max(self.friends) + LINE:
+        if any(abs(x - W / 2) <= LINE for x in self.friends):   # each by itself: two teammates apart leave a clear shot between them
             self.ahead_at = self.tick
         return self.tick - self.ahead_at < WARY
 
     def team(self, frame: bytes, seen: dict | None) -> set:
         f = features(frame, self.prev)
-        self.friends = f["friends"] if self.state != "dead" else []   # one sample is enough to hold fire: a teammate far away is a pixel
+        self.friends = f["friends"]   # one sample is enough to hold fire: a teammate far away is a pixel; also in the first look after a respawn
         keys = self.tactical(frame, seen, f)
         if self.state == "dead":
             self.friends = []
             return keys
         n, health = len(self.friends), (seen or {}).get("health")
         self.friend_ahead()   # looked at every tick, firing or not: the memory of where they were
-        if n and FIRE not in keys and self.state == "fight" and self.friend_ahead():   # a foe behind a teammate: step aside for a clear shot
+        if n and FIRE not in keys and not keys & set(SLOT.values()) and self.state == "fight" and self.friend_ahead():   # a foe behind a teammate: step aside for a clear shot
             cx = sum(f["cols"]) / len(f["cols"]) if f["cols"] else W / 2
             return {STRAFE, LEFT if cx < sum(self.friends) / n else RIGHT}
         say = None
         if self.tick - self.called_at >= CALL_EVERY:
-            if isinstance(health, int) and 0 < health < LOW_HEALTH:
+            if isinstance(health, int) and 0 < health < LOW_HEALTH and self.state != "explore":   # hurt with a foe about, not hurt and alone
                 say = "need help"
             elif self.state == "fight":
                 say = "enemy here"
@@ -342,7 +352,8 @@ class Brain:
                 self.lacks[self.pressed] = self.tick
             self.pressed = None
         self.lacks = {k: t for k, t in self.lacks.items() if self.tick - t < 150}
-        target, close = samples >= TARGET_MIN, samples >= CLOSE or self.tick - self.at_wall <= 3
+        # #133: a teammate in sight counts as close: no rocket may be fired then, so another weapon
+        target, close = samples >= TARGET_MIN, samples >= CLOSE or self.tick - self.at_wall <= 3 or bool(self.friends)
         ammo = {"rockets": p.get("rockets") or 0, "shotgun": p.get("shells") or 0, "chaingun": p.get("bullets") or 0,
                 "pistol": p.get("bullets") or 0}
         base = {"rockets": 3, "shotgun": 2, "chaingun": 1, "pistol": 0}
@@ -451,18 +462,21 @@ def driven(path: str, now: float | None = None) -> set | None:
     return keys
 
 
-class Radio:
-    """#133: the team chat as this robot's own game prints it (`robot-b: enemy here`), only what was added since the last look. Odamex
-    sends it to the team alone. Only the words of CALLS count, whoever on the team says them; never this robot's own."""
+class GameLog:
+    """What this robot's own game printed since the last look. #133: the team chat (`robot-b: enemy here`): Odamex sends it to the team
+    alone; only the words of CALLS count, whoever on the team says them, never this robot's own. #177: where its player is."""
+
+    WHERE = re.compile(r"ang=(\d+);x,y,z=\((-?\d+),(-?\d+),(-?\d+)\)")
 
     def __init__(self, path: str, name: str):
-        self.path, self.name, self.at = path, name, 0
+        self.path, self.name, self.at, self.where = path, name, 0, None
         try:
             self.at = os.path.getsize(path)
         except OSError:
             pass
 
-    def calls(self) -> list:
+    def read(self) -> list:
+        """The teammates' calls; `where` becomes (x, y, the heading in degrees: 0 east, 90 north) when the game said it."""
         try:
             with open(self.path, "rb") as f:
                 f.seek(self.at)
@@ -473,9 +487,39 @@ class Radio:
         self.at += end
         out = []
         for line in data[:end].decode("utf-8", "replace").splitlines():
+            m = self.WHERE.fullmatch(line.strip())
+            if m:
+                self.where = int(m.group(2)), int(m.group(3)), round(int(m.group(1)) * 360 / 65536) % 360
+                continue
             who, _, what = line.strip().partition(": ")
             if what in CALLS and who != self.name:
                 out.append((who, what))
+        return out
+
+
+class Where:
+    """#177: where the robot is, for the host: /tmp/where.json, one line, at most twice a second and only when it changed or is a second old."""
+
+    def __init__(self, wad: str, path: str, mapname: str = "MAP15"):
+        self.path, self.at, self.map, self.last = path, -1e9, None, None
+        try:
+            self.map = wadmap.Map(Path(wad).read_bytes(), mapname) if wadmap is not None else None
+        except (OSError, ValueError, wadmap.WadError) as e:
+            print(f"brain: no map ({e}): it does not say where it is", file=sys.stderr, flush=True)
+
+    def put(self, where: tuple | None, now: float) -> dict | None:
+        if where is None or self.map is None or now - self.at < (0.5 if where != self.last else 1.0):
+            return None
+        self.at, self.last = now, where
+        x, y, deg = where
+        px, py = self.map.on_picture(x, y)
+        out = {"x": x, "y": y, "deg": deg, "sector": self.map.locate(x, y), "px": px, "py": py}
+        try:
+            with open(self.path + ".new", "w") as f:
+                f.write(json.dumps(out, sort_keys=True) + "\n")
+            os.replace(self.path + ".new", self.path)
+        except OSError:
+            pass
         return out
 
 
@@ -527,6 +571,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wad", default="/opt/wad/freedm.wad")   # #130: the status bar's font
     ap.add_argument("--perception-file", default="/tmp/perception.json")
     ap.add_argument("--name", default="")   # #133: its own name, so its own calls are not a teammate's
+    ap.add_argument("--where-file", default="/tmp/where.json")   # #177
     ap.add_argument("--game-log", default="/tmp/.odamex/odamex.log")
     a = ap.parse_args(argv)
     brain = Brain(a.profile, a.pattern, a.fps)
@@ -539,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
-    radio = Radio(a.game_log, a.name) if a.profile == "team" else None
+    game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
@@ -556,8 +601,10 @@ def main(argv: list[str] | None = None) -> int:
                         seen.frame(frame, brain.count)
             else:
                 time.sleep(1 / a.fps)
-            if radio is not None:
-                brain.hear(radio.calls())
+            calls = game.read()
+            if a.profile == "team":
+                brain.hear(calls)
+            where.put(game.where, time.monotonic())
             new = brain.decide(frame, seen.last if seen is not None else None)
             held = driven(a.drive_file)
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick

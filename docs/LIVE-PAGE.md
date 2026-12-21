@@ -174,7 +174,7 @@ of Python, and its frames come from one ffmpeg per robot. What it does is in the
 tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
 A session does not end under its driver (#186): its time up, it goes on until no key came for a minute (the page ends an idle drive then
 too), 11 minutes more at most, and only while the game's server still sends (a server gone: it joins again on time); before, the driver saw the robot leave the match and join again, about 12 s. Lab: DM49.
-Not yet: chasing items, moving by the map (#131's graph), where am I (#177).
+Not yet: chasing items, moving by the map (#131's graph).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
 frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).
@@ -213,7 +213,8 @@ served over https (browsers count only localhost as secure over plain http).
 - **See the map** (#174). A button in Drive a robot shows MAP15 from above: its walls, its door, the paths between rooms a player can take,
   and where the weapons, ammo, health, armour and starts are. It is `wadmap.py svg`'s own drawing (the same file as
   `docs/images/map15-graph.svg`, checked byte for byte), served by the page itself as a static picture: no script in it, nothing from the
-  host. The driven robot's own position on it comes with where am I (#177).
+  host. While you drive, an orange arrow is your robot: its own game's
+  readout, brought back twice a second on the channel that takes the keys (#177), kept 5 s in memory, told to that driver alone.
 - **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`) through **one long-lived channel
   per driven robot** (#172: one `kubectl exec -i` that stays open, a line of JSON on its stdin per held set, never in a command line; an
   exec per change cost 0.7-1.2 s on the week demo), again every half second while held. A channel that broke is opened again. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision

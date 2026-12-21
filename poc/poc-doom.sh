@@ -585,12 +585,19 @@ changes, samples = turn()
 if changes < 6:   # the robot's 600 s session may end right then (before the drive began, #186: it leaves, joins again, its spectator follows again): once more
     print(f"turning: {changes} new frames of {samples}; the robot may have been between sessions: again in 20 s", file=sys.stderr)
     time.sleep(20); changes, samples = turn()
+at = None   # #177: the driver, and only the driver, is told where the robot is: across, down (thousandths of the map's picture), heading
+for _ in range(20):
+    at = ((call("GET", "/api/v1/live/drive", None, cookie)[2] or {}).get("session") or {}).get("at")
+    if at: break
+    call("POST", "/api/v1/live/drive/keys", {"hold": ["left"]}, cookie); time.sleep(0.5)
+others = (call("GET", "/api/v1/live/drive")[2] or {})
 call("POST", "/api/v1/live/drive/release", {}, cookie)
 got = [x for x in lags if x is not None]
 print("key to robot, ms: " + ", ".join("-" if x is None else f"{x:.0f}" for x in lags) +
       (f" | median {statistics.median(got):.0f} ms" if got else ""))
 print(f"what the driver sees (#180): turning left for 4 s, {changes} new frames of {samples} samples")
-sys.exit(0 if len(got) == len(lags) and statistics.median(got) < 500 and changes >= 6 else 1)
+print(f"where the robot is, as its driver is told (#177): {at}; without the driver's cookie: {others.get('session')}")
+sys.exit(0 if at and len(at) == 3 and others.get("session") is None and len(got) == len(lags) and statistics.median(got) < 500 and changes >= 6 else 1)
 PYEOF
 ); local rc=$?; printf '%s\n' "$out" | told host "a visitor's key to the robot's pod, measured (#172; the target: under 500 ms)"; return $rc; }
 drive_session() { # #186: robot-a's 600 s session runs out while its keys come (written where the streamer writes them): the same brain, in the
@@ -697,6 +704,19 @@ plays = aims + searches   # #183: it plays (meets the other robot), not only sta
 print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
 sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 else 1)' "$POC" "$o"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
+where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving
+  say host "where am I: robot-a's own game says where it stands and faces; its brain finds the room on the map it read from the WAD"
+  local o rc=1 i; for i in 1 2; do   # twice: a session may end and the next begin right then (about 17 s without a game)
+  o=$(HouseK exec doom-bot-a -- python3 -c 'import json, os, time
+seen = []
+for _ in range(30):
+    w = json.load(open("/tmp/where.json")); w["age"] = round(time.time() - os.stat("/tmp/where.json").st_mtime, 1); seen.append(w); time.sleep(1)
+print("last:", json.dumps(w)); places = {(s["x"], s["y"]) for s in seen}
+sectors, oldest = {s["sector"] for s in seen}, max(s["age"] for s in seen)
+print(f"30 s: {len(places)} places, {len(sectors)} sectors, the oldest reading {oldest} s")
+ok = len(places) > 3 and None not in sectors and oldest < 4
+raise SystemExit(0 if ok else 1)' 2>&1) && { rc=0; break; }; sleep 20; done
+  printf '%s\n' "$o" | told host "kubectl exec -n house doom-bot-a -- /tmp/where.json, once a second for 30 s"; return $rc; }
 team_match() { # #133: the house's match becomes a team match: robot-a and robot-b (team) are blue against robot-c and robot-d (tactical), friendly
   # fire on, for 5 minutes. The server's own obituaries judge: robot-a and robot-b kill no teammate; frags are data. Then a deathmatch again
   say host "a team match: robot-a and robot-b on one side, telling friend from foe by what they see and talking on the game's team chat; friendly fire is on"
@@ -1068,6 +1088,7 @@ step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
+step DM51 "#177: inside robot-a's pod, where it is: its own game's readout, the sector of MAP15 it stands in, read again within seconds and moving with it over 30 s" dumped where_am_i
 step DM50 "#133: a team match in the house: robot-a and robot-b on the team brain (blue) against two on tactical (red), friendly fire on, 5 minutes: they aim, call each other on the team chat, hear it, and kill no teammate (the server's obituaries); then a deathmatch again" dumped team_match
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
