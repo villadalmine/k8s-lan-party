@@ -476,7 +476,9 @@ class GameLog:
             pass
 
     def read(self) -> list:
-        """The teammates' calls; `where` becomes (x, y, the heading in degrees: 0 east, 90 north) when the game said it."""
+        """The teammates' calls; `where` is (x, y, the heading in degrees: 0 east, 90 north) when the game said it since the
+        last look, else None: a game that stopped has no place."""
+        self.where = None
         try:
             with open(self.path, "rb") as f:
                 f.seek(self.at)

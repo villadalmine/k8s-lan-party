@@ -83,9 +83,10 @@ def views_of(items: list) -> list[tuple[int, str, str]]:
 class KeyChannel:
     """#172: one long-lived `kubectl exec -i` into a robot's pod. Each line written on its stdin is one held set (JSON); the pod's shell
     writes it to /tmp/drive (a new file, renamed: the brain never reads half of it). The JSON goes on stdin, never in a command line.
-    #177: the same channel brings back where the robot is (/tmp/where.json, written by its brain), a line every half second: no exec more."""
+    #177: the same channel brings back where the robot is (/tmp/where.json, written by its brain), a line every half second: no exec more.
+    A file older than 3 s is not sent: a session that ended or a game that stopped has no place."""
 
-    SCRIPT = '(while :; do cat /tmp/where.json 2>/dev/null; echo || exit; sleep 0.5; done) & w=$!; trap "kill $w" EXIT; ' \
+    SCRIPT = '(while :; do [ -z "$(find /tmp/where.json -newermt "-3 seconds" 2>/dev/null)" ] || cat /tmp/where.json 2>/dev/null; echo || exit; sleep 0.5; done) & w=$!; trap "kill $w" EXIT; ' \
              'while IFS= read -r l; do printf "%s\\n" "$l" > /tmp/drive.new && mv /tmp/drive.new /tmp/drive; done'
 
     def __init__(self, kc: str, pod: str, popen=subprocess.Popen, clock=time.monotonic):

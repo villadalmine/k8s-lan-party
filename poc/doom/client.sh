@@ -11,7 +11,7 @@ fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=:99 SDL_AUDIODRIVER=dummy HOME=/tmp
-mkdir -p "$OUT"; rm -f "$OUT"/* /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
+mkdir -p "$OUT"; rm -f "$OUT"/* /tmp/where.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
 IP=$(getent ahostsv4 "$HOSTNAME_ARG" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOSTNAME_ARG"
 echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
 Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
@@ -33,7 +33,7 @@ esac
 ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
-cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; }
+cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/where.json; }
 t=0
 until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
   sleep 1; t=$((t + 1))

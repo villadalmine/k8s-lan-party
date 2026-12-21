@@ -104,11 +104,14 @@
     dot.hidden = !at;
     if (at) { dot.style.left = at[0] / 10 + "%"; dot.style.top = at[1] / 10 + "%"; dot.style.transform = `rotate(${-at[2]}deg)`; }
   }
+  const OVER = "Your drive ended (time up, or the match went off the air).";
   setInterval(async () => {   // with the map open: asked every second, keys held or not
     if (!mine || !dot || dmap.hidden) return;
     try {
-      const s = await (await fetch("/api/v1/live/drive", { cache: "no-store", credentials: "same-origin" })).json();
-      if (mine && s.session) { mine = s.session; place(); }
+      const r = await fetch("/api/v1/live/drive", { cache: "no-store", credentials: "same-origin" }), s = await r.json();
+      if (!mine || !r.ok) return;
+      if (!s.session) return ended(OVER);
+      mine = s.session; place();
     } catch (_) { /* the next second asks again */ }
   }, 1000);
   const KEYMAP = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Control: "fire", " ": "use"};
@@ -146,7 +149,7 @@
     const r = await post("/api/v1/live/drive/keys", { hold: k });
     if (r.status === 429) { lastSent = ""; setTimeout(() => send(true), 300); return; }   // said again: a dropped [] must not hold a key
     lastSent = s;
-    if (r.status === 401 || r.status === 403) return ended("Your drive ended (time up, or the match went off the air).");
+    if (r.status === 401 || r.status === 403) return ended(OVER);
     if (r.status === 200 && Date.now() > renewAt && k.length) {
       renewAt = Date.now() + 60000;
       const n = await post("/api/v1/live/drive/renew", {});

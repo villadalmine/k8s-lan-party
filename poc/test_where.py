@@ -33,6 +33,7 @@ class Robot(unittest.TestCase):
             f.write("ang=0;x,y,z=(1,2,3)\nrobot-b: enemy here\n" + LINE + "<CHAT> x: ang=0;x,y,z=(9,9,9)\nang=16384;x,y")
         self.assertEqual(g.read(), [("robot-b", "enemy here")])
         self.assertEqual(g.where, (100, -30, 225), "the last whole line of the game's own; never what somebody typed")
+        self.assertEqual((g.read(), g.where), ([], None), "a game that printed nothing since the last look has no place")
 
     def test_the_host_reads_one_line_with_the_sector_and_the_place_on_the_picture(self):
         wad = self.d / "m.wad"
@@ -73,6 +74,24 @@ class Host(unittest.TestCase):
         self.assertEqual(ch.where(), (400, 250, 90), "only a whole, sane line")
         t[0] = 4
         self.assertIsNone(ch.where())
+
+
+    def test_the_pod_sends_a_fresh_place_and_never_an_old_one(self):
+        import os, subprocess
+        d = Path(tempfile.mkdtemp())
+        f = d / "where.json"
+        script = streamer.KeyChannel.SCRIPT.replace("/tmp/", f"{d}/")
+        def said():
+            p = subprocess.Popen(["sh", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            line = p.stdout.readline()
+            p.stdin.close()
+            p.wait(5)
+            p.stdout.close()
+            return line.strip()
+        f.write_text('{"px": 1}\n')
+        self.assertEqual(said(), '{"px": 1}')
+        os.utime(f, (time.time() - 10,) * 2)
+        self.assertEqual(said(), "", "the last session's place")
 
 
 class Page(unittest.TestCase):
