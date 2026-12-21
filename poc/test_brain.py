@@ -159,6 +159,24 @@ class Driven(unittest.TestCase):
         self.assertTrue(brain.over(5, f, now=t + 61), "no key for a minute: the page ended the drive too")
         self.assertTrue(brain.over(brain.DRIVE_MORE, f, now=t), "never for ever")
 
+    def test_186_a_server_gone_ends_the_session_on_time_driven_or_not(self):
+        self.write(["up"])
+        self.assertTrue(brain.over(0, str(self.f), alive=False), "a new session joins the server that came back")
+        self.assertFalse(brain.over(-1, str(self.f), alive=False), "its time is not up: as before")
+        snmp = self.f.with_name("snmp")
+        def got(n):
+            snmp.write_text(f"Ip: Forwarding\nIp: 1\nUdp: InDatagrams NoPorts\nUdp: {n} 4\n")
+        link = brain.Link(str(snmp))
+        got(100)
+        self.assertTrue(link.alive(0))
+        got(450)
+        self.assertTrue(link.alive(10))
+        self.assertTrue(link.alive(20), "a short silence")
+        self.assertFalse(link.alive(21), "10 s of silence: the server is gone")
+        got(451)
+        self.assertTrue(link.alive(22))
+        self.assertTrue(brain.Link(str(snmp) + ".none").alive(0), "it cannot tell: as if it were there")
+
     def test_186_the_limits_are_the_pages(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent / "page"))
         import drive
