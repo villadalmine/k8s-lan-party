@@ -972,7 +972,12 @@ sys.exit(0 if ends == sorted(ends) and {"ca", "node"} <= {r["kind"] for r in row
 panel_real() { # #119: the panel's numbers come from the running cluster, counts and states only; a profile's `off` only takes fields away
   local out cfg="$STATE/panel-test.yaml"
   say host "the panel: what the proofs of concept under the game are doing now, read from the cluster (docs/PANEL.md)"
-  out=$("$MESH" host panel --json) || { echo "mesh host panel failed: $out"; return 1; }
+  # a kubelet with no measure yet leaves the CPU and memory in use out (never a guess): asked again for up to a minute, then it fails below
+  for _ in 1 2 3 4 5 6; do
+    out=$("$MESH" host panel --json) || { echo "mesh host panel failed: $out"; return 1; }
+    ! printf '%s' "$out" | grep -q '"cpu_used_millicores"' || break
+    echo "a node has no CPU measure yet"; sleep 10
+  done
   CNI="$CNI" python3 - "$out" "$POC/page" <<'PY' || return 1
 import json, os, sys
 sys.path.insert(0, sys.argv[2])
