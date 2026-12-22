@@ -69,6 +69,12 @@ class Walk(unittest.TestCase):
         self.assertGreater(far[self.g.near(500, 208, far)], math.dist((48, 48), (500, 208)) - 40)
         self.assertFalse(self.g.straight((48, 48), (400, 48)), "a wall is between")
 
+    def test_a_look_tells_what_stops_a_rocket_and_where_a_lower_floor_is(self):
+        self.assertTrue(self.g.stops(128, 200, 90, 100), "a ledge higher than the rocket")
+        self.assertFalse(self.g.stops(128, 288, 270, 100), "off the ledge")
+        self.assertTrue(self.g.drops(128, 288, 270))
+        self.assertFalse(self.g.drops(128, 200, 90) or self.g.drops(48, 48, 0))
+
     def test_a_ledge_is_dropped_from_and_never_climbed(self):
         up = self.g.near(128, 288)
         self.assertNotIn(up, self.g.costs(48, 48)[0])
@@ -271,6 +277,18 @@ class Feet(unittest.TestCase):
         b.keys = {brain.FWD}
         b.decide(rec("a4"), seen(weapon="rocket launcher", armour=100))
         self.assertGreaterEqual(b.at_wall, 11)
+
+    def test_beside_a_wall_or_with_its_back_to_one_the_way_ahead_is_open(self):
+        g = self.brain((60, 128, 0)).guide.grid
+        self.assertFalse(g.stops(60, 12, 0, brain.NEAR), "along the wall, in no walkable cell")
+        self.assertTrue(g.stops(60, 12, 270, brain.NEAR))
+        b = self.brain((60, 128, 0))
+        b.decide(rec("a3"), seen(weapon="rocket launcher", armour=100))
+        b.tick, b.at_wall = 20, 0
+        for keys in ({brain.BACK}, {brain.SIDES[0]}):
+            b.keys = set(keys)
+            b.decide(rec("a4"), seen(weapon="rocket launcher", armour=100))
+            self.assertEqual(b.at_wall, 0, keys)
 
     def test_hit_by_nobody_in_sight_it_turns_round(self):
         b = self.brain((60, 128, 0))

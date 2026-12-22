@@ -141,6 +141,45 @@ class Grid:
             out.append(came[out[-1]])
         return [self.middle(c) for c in out[::-1]]
 
+    def _crossed(self, x: float, y: float, deg: float, reach: float) -> list:
+        """The lines a look from (x, y) crosses, nearest first: (distance, the sector on this side, the one beyond; None: outside)."""
+        dx, dy, out = math.cos(math.radians(deg)), math.sin(math.radians(deg)), []
+        for ln in self.map.lines:
+            (x1, y1), (x2, y2) = self.map.vertexes[ln["v1"]], self.map.vertexes[ln["v2"]]
+            across = dx * (y2 - y1) - dy * (x2 - x1)
+            if not across:
+                continue
+            t = ((x1 - x) * (y2 - y1) - (y1 - y) * (x2 - x1)) / across
+            if 0 <= t <= reach and 0 <= ((x1 - x) * dy - (y1 - y) * dx) / across <= 1:
+                out.append((t, ln["back"], ln["front"]) if across < 0 else (t, ln["front"], ln["back"]))   # the front is on a line's right
+        return sorted(out, key=lambda c: c[0])
+
+    def stops(self, x: float, y: float, deg: float, reach: float) -> bool:
+        """Whether a rocket fired that way hits the map within `reach`: a wall, a closed door, a ledge above it. By the lines, not the
+        cells: beside a wall a player stands in no walkable cell, and the way along it is open."""
+        z = None
+        for _, here, there in self._crossed(x, y, deg, reach):
+            if here is None or there is None:
+                return True
+            z = self.map.sectors[here]["floor"] + 32 if z is None else z   # where Doom starts a missile
+            if not self.map.sectors[there]["floor"] < z < self.map.sectors[there]["ceiling"]:
+                return True
+        return False
+
+    def drops(self, x: float, y: float, deg: float, reach: float = 1200) -> bool:
+        """Whether there is a floor more than a step below this one that way, before a wall."""
+        mine = None
+        for _, here, there in self._crossed(x, y, deg, reach):
+            if here is None or there is None:
+                return False
+            h, t = self.map.sectors[here], self.map.sectors[there]
+            mine = h["floor"] if mine is None else mine
+            if min(h["ceiling"], t["ceiling"]) <= max(h["floor"], t["floor"]):
+                return False
+            if t["floor"] < mine - wadmap.STEP:
+                return True
+        return False
+
     def straight(self, a: tuple[float, float], b: tuple[float, float]) -> bool:
         """Whether a player walks from a to b in a straight line: every cell on it can be stepped into from the one before."""
         n = max(1, round(math.dist(a, b) / (CELL / 2)))

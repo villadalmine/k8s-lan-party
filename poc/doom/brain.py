@@ -154,10 +154,10 @@ def tap_degrees(deg: float) -> float:
     return deg * 0.0156 if deg <= TURN_SLOW else 0.137 + (deg - TURN_SLOW) * 0.0042
 
 
-def standing(samples: list) -> list:
+def standing(samples: list, below=None) -> list:
     """#188: of the samples (x, y) in the foes' colour, the columns of the foe to aim at: the biggest one on its feet. Samples further apart
     than GAP are two of them (the middle of two foes is nobody). A body on the floor keeps its colour: it is wider than tall and all of it
-    under the horizon; a robot fired at one for half a minute."""
+    under the horizon; a robot fired at one for half a minute. `below(x)`: whether the map has a lower floor towards that column."""
     groups: list[list] = []
     for s in sorted(samples):
         if groups and s[0] - groups[-1][-1][0] <= GAP:
@@ -167,7 +167,8 @@ def standing(samples: list) -> list:
     up = []
     for g in groups:
         rows = [y for _, y in g]
-        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3:   # a few pixels (far_foe): somebody standing on this floor reaches the horizon
+        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3 and not (below and below(g[len(g) // 2][0])):
+            # a few pixels (far_foe): somebody standing on this floor reaches the horizon; on a lower one, not
             continue
         if min(rows) >= VIEW_H / 2 and g[-1][0] - g[0][0] > max(rows) - min(rows):
             continue
@@ -175,7 +176,7 @@ def standing(samples: list) -> list:
     return max(up, key=len, default=[])
 
 
-def features(frame: bytes, prev: bytes | None, team: bool = True) -> dict:
+def features(frame: bytes, prev: bytes | None, team: bool = True, below=None) -> dict:
     """What `reflex` needs from a frame (and the one before): the grey change, the red tint, the enemy samples' columns; #133: the
     teammates' columns too (all of the view: one point-blank fills it from top to bottom), left out of the red: magenta is no wound.
     #188: with no `team`, whoever is magenta is a foe, and green is a medikit."""
@@ -199,9 +200,9 @@ def features(frame: bytes, prev: bytes | None, team: bool = True) -> dict:
             if prev is not None and not (WEAPON[0] <= x < WEAPON[1] and y >= WEAPON[2]):
                 diff += abs((r + g + b) - (prev[i] + prev[i + 1] + prev[i + 2])) / 3
                 n += 1
-    cols = [x for x, _ in foes] if team else standing(foes)
+    cols = [x for x, _ in foes] if team else standing(foes, below)
     if not team and len(cols) < TARGET_MIN:
-        far = standing(far_foe(frame))   # as many as a target needs, spread over what is seen of it
+        far = standing(far_foe(frame), below)   # as many as a target needs, spread over what is seen of it
         cols = [far[i * len(far) // TARGET_MIN] for i in range(TARGET_MIN)] if far else cols
     samples = (VIEW_H // STEP) * (W // STEP)
     bar = [frame[i] - frame[i + 1] for y in range(VIEW_H + 4, H, 8) for i in range(y * W * 3, (y + 1) * W * 3, 24)]
@@ -294,7 +295,7 @@ class Brain:
 
     # --- tactical (#132) ------------------------------------------------------------------------------------------------
     def tactical(self, frame: bytes, seen: dict | None, f: dict | None = None) -> set:
-        f = f or features(frame, self.prev, self.has_team)
+        f = f or features(frame, self.prev, self.has_team, self.below if self.guide is not None and self.at is not None else None)
         self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
@@ -307,9 +308,8 @@ class Brain:
             self.at_wall = self.tick
         if self.at is not None:
             x, y, deg = self.at
-            moving = self.keys & {FWD, BACK, *SIDES}
-            ahead = x + NEAR * math.cos(math.radians(deg)), y + NEAR * math.sin(math.radians(deg))
-            if moving and self.was and math.dist(self.was, (x, y)) < 4 or self.guide is not None and not self.guide.grid.straight((x, y), ahead):
+            stuck = FWD in self.keys and self.was and math.dist(self.was, (x, y)) < 4   # its back or its side at a wall says nothing of ahead
+            if stuck or self.guide is not None and self.guide.grid.stops(x, y, deg, NEAR):
                 self.at_wall = self.tick   # looking about as it walks, the picture changes at a wall too: the map and its place tell
             self.was = x, y
         self.sight = (self.sight + [len(f["cols"]) >= TARGET_MIN])[-NOTICE:]
@@ -375,6 +375,11 @@ class Brain:
             self.mode, self.left, self.side = "turn", 1, self.rng.choice([LEFT, RIGHT])
             return {self.side}
         return {FWD}
+
+    def below(self, col: float) -> bool:
+        """Whether the map has a lower floor towards this column of the view."""
+        x, y, deg = self.at
+        return self.guide.grid.drops(x, y, deg - math.degrees(math.atan((col - W / 2) / (W / 2))))
 
     def aim(self, cols: list) -> set:
         """#188: the turn that brings the foe to the middle column: a tap when it is short, the key held to the next look when not."""
