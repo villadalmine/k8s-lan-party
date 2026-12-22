@@ -17,7 +17,7 @@ player has (FreeDM is free software). The server's truth (where everyone is) is 
 
 ## Level 1: reflex (#121)
 
-- **What it does.** Five times a second it reads a frame of its own screen (ffmpeg from its virtual screen) and decides by rules: the
+- **What it does.** Five times a second it reads a frame of its own screen (its virtual screen's own memory file) and decides by rules: the
   picture did not change while moving forward, so it is at a wall and turns; a player's colour near the middle of the view, so it
   aims and fires; the view turns red at once, so it was hit and sidesteps; the death screen, so it presses Use to come back.
 - **Idea.** Classic computer vision: frame differences and colour masks, no learning.
@@ -133,15 +133,100 @@ now decides at most 5 times a second by the clock and drops the extra frames; DM
 - **Analogy.** Two firefighters in smoke: never spray where your partner stands, keep them in sight, shout what you find.
 - **For real.** Warehouse robots that yield to each other, drone teams, any fleet with a "who saw what" channel; and interlocks: a rule that
   can only hold an action back.
-- **Measured.** poc-doom DM50: 5 minutes, friendly fire on, the server's obituaries: no teammate killed. The first version did kill one (a
-  teammate crossing between two looks); that is why the line of fire is wide and remembered.
+- **Measured** on 2026-12-22 on v0.15's code, 8 matches of 5 minutes, two `team` against two `tactical`, friendly fire on, by the server's
+  obituaries: the `team` side killed 13 teammates and 213 foes, the `tactical` side 25 teammates and 249 foes. So it hurts its own side about half as often, and
+  it is not harmless. v0.14's lab match had none, but the four robots killed 6 foes in it, not 58 as here: too few to show it.
+- **Tried and left out.** Remembering for 2 s the direction a teammate was seen in, holding the fire for one anywhere on the turn to the foe,
+  and seeing one far away by a single pixel: 8 teammates killed in 6 matches against 13 in 8, with fewer foes killed (20 a match against 27). No gain shown.
+  The looks before each of the 8 shots say why: in most, the teammate was behind the foe or not yet in view when it fired.
 
 **Limits.** It tells a side by colour, so a teammate hidden behind a wall or a foe is unknown to it. A call says what, not where:
 each robot knows its own place (#177) but does not tell it. **Against `tactical` it did not win more** (8 matches of robots, 13 minutes, before
-the last fixes: 9 frags to 10): what it brings so far is not hurting its own side.
+the last fixes: 9 frags to 10; the 8 above: 213 to 249): what it
+brings so far is hurting its own side less.
 
-**Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
-graph), now that it knows where it is (#177).
+**Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; a call that says where.
+
+## The benchmark: which brain plays better (#187)
+
+- **What it does.** `poc/doom/bench.py tactical reflex` plays one brain against another in many short matches, several at once, with podman or
+  docker and the Doom image: no cluster. Each match is a server and two robots with this checkout's scripts, so a change is measured before an
+  image is built. The numbers are the server's own (its score when a robot leaves, its obituaries), never the robots'.
+- **Idea.** An experiment, not an impression: many repetitions, sides that take turns, and the difference per match with its 95 % interval. If
+  the interval contains zero it says *no difference shown*.
+- **Analogy.** One coin toss says nothing about the coin.
+- **For real.** A/B tests, clinical trials, the evaluation of any model before it replaces the one that works.
+- **Fair to a busy computer.** A brain that reads the screen and got under 90 % of its frames was starved: that match is listed, not counted.
+
+Measured on 2026-12-22 on `a3ad88b`: 12 matches of 180 s a pair, 2 at once on 8 cores, none starved.
+
+| First | Second | Score, first | Score, second | First minus second, per match | Verdict |
+| :- | :- | :- | :- | :- | :- |
+| `tactical` | `reflex` | 0.1 | -0.5 | +0.6 ± 0.9 | no difference shown |
+| `reflex` | `pattern` | -1.2 | 0.8 | -1.9 ± 1.1 | `pattern` plays better |
+| `tactical` | `pattern` | -0.2 | 1.2 | -1.4 ± 0.9 | `pattern` plays better |
+| `team` | `tactical` | 1.1 | 0.4 | +0.7 ± 0.9 | no difference shown (alone, `team` is `tactical`) |
+
+**What it said of v0.14's brains: none beat the oldest one** (v0.15's do: "A real rival", below). `pattern` never looks: it turns and walks firing all the time. `reflex` loses to it mostly
+by its own rockets (1.7 a match). `tactical` cured that (0.3) and still loses: it aims 27 times a match and kills 0.1. It sees the other
+robot and does not hit it. That is the bar for the next steps: aim (#188), items (#189).
+
+**Limits.** Robots against robots, one on one, on one map: not how they play against a person. Four pairs were tried, so one interval in twenty
+may mislead.
+
+## A real rival: aim, items, difficulty (#188, #189, #190)
+
+**Aim (#188).** Matches traced look by look showed why a brain that saw its foe did not hit it. Three causes, none of them the one expected (turns too coarse):
+
+- **It was late.** The picture came through ffmpeg 0.4 to 0.6 s old: the robot fired where the foe had been. The brain now reads the file its
+  virtual screen keeps its picture in (Xvfb's `-fbdir`): the aim's error went from up to 140° to 1-2°.
+- **It aimed at first-aid kits.** Foes were green, and so are some items. Without teams each robot now draws its foes in magenta, a colour
+  nothing else on the map has, as any player can. In a team match magenta is the teammate, so that confusion stays there (#134).
+- **It fired at the dead.** A shape wider than it is tall, under the horizon, is a body.
+
+With that it only drew with `pattern`: the traces showed the foe in the line of sight and outside the view most of the time. So:
+
+- **It sees far.** Looking at one pixel in sixteen lost a foe from about 300 units; the exact colour is now searched in every pixel, up to 1000.
+- **It looks about.** On its way it walks with the movement keys and turns its view to the sides, as a person does.
+- **It turns round when hit by nobody in sight.** A wound tints the whole screen, the status bar too; a red wall does not.
+- **It knows what is ahead by the map's lines**: a wall within a rocket's blast, or a lower floor where a foe stands under the horizon.
+
+*Analogy:* a goalkeeper watching the match on a delayed broadcast dives well, always late. *For real:* measure the age of the data before
+improving what decides on it (sensor latency in robots, stale metrics in an autoscaler).
+
+**Items (#189).** `poc/doom/routes.py` turns the map every player has into a floor of 32-unit cells a player fits in, and finds ways over it. The
+robot picks what is worth most for how far it is: a better weapon, health when hurt, armour; with nothing to need, a round of the places where
+players appear. Walked over, a thing is forgotten for 40 s. Stuck, it presses Use, then takes another way. A foe that went out of
+sight is followed for up to 4 s. In a team, each prefers every second item. *For real:* a warehouse robot: a map, a task list by value and
+distance, and a plan for when the aisle is blocked.
+
+**Difficulty (#190).** `easy`, `normal`, `hard` (not said: hard), for the brains that aim: `mesh host bot-profile robot-a tactical easy`.
+
+| | Reacts after a foe is in sight | Aim's error (one sigma) | Goes after a foe it lost |
+| :- | :- | :- | :- |
+| `easy` | the fifth look with it in sight, in 2 s | 12° | no |
+| `normal` | the second look with it in sight, in 2 s | 5° | yes |
+| `hard` | at once | none added | yes |
+
+Never health or damage: every robot plays by the rules of everybody.
+
+**Tried and left out.** A second look halfway between two decisions (−0.5 ± 0.9 a match) and a sidestep while fighting (with the second look,
++0.1 ± 0.6): no difference shown in 12 matches each, so the code is not here.
+
+**Measured** on 2026-12-22 on `f7323ac`, matches of 180 s, 3 at once on 8 cores:
+
+| First | Second | Matches | Kills a match, first | Kills a match, second | First minus second (score) | Verdict |
+| :- | :- | -: | -: | -: | -: | :- |
+| `tactical` | `pattern` | 24 | 4.4 | 0.6 | +4.1 ± 0.9 | `tactical` plays better |
+| `tactical` | `tactical` of v0.14 | 12 | 4.7 | 0.2 | +4.6 ± 1.1 | the new one plays better |
+| `tactical` hard | `tactical` normal | 12 | 15.1 | 10.5 | +4.6 ± 4.3 | hard plays better, by a wide interval |
+| `tactical` normal | `tactical` easy | 12 | 16.7 | 4.4 | +12.2 ± 3.6 | normal plays better |
+
+In v0.14 `tactical` lost to `pattern` by 1.4. It costs about 100 ms of CPU a second, `pattern` 18. So the house now plays `tactical` on both robots,
+robot-a on `normal` and robot-b on `hard` (`poc/brains.yaml`; the host changes either with `mesh host bot-profile`).
+
+**Limits.** Robots against robots, one on one, on one map. Nobody has yet measured them against people, so whether `normal` is a fair rival for a
+person is a guess.
 
 ## The next levels
 

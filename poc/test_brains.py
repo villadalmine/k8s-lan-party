@@ -4,6 +4,8 @@ the file's; a robot's frags and deaths come from the server's obituaries and its
 from __future__ import annotations
 
 import json
+import subprocess
+import re
 import shutil
 import sys
 import tempfile
@@ -89,6 +91,41 @@ class Effective(unittest.TestCase):
         self.assertEqual(brains.effective(self.cfg, self.tmp, {})["robot-a"], ("reflex", "brains.yaml"))
 
 
+class Difficulty(unittest.TestCase):
+    """#190: tactical:easy, wherever a profile is named."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="brains-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = brains.load(HERE / "brains.yaml")
+
+    def test_only_a_known_difficulty_of_a_brain_that_aims(self):
+        self.assertEqual(brains.split("tactical:easy", self.cfg["profiles"]), ("tactical", "easy"))
+        self.assertEqual(brains.split("team", self.cfg["profiles"]), ("team", "hard"))
+        for bad in ("tactical:god", "tactical:", "pattern:easy", "reflex:hard", "gone:easy", "tactical:easy:easy"):
+            with self.assertRaises(brains.BrainsError, msg=bad):
+                brains.set_choice(self.tmp, "robot-a", bad, self.cfg)
+        got = brains.effective(brains.load(HERE / "brains.yaml"), None, {})   # the file's own robots: one easier, one at its best
+        self.assertEqual((got["robot-a"][0], got["robot-b"][0]), ("tactical:normal", "tactical"))
+
+    def test_the_hosts_choice_reaches_the_pod_and_the_status(self):
+        brains.set_choice(self.tmp, "robot-a", "tactical:easy", self.cfg)
+        self.assertEqual(brains.effective(self.cfg, self.tmp, {})["robot-a"], ("tactical:easy", "the host's choice"))
+        for choice, runs in {"tactical:easy": "tactical:easy", "tactical:hard": "tactical", "team": "team"}.items():
+            pod = subprocess.run(["bash", str(HERE / "doom" / "pod.sh"), "bot", "img", "a", choice], capture_output=True, text=True, check=True).stdout
+            cmd = re.search(r'"(while .*)"\]', pod).group(1)
+            row = brains.status([{"robot": "robot-a", "profile": choice, "level": 3, "from": "x"}],
+                                {"items": [{"metadata": {"name": "doom-bot-a"}, "spec": {"containers": [{"command": ["sh", "-c", cmd]}]},
+                                            "status": {"phase": "Running"}}]}, "", {"tactical": 3, "team": 3})[0]
+            self.assertEqual((row["runs"], row["runs_level"]), (runs, 3))
+        self.assertEqual(subprocess.run(["bash", str(HERE / "doom" / "pod.sh"), "bot", "img", "a", "pattern:easy"], capture_output=True).returncode, 2)
+
+    def test_the_robot_and_the_host_know_the_same_difficulties(self):
+        sys.path.insert(0, str(HERE / "doom"))
+        import brain
+        self.assertEqual(set(brains.SKILLS), set(brain.SKILLS))
+
+
 LOG = """[21:00:00] robot-a has connected.
 [21:00:01] robot-a joined the game.
 [21:01:00] robot-b was splattered by robot-a's super shotgun.
@@ -106,6 +143,13 @@ class Score(unittest.TestCase):
     def test_obituaries_count_kills_and_deaths_chat_and_joins_do_not(self):
         self.assertEqual(brains.score(LOG, "robot-a"), (2, 2))
         self.assertEqual(brains.score(LOG, "robot-b"), (1, 2))
+
+    def test_a_robot_counts_under_every_name_the_server_gave_it(self):
+        log = "robot-a was splattered by robot-b3's super shotgun.\nrobot-b3 should have stood back.\nrobot-b mows down a teammate.\n"
+        self.assertEqual(brains.tally(log, "robot-b"), (0, 0, 0, 1))
+        self.assertEqual(brains.tally(log, "robot-b3,robot-b"), (1, 1, 1, 1))
+        self.assertEqual(brains.tally(log, "robot-b3,robot-b3"), (1, 1, 1, 0), "one name twice is one robot")
+        self.assertEqual(brains.tally(log, ","), (0, 0, 0, 0))
 
     def test_the_session_is_the_servers_last_playerlist_line(self):
         self.assertEqual(brains.session(LOG, "robot-a"), (2, 2))

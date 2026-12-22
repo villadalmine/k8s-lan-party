@@ -45,13 +45,11 @@ spectate() {
     sleep 1; t=$((t + 1)); [ "$t" -lt 10 ] || { echo "Odamex did not accept spectator target" >&2; return 1; }
   done
 }
-# How many times the target came back: a join after its own disconnect, since this connection began following it. Odamex prints
-# "Following player" as soon as +spy runs, even before the target is in the game, and +spy then follows it when it first joins (the
-# house's start, poc-doom DM34): a first join with no disconnect before it is not a return.
-# Leaving is "<name> disconnected." (it quit) or "<name> timed out." (its pod was removed): the server's own words (odasrv 12.3.0).
-back() { awk -v d="$TARGET disconnected" -v o="$TARGET timed out" -v j="$TARGET joined the game" '/^Following player /{n=0; gone=0}
-  index($0, d) == 1 || index($0, o) == 1 {gone=1}
-  index($0, j) == 1 && gone {n++; gone=0} END{print n+0}' "$LOG" 2>/dev/null || echo 0; }
+# How many times the target joined the game since this connection began following it: after a disconnect, or for the first time. Odamex
+# prints "Following player" as soon as +spy runs, even before the target is in the game, and +spy then follows it when it first joins,
+# but not always: at the week demo's upgrade to v0.14 one spectator of two stayed on the fixed spot it connected at, with the same log
+# as the other. A connection made with the target in the game follows it, so any join means connecting again (once, a few seconds).
+back() { awk -v j="$TARGET joined the game" '/^Following player /{n=0} index($0, j) == 1 {n++} END{print n+0}' "$LOG" 2>/dev/null || echo 0; }
 stop_game() {   # SDL turns SIGTERM into a quit event; a game that ignores it gets SIGKILL after 5 s, never a wait without end
   local t=0
   kill "$GAME" 2>/dev/null || return 0
@@ -64,7 +62,7 @@ echo "watch client $NAME: following $TARGET; authenticated frame stream on pod p
 while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do
   pause 2
   [ "$(back)" -gt 0 ] || continue
-  echo "watch client $NAME: $TARGET joined again; connecting again to follow"
+  echo "watch client $NAME: $TARGET joined the game; connecting again to follow"
   stop_game
   # the server may still hold the old connection under the same name for a while (the week demo: "did not connect in 40s" twice in an
   # hour): try again after a pause before giving up, so the page keeps its frames instead of waiting for the pod's restart backoff

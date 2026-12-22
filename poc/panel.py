@@ -226,6 +226,7 @@ def snapshot(r: Reader) -> dict:
     if rows is not None:
         f["house_robots"] = len(rows)
         f["house_robots_seeing"] = sum(1 for x in rows if isinstance(x.get("runs_level"), int) and x["runs_level"] >= 1)   # what runs
+        f["house_robots_easier"] = sum(1 for x in rows if str(x.get("runs")).endswith((":easy", ":normal")))   # #190
     exp = r.run([r.mesh, "host", "expiries", "--json", "--read-only"], 60)   # #162: certificates only (a lease ending is the pool working)
     try:
         ends = [x["left_seconds"] for x in json.loads(exp) if isinstance(x, dict) and x.get("kind") in ("node", "ca")

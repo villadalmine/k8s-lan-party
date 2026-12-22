@@ -207,7 +207,7 @@ simulation of a player's machine, not host actions.
 | `host watch stop <owner>` | mutates: removes that spectator | none | `watch-stop` | none | local, console |
 | `host live on` | mutates: the house match may stream to the public page again | low: players in the house are broadcast, as their accept told them | `live-on` | click | local, console |
 | `host live off` | mutates: the page says offline and stays so; the match and the demo keep running | none: going off the air is always safe | `live-off` | none | local, console |
-| `host bot-profile <robot> <profile>` | mutates: the host's choice of a house robot's brain (#129); that robot alone starts again with it | low: the robot leaves the match for a few seconds | `bot-profile` | click | local, console |
+| `host bot-profile <robot> <profile>` | mutates: the host's choice of a house robot's brain (#129) and its difficulty (`tactical:easy`, #190); that robot alone starts again with it | low: the robot leaves the match for a few seconds | `bot-profile` | click | local, console |
 | `host bots --json --read-only` | read: each house robot's brain, pod, frags and deaths | | `GET /bots` | | local, console |
 | `host live status --json` | read: the switch and whether the streamer runs | | `GET /live` | | local, console |
 | `host panel --json` | read: the panel, counts and states only, with the host's profile config ([PANEL.md](PANEL.md)) | | `GET /panel` | | local, console |
