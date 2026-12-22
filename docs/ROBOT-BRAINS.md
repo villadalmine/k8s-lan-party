@@ -143,6 +143,33 @@ the last fixes: 9 frags to 10): what it brings so far is not hurting its own sid
 **Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
 graph), now that it knows where it is (#177).
 
+## The benchmark: which brain plays better (#187)
+
+- **What it does.** `poc/doom/bench.py tactical reflex` plays one brain against another in many short matches, several at once, with podman or
+  docker and the Doom image: no cluster. Each match is a server and two robots with this checkout's scripts, so a change is measured before an
+  image is built. The numbers are the server's own (its score when a robot leaves, its obituaries), never the robots'.
+- **Idea.** An experiment, not an impression: many repetitions, sides that take turns, and the difference per match with its 95 % interval. If
+  the interval contains zero it says *no difference shown*.
+- **Analogy.** One coin toss says nothing about the coin.
+- **For real.** A/B tests, clinical trials, the evaluation of any model before it replaces the one that works.
+- **Fair to a busy computer.** A brain that reads the screen and got under 90 % of its frames was starved: that match is listed, not counted.
+
+Measured on 2026-12-22 on `a3ad88b`: 12 matches of 180 s a pair, 2 at once on 8 cores, none starved.
+
+| First | Second | Score, first | Score, second | First minus second, per match | Verdict |
+| :- | :- | :- | :- | :- | :- |
+| `tactical` | `reflex` | 0.1 | -0.5 | +0.6 ± 0.9 | no difference shown |
+| `reflex` | `pattern` | -1.2 | 0.8 | -1.9 ± 1.1 | `pattern` plays better |
+| `tactical` | `pattern` | -0.2 | 1.2 | -1.4 ± 0.9 | `pattern` plays better |
+| `team` | `tactical` | 1.1 | 0.4 | +0.7 ± 0.9 | no difference shown (alone, `team` is `tactical`) |
+
+**What it says: no brain beats the oldest one yet.** `pattern` never looks: it turns and walks firing all the time. `reflex` loses to it mostly
+by its own rockets (1.7 a match). `tactical` cured that (0.3) and still loses: it aims 27 times a match and kills 0.1. It sees the other
+robot and does not hit it. That is the bar for the next steps: aim (#188), items (#189).
+
+**Limits.** Robots against robots, one on one, on one map: not how they play against a person. Four pairs were tried, so one interval in twenty
+may mislead.
+
 ## The next levels
 
 | Level | Profile | Milestone |
