@@ -230,6 +230,13 @@ def score(log: str, robot: str) -> tuple[int, int]:
     return frags, deaths
 
 
+def tally(log: str, names: str) -> tuple[int, int, int, int]:
+    """(frags, deaths, own rockets, teammates killed) of one robot under every name the server gave it (`robot-b,robot-b3`: a session begun
+    while the old connection is still there gets a number). For the lab, which asks the robot's own client for them (joined.py)."""
+    each = [(*score(log, n), stood_back(log, n), team_kills(log, n)) for n in sorted(set(filter(None, names.split(","))))]
+    return tuple(map(sum, zip(*each))) if each else (0, 0, 0, 0)
+
+
 def stood_back(log: str, robot: str) -> int:
     """#132: how often the robot killed itself with its own rocket: Odamex's obituary "<name> should have stood back." (the server's own
     line; a chat line starts with <CHAT> and is skipped). For judging a brain in the lab, never an input to one (fair: no server truth)."""

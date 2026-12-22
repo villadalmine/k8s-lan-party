@@ -144,6 +144,13 @@ class Score(unittest.TestCase):
         self.assertEqual(brains.score(LOG, "robot-a"), (2, 2))
         self.assertEqual(brains.score(LOG, "robot-b"), (1, 2))
 
+    def test_a_robot_counts_under_every_name_the_server_gave_it(self):
+        log = "robot-a was splattered by robot-b3's super shotgun.\nrobot-b3 should have stood back.\nrobot-b mows down a teammate.\n"
+        self.assertEqual(brains.tally(log, "robot-b"), (0, 0, 0, 1))
+        self.assertEqual(brains.tally(log, "robot-b3,robot-b"), (1, 1, 1, 1))
+        self.assertEqual(brains.tally(log, "robot-b3,robot-b3"), (1, 1, 1, 0), "one name twice is one robot")
+        self.assertEqual(brains.tally(log, ","), (0, 0, 0, 0))
+
     def test_the_session_is_the_servers_last_playerlist_line(self):
         self.assertEqual(brains.session(LOG, "robot-a"), (2, 2))
         self.assertIsNone(brains.session(LOG, "robot-b"))

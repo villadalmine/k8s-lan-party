@@ -643,6 +643,7 @@ PYEOF
   return $rc; }
 sees() { # a robot's brain looks at its own screen: its latest reading (/tmp/perception.json, written once a second) is fresh (#188: no ffmpeg any more)
   HouseK exec "$1" -- python3 -c 'import os, time; raise SystemExit(time.time() - os.stat("/tmp/perception.json").st_mtime > 5)' >/dev/null 2>&1; }
+named() { HouseK exec "doom-bot-$1" -- joined.py "robot-$1" 2>/dev/null; } # #196: the name the server gave robot-<letter> (robot-b3 while an old robot-b is still there)
 bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) with one verb; only robot-b starts again, and its pod runs the new
   # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
   say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
@@ -688,14 +689,16 @@ tactics() { # #132: robot-b plays tactical (a state machine on its screen and it
   HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
   HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=tactical' || { echo "robot-b's pod does not run tactical"; return 1; }
   wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
-  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
+  wait_for 90 named b >/dev/null && wait_for 90 named a >/dev/null || { echo "a robot is not in the game"; return 1; }
+  local na nb; na=$(named a) nb=$(named b); t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300; na="$na,$(named a)" nb="$nb,$(named b)"
   log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
   o=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || o='{}'
   local out rc; out=$(printf '%s' "$log" | python3 -c 'import json,sys
 sys.path.insert(0, sys.argv[1]); import brains
 log = sys.stdin.read(); seen = json.loads(sys.argv[2] or "{}")
-a, b = brains.stood_back(log, "robot-a"), brains.stood_back(log, "robot-b")
-fa, fb = brains.score(log, "robot-a"), brains.score(log, "robot-b")
+fa, fb = brains.tally(log, sys.argv[3]), brains.tally(log, sys.argv[4])
+a, b = fa[2], fb[2]
+print(f"the server calls them {sys.argv[3]} and {sys.argv[4]} (at the start, at the end)")
 print(f"over 5 minutes, the server'"'"'s own obituaries: robot-a (reflex) {fa[0]} frags, {fa[1]} deaths, {a} rocket suicides; "
       f"robot-b (tactical) {fb[0]} frags, {fb[1]} deaths, {b} rocket suicides")
 counts, mind = seen.get("counts") or {}, seen.get("brain") or {}
@@ -706,7 +709,7 @@ plays = aims + searches   # #183: it plays (meets the other robot), not only sta
 print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
 goals, reached = mind.get("goals", 0), mind.get("reached", 0)   # #189: it goes for things by the map, and gets there
 print(f"tactical goes for things by the map: {goals} goals, {reached} reached, {mind.get('"'"'chases'"'"', 0)} chases, stuck {mind.get('"'"'stuck'"'"', 0)} times")
-sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached * 2 >= goals else 1)' "$POC" "$o"); rc=$?
+sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached * 2 >= goals else 1)' "$POC" "$o" "$na" "$nb"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
 difficulty() { # #190: the host makes robot-b easier with one verb: only robot-b starts again, its brain says easy, and mesh host bots says so
   say host "a rival that always wins is no fun: the host sets robot-b to easy (it reacts later and aims worse; its health and damage are everybody's)"
@@ -744,17 +747,19 @@ team_match() { # #133: the house's match becomes a team match: robot-a and robot
   printf '%s\n' "$o" | grep -q "a team match" || return 1
   for r in "robot-a joined the game on the BLUE" "robot-b joined the game on the BLUE" "robot-c joined the game on the RED" "robot-d joined the game on the RED"; do
     wait_for 240 house_says "$r" || { echo "not seen in the server's log: $r"; HouseK get pods; return 1; }; done
+  local names=() i=0; for r in a b c d; do wait_for 90 named "$r" >/dev/null || { echo "robot-$r is not in the game"; return 1; }; names+=("$(named "$r")"); done
   t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
+  for r in a b c d; do names[i]="${names[i]},$(named "$r")"; i=$((i+1)); done   # #196: a session that ended meanwhile may have another name
   log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
   a=$(HouseK exec doom-bot-a -- cat /tmp/perception.json 2>/dev/null) || a='{}'; b=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || b='{}'
   out=$(printf '%s' "$log" | python3 -c 'import json,sys
 sys.path.insert(0, sys.argv[1]); import brains
 log = sys.stdin.read(); minds = [json.loads(x or "{}").get("brain") or {} for x in sys.argv[2:4]]
-rows = [(r, *brains.score(log, r), brains.team_kills(log, r)) for r in ("robot-a", "robot-b", "robot-c", "robot-d")]
+rows = [(n.split(",")[0], *(brains.tally(log, n)[i] for i in (0, 1, 3))) for n in sys.argv[4:8]]
 for r, f, d, t in rows: print(f"{r}: {f} frags, {d} deaths, {t} teammates killed")
 s = {k: sum(m.get(k, 0) for m in minds) for k in ("aims", "searches", "spared", "follows", "calls", "heard")}
 print("robot-a and robot-b, the brain itself: " + ", ".join(f"{v} {k}" for k, v in s.items()))
-sys.exit(0 if rows[0][3] + rows[1][3] == 0 and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b"); rc=$?
+sys.exit(0 if rows[0][3] + rows[1][3] == 0 and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b" "${names[@]}"); rc=$?
   printf '%s\n' "$out" | told host "the team match, judged by the server's own obituaries (never an input to a brain)"
   "$MESH" host house mode dm >/dev/null && "$MESH" host house stop >/dev/null && "$MESH" host house start >/dev/null || return 1
   [ -z "$(HouseK get pod doom-bot-c doom-bot-d --ignore-not-found -o name)" ] || { echo "the other side's robots stayed in the deathmatch"; return 1; }
