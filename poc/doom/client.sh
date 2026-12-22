@@ -42,11 +42,9 @@ done
 sed -n 's/^> Hostname: /client '"$NAME"': server: /p; s/^MAP\([0-9][0-9]\): /client '"$NAME"': map MAP\1 /p' "$LOG" | head -2
 sleep 1
 # leave spectator mode: F8 is bound to `join`, pressed until the server says this player joined (a second press changes nothing). Typed once
-# into the console, a lost key left a robot watching its whole session. The name is the one the server gave it (15 characters, a number while
-# an old session times out): the first "has connected" a client hears is its own; another player's join is never taken for this one's
-joined() { awk '!me && sub(/ has connected\.$/, "") {me = $0 " joined the game"; next} me && index($0, me) == 1 {ok = 1} END {exit !ok}' "$LOG"; }
+# into the console, a lost key left a robot watching its whole session
 t=0
-until joined; do
+until joined.py "$NAME" "$LOG"; do
   if [ "$t" -ge 15 ]; then echo "client $NAME: connected, but the server did not let it into the game"; cleanup; exit 3; fi
   key F8; sleep 1; t=$((t + 1))
 done
