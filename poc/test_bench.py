@@ -72,6 +72,11 @@ class Bench(unittest.TestCase):
         finally:
             bench.time.sleep = sleep
 
+    def test_it_mounts_every_script_the_image_has(self):
+        """A script left out would be the image's old one: what is measured would not be this checkout."""
+        copied = next(x for x in (Path(bench.HERE) / "Containerfile").read_text().splitlines() if x.startswith("COPY server.sh"))
+        self.assertEqual(set(copied.split()[1:-1]) - {"watch-client.sh", "play-client.sh", "watch_stream.py"}, set(bench.SCRIPTS))
+
 
 if __name__ == "__main__":
     unittest.main()

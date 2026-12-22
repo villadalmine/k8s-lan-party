@@ -19,8 +19,10 @@ case "${GAME:-dm}" in
   team) TYPE=2 PLAYERS=6 CLIENTS=12 ;;
   *) echo "server: GAME is dm or team" >&2; exit 2 ;;
 esac
+# sv_motd (#191): the server's welcome, right after it announces a client: joined.py finds a client's own name by it, so it is set here and
+# not left to the default. Changing it on the live console leaves every robot thinking it never got in
 cd /opt/odamex || exit 1
 rm -f /tmp/console && mkfifo -m 600 /tmp/console || exit 1
 exec ./odasrv -confile /tmp/console -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers $PLAYERS +sv_maxclients $CLIENTS \
-  +sv_hostname "k8s-lan-party doom" +sv_gametype $TYPE +sv_friendlyfire 1 +sv_nomonsters 1 +sv_warmup 0 \
+  +sv_hostname "k8s-lan-party doom" +sv_motd "Welcome to Odamex" +sv_gametype $TYPE +sv_friendlyfire 1 +sv_nomonsters 1 +sv_warmup 0 \
   +sv_infiniteammo 1 +sv_weapondamage 3 +sv_forcerespawn 1 +sv_forcerespawntime 3 +map MAP15 2>&1 | tee /tmp/server.log
