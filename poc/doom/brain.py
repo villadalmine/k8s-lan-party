@@ -157,7 +157,7 @@ def tap_degrees(deg: float) -> float:
 def standing(samples: list, below=None) -> list:
     """#188: of the samples (x, y) in the foes' colour, the columns of the foe to aim at: the biggest one on its feet. Samples further apart
     than GAP are two of them (the middle of two foes is nobody). A body on the floor keeps its colour: it is wider than tall and all of it
-    under the horizon; a robot fired at one for half a minute. `below(x)`: whether the map has a lower floor towards that column."""
+    under the horizon; a robot fired at one for half a minute. `below(x, y)`: whether the map has a lower floor there."""
     groups: list[list] = []
     for s in sorted(samples):
         if groups and s[0] - groups[-1][-1][0] <= GAP:
@@ -167,7 +167,7 @@ def standing(samples: list, below=None) -> list:
     up = []
     for g in groups:
         rows = [y for _, y in g]
-        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3 and not (below and below(g[len(g) // 2][0])):
+        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3 and not (below and below(g[len(g) // 2][0], max(rows))):
             # a few pixels (far_foe): somebody standing on this floor reaches the horizon; on a lower one, not
             continue
         if min(rows) >= VIEW_H / 2 and g[-1][0] - g[0][0] > max(rows) - min(rows):
@@ -295,7 +295,7 @@ class Brain:
 
     # --- tactical (#132) ------------------------------------------------------------------------------------------------
     def tactical(self, frame: bytes, seen: dict | None, f: dict | None = None) -> set:
-        f = f or features(frame, self.prev, self.has_team, self.below if self.guide is not None and self.at is not None else None)
+        f = f or self.features(frame)
         self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
@@ -376,10 +376,14 @@ class Brain:
             return {self.side}
         return {FWD}
 
-    def below(self, col: float) -> bool:
-        """Whether the map has a lower floor towards this column of the view."""
+    def below(self, col: float, row: float) -> bool:
+        """Whether what is seen at this place of the view is, by the map, over a lower floor."""
         x, y, deg = self.at
-        return self.guide.grid.drops(x, y, deg - math.degrees(math.atan((col - W / 2) / (W / 2))))
+        off = (col - W / 2) / (W / 2)
+        return self.guide.grid.over(x, y, deg - math.degrees(math.atan(off)), (row - VIEW_H / 2) / (W / 2) / math.hypot(1, off))
+
+    def features(self, frame: bytes) -> dict:
+        return features(frame, self.prev, self.has_team, self.below if self.guide is not None and self.at is not None else None)
 
     def aim(self, cols: list) -> set:
         """#188: the turn that brings the foe to the middle column: a tap when it is short, the key held to the next look when not."""
@@ -445,7 +449,7 @@ class Brain:
         return self.tick - self.ahead_at < WARY
 
     def team(self, frame: bytes, seen: dict | None) -> set:
-        f = features(frame, self.prev, self.has_team)
+        f = self.features(frame)
         self.friends = f["friends"]   # one sample is enough to hold fire: a teammate far away is a pixel; also in the first look after a respawn
         keys = self.tactical(frame, seen, f)
         if self.state == "dead":

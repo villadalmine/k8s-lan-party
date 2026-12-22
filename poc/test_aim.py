@@ -90,7 +90,7 @@ class Aim(unittest.TestCase):
         j = (93 * brain.W + 201) * 3   # a body on the floor far away: a pixel too, under the horizon
         low[j:j + 3] = bytes((159, 0, 155))
         self.assertEqual(brain.features(bytes(low), None, False)["cols"], [])
-        self.assertEqual(len(brain.features(bytes(low), None, False, lambda x: True)["cols"]), brain.TARGET_MIN, "the map has a lower floor that way")
+        self.assertEqual(len(brain.features(bytes(low), None, False, lambda x, y: True)["cols"]), brain.TARGET_MIN, "the map has a lower floor that way")
         k += 1   # the same three bytes across two pixels are not that colour
         g = bytearray(rec("a3"))
         g[k:k + 3] = bytes((159, 0, 155))

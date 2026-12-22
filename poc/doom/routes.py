@@ -36,6 +36,9 @@ def touches(x1: float, y1: float, x2: float, y2: float, left: float, low: float,
     return t0 < t1
 
 
+EYES = 41   # units: a player's eyes over the floor
+
+
 class Grid:
     def __init__(self, m: wadmap.Map):
         self.map = m
@@ -155,28 +158,36 @@ class Grid:
         return sorted(out, key=lambda c: c[0])
 
     def stops(self, x: float, y: float, deg: float, reach: float) -> bool:
-        """Whether a rocket fired that way hits the map within `reach`: a wall, a closed door, a ledge above it. By the lines, not the
-        cells: beside a wall a player stands in no walkable cell, and the way along it is open."""
-        z = None
-        for _, here, there in self._crossed(x, y, deg, reach):
-            if here is None or there is None:
-                return True
-            z = self.map.sectors[here]["floor"] + 32 if z is None else z   # where Doom starts a missile
-            if not self.map.sectors[there]["floor"] < z < self.map.sectors[there]["ceiling"]:
-                return True
+        """Whether a rocket (22 wide, 8 tall) fired that way hits the map within `reach`: a wall, a corner, a ledge, a lintel. By the lines,
+        not the cells: beside a wall a player stands in no walkable cell, and the way along it is open. A door counts as open: a robot fires
+        at whom it sees, and nobody is seen through a closed one."""
+        first = self._crossed(x, y, deg, math.inf)[:1]
+        if not first or first[0][1] is None:
+            return bool(first)
+        z = self.map.sectors[first[0][1]]["floor"] + 32   # where Doom starts a missile
+        sx, sy = -math.sin(math.radians(deg)), math.cos(math.radians(deg))
+        for off in (0, -11, 11):
+            for _, here, there in self._crossed(x + off * sx, y + off * sy, deg, reach):
+                if here is None or there is None:
+                    return True
+                if there not in self.map.door_sectors and not self.map.sectors[there]["floor"] <= z <= self.map.sectors[there]["ceiling"] - 8:
+                    return True
         return False
 
-    def drops(self, x: float, y: float, deg: float, reach: float = 1200) -> bool:
-        """Whether there is a floor more than a step below this one that way, before a wall."""
+    def over(self, x: float, y: float, deg: float, slope: float) -> bool:
+        """Whether a look that way, going down `slope` a unit, passes over the edge of a floor more than a step lower before anything stops
+        it, and so near that edge that not even a body (16 tall) on this floor could be what is seen."""
         mine = None
-        for _, here, there in self._crossed(x, y, deg, reach):
+        for t, here, there in self._crossed(x, y, deg, math.inf):
             if here is None or there is None:
                 return False
-            h, t = self.map.sectors[here], self.map.sectors[there]
-            mine = h["floor"] if mine is None else mine
-            if min(h["ceiling"], t["ceiling"]) <= max(h["floor"], t["floor"]):
+            mine = self.map.sectors[here]["floor"] if mine is None else mine
+            if t * slope >= EYES - 16:
                 return False
-            if t["floor"] < mine - wadmap.STEP:
+            floor, ceiling = self.map.sectors[there]["floor"], self.map.sectors[there]["ceiling"]
+            if there not in self.map.door_sectors and not floor < mine + EYES - t * slope < ceiling:
+                return False
+            if floor < mine - wadmap.STEP:
                 return True
         return False
 

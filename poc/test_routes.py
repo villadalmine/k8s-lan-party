@@ -72,8 +72,13 @@ class Walk(unittest.TestCase):
     def test_a_look_tells_what_stops_a_rocket_and_where_a_lower_floor_is(self):
         self.assertTrue(self.g.stops(128, 200, 90, 100), "a ledge higher than the rocket")
         self.assertFalse(self.g.stops(128, 288, 270, 100), "off the ledge")
-        self.assertTrue(self.g.drops(128, 288, 270))
-        self.assertFalse(self.g.drops(128, 200, 90) or self.g.drops(48, 48, 0))
+        self.assertFalse(self.g.stops(200, 128, 0, 100), "a door: a foe seen through it says it is open")
+        self.assertTrue(self.g.stops(200, 154, 0, 100), "the jamb, 6 to the side of the aim: a rocket is 22 wide")
+        self.g.map.sectors[2]["ceiling"], self.g.map.door_sectors = 36, set()
+        self.assertTrue(self.g.stops(200, 128, 0, 100), "a gap lower than the rocket's top")
+        self.assertTrue(self.g.over(128, 288, 270, 0.3))
+        self.assertFalse(self.g.over(128, 288, 270, 1.0), "steep: this floor, before the edge")
+        self.assertFalse(self.g.over(128, 200, 90, 0.1) or self.g.over(48, 48, 0, 0.1), "a ledge above, a wall")
 
     def test_a_ledge_is_dropped_from_and_never_climbed(self):
         up = self.g.near(128, 288)
