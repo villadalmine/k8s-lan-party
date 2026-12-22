@@ -26,7 +26,7 @@ class Client(unittest.TestCase):
             "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; exec /bin/sleep 60",
             "bin/xdotool": f'[ "$1 $2" = "keydown F8" ] || exit 0\n'
                            f"echo x >>{d}/presses; [ $(wc -l <{d}/presses) -ne {heard_at} ] || echo '{says}' >>{log}",
-            "bin/python3": "echo brain: played",
+            "bin/python3": "echo brain: played \"$@\"",
             "bin/joined.py": f"exec {sys.executable} {HERE / 'doom/joined.py'} \"$@\"",
         }
         for path, body in fakes.items():
@@ -55,6 +55,7 @@ class Client(unittest.TestCase):
         """As Odamex 12.3.0 says them: 15 characters, and the number eats into the name."""
         for name, given in (("alexander-the-great", "alexander-the-g"), ("abcdefghijklmno", "abcdefghijklmn2")):
             self.assertEqual(self.play(2, f"{given} joined the game.", name, given)[::2], (0, 2), given)
+            self.assertIn(f"--name {given} --team", self.play(1, f"{given} joined the game.", name, given)[1], "the brain gets the name its calls are said under")
 
     def test_its_own_join_is_never_another_players(self):
         def log(connected, *after):
@@ -70,7 +71,7 @@ class Client(unittest.TestCase):
         self.assertFalse(joined.joined("MAP15: x\nana2 has connected.\nana2 joined the game.\n", "ana"), "not welcomed yet: another player's lines")
         for want, cases in ((True, yes), (False, no)):
             for name, connected, line in cases:
-                self.assertEqual(joined.joined(log(connected, line), name), want, (name, connected, line))
+                self.assertEqual(joined.joined(log(connected, line), name), connected[-1] if want else "", (name, connected, line))
 
     def test_a_players_stream_does_not_wait_for_the_join_nor_a_failed_press_end_it(self):
         text = (HERE / "doom/play-client.sh").read_text()

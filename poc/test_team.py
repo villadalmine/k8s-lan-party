@@ -48,6 +48,25 @@ class Team(unittest.TestCase):
         self.assertGreater(len(foe["cols"]), brain.TARGET_MIN)
         self.assertEqual(foe["friends"], [])
 
+    def test_a_teammate_is_no_wound_and_no_death_however_near(self):
+        self.assertLess(brain.features(rec("team-mate"), None)["red"], brain.HIT_RED)
+        for x0, x1 in ((110, 210), (0, 320)):
+            f = bytearray(rec("a3"))
+            for y in range(0, brain.VIEW_H):
+                f[(y * brain.W + x0) * 3:(y * brain.W + x1) * 3] = bytes(MAGENTA) * (x1 - x0)
+            for profile in ("team", "tactical", "reflex"):
+                b = brain.Brain(profile, rng=random.Random(1))
+                b.decide(rec("a3"), shotgun())
+                self.assertNotIn(brain.USE, b.decide(bytes(f), shotgun()), (profile, x0))
+                self.assertEqual((b.count["hits"], b.state), (0, "explore"), (profile, x0))
+        self.assertGreaterEqual(brain.features(paint(rec("a9"), (MAGENTA, 140, 180)), None)["red"], brain.DEAD_RED, "dead beside a teammate is dead")
+
+    def test_with_no_side_it_never_calls(self):
+        b = brain.Brain("team", rng=random.Random(1), team=False)   # an ordinary deathmatch: F9 and F10 would open the game's own menus
+        for i in range(60):
+            keys = b.decide(paint(rec("a3"), (GREEN, 140 + i % 20, 180)), dict(shotgun(), health=12 if i % 2 else 90))
+            self.assertFalse(keys & set(brain.CALLS.values()), i)
+
     def test_the_map_has_nothing_of_the_teammates_colour(self):
         for a in ("a3", "a4", "a6", "a8", "a9"):
             self.assertEqual(brain.features(rec(a), None)["friends"], [], a)

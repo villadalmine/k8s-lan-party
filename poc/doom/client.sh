@@ -44,7 +44,7 @@ sleep 1
 # leave spectator mode: F8 is bound to `join`, pressed until the server says this player joined (a second press changes nothing). Typed once
 # into the console, a lost key left a robot watching its whole session
 t=0
-until joined.py "$NAME" "$LOG"; do
+until SHOWN=$(joined.py "$NAME" "$LOG"); do
   if [ "$t" -ge 15 ]; then echo "client $NAME: connected, but the server did not let it into the game"; cleanup; exit 3; fi
   key F8; sleep 1; t=$((t + 1))
 done
@@ -55,7 +55,7 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$NAME" --seconds "$SECS")"
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done

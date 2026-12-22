@@ -33,7 +33,7 @@ done
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }
 sleep 1
 ( t=0   # beside the stream: the tab shows the game at once; a press that failed is pressed again
-  until joined.py "$NAME"; do
+  until joined.py "$NAME" >/dev/null; do
     kill -0 "$GAME" 2>/dev/null || exit 0
     if [ "$t" -ge 15 ]; then echo "play client $NAME: the server did not let it into the game (full?): it watches"; exit 0; fi
     key F8 || true; sleep 1; t=$((t + 1))

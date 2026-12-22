@@ -106,7 +106,7 @@ def friend(r: int, g: int, b: int) -> bool:
 
 def features(frame: bytes, prev: bytes | None) -> dict:
     """What `reflex` needs from a frame (and the one before): the grey change, the red tint, the enemy samples' columns; #133: the
-    teammates' columns too (all of the view: one point-blank fills it from top to bottom)."""
+    teammates' columns too (all of the view: one point-blank fills it from top to bottom), left out of the red: magenta is no wound."""
     diff = n = 0
     red = 0
     cols, friends = [], []
@@ -115,24 +115,26 @@ def features(frame: bytes, prev: bytes | None) -> dict:
         for x in range(0, W, STEP):
             i = (row + x) * 3
             r, g, b = frame[i], frame[i + 1], frame[i + 2]
-            red += r - g
             if BAND[0] <= y < BAND[1] and enemy(r, g, b):
                 cols.append(x)
             if friend(r, g, b):
                 friends.append(x)
+            else:
+                red += r - g
             if prev is not None and not (WEAPON[0] <= x < WEAPON[1] and y >= WEAPON[2]):
                 diff += abs((r + g + b) - (prev[i] + prev[i + 1] + prev[i + 2])) / 3
                 n += 1
     samples = (VIEW_H // STEP) * (W // STEP)
-    return {"diff": diff / n if n else None, "red": red / samples, "cols": cols, "friends": friends}
+    return {"diff": diff / n if n else None, "red": red / max(1, samples - len(friends)), "cols": cols, "friends": friends}
 
 
 class Brain:
     """The decision: `decide(frame)` returns the set of keys to hold until the next frame. State is kept between ticks."""
 
-    def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None):
+    def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None, team: bool = True):
         if profile not in ("pattern", "random", "reflex", "tactical", "team"):
             raise ValueError(f"unknown profile {profile}")
+        self.has_team = team   # a side in a team match: without one client.sh binds no calls, and F9 and F10 are the game's own (its menus)
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
         self.turn, turn_s, fwd_s = PATTERNS.get(pattern, PATTERNS["c"])
         self.cycle = (max(1, round(turn_s * fps)), max(1, round(fwd_s * fps)))
@@ -286,7 +288,7 @@ class Brain:
             cx = sum(f["cols"]) / len(f["cols"]) if f["cols"] else W / 2
             return {STRAFE, LEFT if cx < sum(self.friends) / n else RIGHT}
         say = None
-        if self.tick - self.called_at >= CALL_EVERY:
+        if self.has_team and self.tick - self.called_at >= CALL_EVERY:
             if isinstance(health, int) and 0 < health < LOW_HEALTH and self.state != "explore":   # hurt with a foe about, not hurt and alone
                 say = "need help"
             elif self.state == "fight":
@@ -572,11 +574,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--drive-file", default="/tmp/drive")   # #122
     ap.add_argument("--wad", default="/opt/wad/freedm.wad")   # #130: the status bar's font
     ap.add_argument("--perception-file", default="/tmp/perception.json")
-    ap.add_argument("--name", default="")   # #133: its own name, so its own calls are not a teammate's
+    ap.add_argument("--name", default="")   # #133: its own name as the server gave it, so its own calls are not a teammate's
+    ap.add_argument("--team", default="")   # #133: its side, client.sh's TEAM; none: no calls
     ap.add_argument("--where-file", default="/tmp/where.json")   # #177
     ap.add_argument("--game-log", default="/tmp/.odamex/odamex.log")
     a = ap.parse_args(argv)
-    brain = Brain(a.profile, a.pattern, a.fps)
+    brain = Brain(a.profile, a.pattern, a.fps, team=bool(a.team))
     grab = None
     if a.profile in ("reflex", "tactical", "team"):   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
