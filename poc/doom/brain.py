@@ -80,7 +80,6 @@ CENTRE = 24              # a target this close (in pixels) to the middle column 
 
 FIRE, FWD, LEFT, RIGHT, STRAFE, USE = "ctrl", "Up", "Left", "Right", "alt", "space"   # Odamex's default binds (c_bind.cpp)
 BACK = "Down"
-DODGE = ("a", "d")        # #188: a step to each side that leaves the turn keys alone, a second each, while it fights
 SLOT = {"pistol": "2", "shotgun": "3", "chaingun": "4", "rockets": "5"}   # the weapon keys (Odamex's default binds 1-7)
 CALLS = {"enemy here": "F9", "need help": "F10"}   # #133: what a robot says on the team chat, and the key client.sh binds each to
 CALL_EVERY = 25          # ticks (5 s) between two calls of one robot
@@ -302,7 +301,7 @@ class Brain:
             return {STRAFE, self.side} | self.fire(len(f["cols"]))
         if self.state == "fight":
             self.count["aims"] += 1
-            return self.aim(f["cols"]) | self.fire(len(f["cols"])) | {DODGE[self.tick // 5 % 2]}
+            return self.aim(f["cols"]) | self.fire(len(f["cols"]))
         if self.guide is not None and self.at is not None:   # it knows where it is: on its way, not wandering
             return self.walk(seen)
         if self.state == "search":
@@ -326,18 +325,6 @@ class Brain:
         if secs <= TAP_MAX:
             self.tap = turn, secs
         return {turn}
-
-    def again(self, frame: bytes) -> set | None:
-        """#188: a second look between two decisions, only while it fights: the aim corrected, everything else as decided. None: nothing to
-        correct (no fight, a strafe or a turn under way, the foe out of sight)."""
-        if self.profile != "tactical" or self.state != "fight" or self.mode or not self.keys & {FIRE, LEFT, RIGHT}:
-            return None
-        cols = features(frame, None, self.has_team)["cols"]
-        if len(cols) < TARGET_MIN:
-            return None
-        self.tap = None
-        self.keys = self.keys - {LEFT, RIGHT} | self.aim(cols)
-        return self.keys
 
     def walk(self, seen: dict | None) -> set:
         """#189: a step of the way the guide leads: turn to it, walk when it is roughly ahead."""
@@ -735,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
-    looked, ticks_driven_now = 0.0, False
+    looked = 0.0
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None or screen is not None else None
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
@@ -745,15 +732,6 @@ def main(argv: list[str] | None = None) -> int:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
             if screen is not None:
-                half = looked + 0.5 / a.fps - time.monotonic()
-                if half > 0 and brain.state == "fight" and not ticks_driven_now:   # #188: the aim again, halfway to the next decision
-                    time.sleep(half)
-                    try:
-                        better = brain.again(screen.frame())
-                    except OSError:
-                        better = None
-                    if better is not None:
-                        keys = act(keys, better, brain.tap, a.display)
                 time.sleep(max(0.0, looked + 1 / a.fps - time.monotonic()))   # one decision every 1/fps s, however long the last one took
                 looked = time.monotonic()
                 try:
@@ -790,7 +768,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps({"t": round(time.time(), 3), "at": game.where, "state": brain.state, "n": len(cols),
                                   "cx": round(sum(cols) / len(cols)) if cols else None, "keys": sorted(new), "tap": brain.tap,
                                   "weapon": (seen.last or {}).get("weapon") if seen is not None else None}), file=trace)
-            ticks_driven_now = held is not None
             keys = act(keys, new, None if held is not None else brain.tap, a.display)
     finally:
         press(keys, set(), a.display)

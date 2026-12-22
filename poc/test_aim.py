@@ -79,15 +79,6 @@ class Aim(unittest.TestCase):
         b = self.fighter()
         self.assertFalse({brain.LEFT, brain.RIGHT} & b.decide(paint(rec("a4"), (MAGENTA, 148, 176)), seen(weapon="shotgun")))
 
-    def test_the_second_look_corrects_the_aim_and_nothing_else(self):
-        b = self.fighter()
-        self.assertIsNone(b.again(paint(rec("a4"), (MAGENTA, 176, 200))), "no fight")
-        first = b.decide(paint(rec("a4"), (MAGENTA, 176, 200)), seen(weapon="shotgun"))
-        keys = b.again(paint(rec("a4"), (MAGENTA, 110, 134)))
-        self.assertEqual(keys, first - {brain.RIGHT} | {brain.LEFT})
-        self.assertEqual(b.tap[0], brain.LEFT)
-        self.assertIsNone(b.again(rec("a4")), "out of sight: the next decision says what to do")
-
     def test_a_short_turn_is_let_go_of(self):
         said, slept = [], []
         run, sleep = brain.press, brain.time.sleep
