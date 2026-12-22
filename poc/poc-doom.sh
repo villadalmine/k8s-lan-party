@@ -740,9 +740,9 @@ ok = len(places) > 3 and None not in sectors and oldest < 4
 raise SystemExit(0 if ok else 1)' 2>&1) && { rc=0; break; }; sleep 20; done
   printf '%s\n' "$o" | told host "kubectl exec -n house doom-bot-a -- /tmp/where.json, once a second for 30 s"; return $rc; }
 team_match() { # #133: the house's match becomes a team match: robot-a and robot-b (team) are blue against robot-c and robot-d (tactical), friendly
-  # fire on, for 5 minutes. The server's own obituaries judge: robot-a and robot-b hold their fire for a teammate, and of all they kill
-  # few are one: at most a quarter, or two. Not none: a teammate hidden behind the foe is nobody to them (8 matches: 13 of 226; docs/ROBOT-BRAINS.md).
-  # Frags are data. Then a deathmatch again
+  # fire on, for 5 minutes. The server's own obituaries judge: of all that robot-a and robot-b kill,
+  # few are a teammate: at most a quarter, or two. Not none: a teammate hidden behind the foe is nobody to them (8 matches: 13 of 226; docs/ROBOT-BRAINS.md).
+  # Frags are data, and so are the shots held for a teammate: a match may never put one in the line (v0.14's did not). Then a deathmatch again
   say host "a team match: robot-a and robot-b on one side, telling friend from foe by what they see and talking on the game's team chat; friendly fire is on"
   local o r t0 log a b out rc
   "$MESH" host house mode team | told host "mesh host house mode team"
@@ -764,7 +764,7 @@ for r, f, d, t in rows: print(f"{r}: {f} frags, {d} deaths, {t} teammates killed
 s = {k: sum(m.get(k, 0) for m in minds) for k in ("aims", "searches", "spared", "follows", "calls", "heard")}
 print("robot-a and robot-b, the brain itself: " + ", ".join(f"{v} {k}" for k, v in s.items()))
 mates, foes = rows[0][3] + rows[1][3], rows[0][1] + rows[1][1]
-sys.exit(0 if mates <= max(2, (foes + mates) // 4) and s["spared"] > 0 and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b" "${names[@]}"); rc=$?
+sys.exit(0 if mates <= max(2, (foes + mates) // 4) and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b" "${names[@]}"); rc=$?
   printf '%s\n' "$out" | told host "the team match, judged by the server's own obituaries (never an input to a brain)"
   "$MESH" host house mode dm >/dev/null && "$MESH" host house stop >/dev/null && "$MESH" host house start >/dev/null || return 1
   [ -z "$(HouseK get pod doom-bot-c doom-bot-d --ignore-not-found -o name)" ] || { echo "the other side's robots stayed in the deathmatch"; return 1; }
@@ -1130,7 +1130,7 @@ step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session
 step DM37 "LV06: house close withdraws the offers and closes her party (the players' views go with it, #120); panic takes the page offline and clearing it brings it back" dumped house_close
 step DM51 "#177: inside robot-a's pod, where it is: its own game's readout, the sector of MAP15 it stands in, read again within seconds and moving with it over 30 s" dumped where_am_i
-step DM50 "#133: a team match in the house: robot-a and robot-b on the team brain (blue) against two on tactical (red), friendly fire on, 5 minutes: they aim, call each other on the team chat, hear it, hold their fire for a teammate, and few of those they kill are one: at most a quarter, or two (the server's obituaries); then a deathmatch again" dumped team_match
+step DM50 "#133: a team match in the house: robot-a and robot-b on the team brain (blue) against two on tactical (red), friendly fire on, 5 minutes: they aim, call each other on the team chat, hear it, and few of those they kill are a teammate: at most a quarter, or two (the server's obituaries); then a deathmatch again" dumped team_match
 step DM38 "#119: live auto puts the house match on the air with nobody starting it, starts again a missing robot and a dead streamer; #152: it syncs the players' views with no tick (a view nobody accepted goes); the console API's live-off keeps it off the air while the match runs, live-on (plan, confirm) brings it back; house down removes it all" dumped live_auto
 step DM39 "#119: the panel reads the running cluster (nodes, the kubelets CPU and memory, WireGuard, the house) as counts and states only, no name or address; a profile off list only narrows it, an unknown field is refused" panel_real
 step DM42 "#162: mesh host expiries lists the CAs, the lighthouse, the control plane and the host's own machine (its 2-hour certificate) soonest first, and the ticks of this run warned about that certificate once per end (DM43 renews it: a new end)" dumped expiries_seen
