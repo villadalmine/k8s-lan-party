@@ -1,0 +1,113 @@
+{
+ "version": "v0.15.0-poc",
+ "date": "2026-12-22",
+ "title": "a real rival: the robots aim, go for what they need, and play as hard as you choose",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.15.0-poc",
+ "summary": "v0.15.0-poc makes the house robots worth playing against. Until now the thinking robot, tactical, lost to the one that only repeats a pattern. A new benchmark plays one brain against another in many short matches and says which is better only when the difference is larger than chance; with it each change was kept or thrown away. The robot now sees its own screen as it is and not half a second late, finds its way by the map to a weapon, health or armour, follows a foe that left its sight, and turns round when hit from behind. In 24 matches it beats the pattern by 4.1 points a match (give or take 0.9), and in 12 it beats its own v0.14 by 4.6 (1.1). And the host chooses how hard each one plays: easy, normal or hard, by reaction and aim, never by health or damage. All of it was measured between robots: nobody has measured them against people yet. The release before, v0.14.0-poc, taught them who is a friend and where they stand; every release has its own page below. What follows is a real poc-doom run of this release.",
+ "issues": [
+  120,
+  133,
+  187,
+  188,
+  189,
+  190,
+  196
+ ],
+ "story": {
+  "player": {
+   "title": "The players, and anyone on the live page",
+   "steps": [
+    "On /live one robot is on normal and the other on hard. They look about as they walk, go for the better weapon and come after you.",
+    "A visitor drives a robot as before: from the page to the robot's pod a key takes 24 ms in this run (median of six).",
+    "A camera of the live page now follows its robot from the first time it joins: at the last upgrade one of the two stood still for ten minutes."
+   ]
+  },
+  "host": {
+   "title": "The host: a rival as hard as you want",
+   "steps": [
+    "tactical against reflex for 5 minutes, by the server's own obituaries: robot-b (tactical) 12 frags and 3 deaths, robot-a (reflex) 3 and 14. It set out for 35 things on the map and got to 6; most of the others it left to go after a foe.",
+    "mesh host bot-profile robot-b tactical easy: only robot-b starts again, and mesh host bots says tactical:easy. A difficulty that is not one is refused.",
+    "A team match with friendly fire on, 5 minutes: robot-a and robot-b on the team brain killed 9 foes and 0 of their own side; the two on tactical 20 and 3. Our 8 measured matches: 13 of their own against 25."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "The players' screens",
+   "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+  },
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's screen",
+   "caption": "the same run from the host's machine; its new chapters are tactical going for things by the map and a robot set to easy."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "carmack's screen during the match",
+   "alt": "A first-person view of a small FreeDM deathmatch map: a marine among corridors, with Doom's health, ammo and frags bar at the bottom.",
+   "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "A benchmark for brains",
+   "what": "bench.py plays one brain against another in many short matches, several at once, with podman or docker and no cluster. It counts by the server's own obituaries, leaves out a match where a robot was starved of CPU, and names a winner only when the 95 % interval of the difference leaves zero out (#187).",
+   "why": "A robot that looks smarter is not one that plays better. Three ideas that sounded good showed no gain and are not in the code.",
+   "command": "poc/doom/build.sh\npython3 poc/doom/bench.py tactical pattern",
+   "issues": [
+    187
+   ]
+  },
+  {
+   "name": "It sees now, not half a second ago",
+   "what": "The robot reads its virtual screen's own memory; through ffmpeg the picture was 0.4 to 0.6 s old, so it fired where the foe had been. It sees a foe up to 1000 units away, tells a body from somebody standing, and does not fire a rocket at a wall next to it, by the map (#188).",
+   "why": "This one delay cost more than any decision: always measure the age of the data before improving what decides on it.",
+   "command": "poc-doom DM48",
+   "issues": [
+    188
+   ]
+  },
+  {
+   "name": "Items by the map",
+   "what": "From the map every player has, routes.py works out where a player fits and the way from one place to another. The robot goes for what is worth most for how far it is: a better weapon, health when hurt, armour. A foe that left its sight is followed for up to 4 s (#189).",
+   "why": "Before, it wandered. Now it is armed when it meets you.",
+   "command": "poc-doom DM48",
+   "issues": [
+    189
+   ]
+  },
+  {
+   "name": "Easy, normal, hard",
+   "what": "How soon a robot reacts, how well it aims and whether it goes after a foe it lost; never its health or its damage. Normal beats easy by 12.2 points a match (3.6), hard beats normal by 4.6 (4.3: a wide margin). The house plays robot-a on normal and robot-b on hard (#190).",
+   "why": "A rival that always wins is no fun, and one that never does is no rival.",
+   "command": "mesh host bot-profile robot-a tactical easy\nmesh host bots",
+   "issues": [
+    190
+   ]
+  },
+  {
+   "name": "Said plainly",
+   "what": "v0.14's page showed a team match with no teammate killed. That was one match with few kills: measured in 8, the team brain killed 13 of its own side and 213 foes, against 25 and 249 of tactical. It hurts its side about half as often, not never: a teammate hidden behind a foe is nobody to a robot that only has its eyes. A fix was tried, showed no gain, and was left out (#133).",
+   "why": "A number from one run is an anecdote.",
+   "command": "poc-doom DM50",
+   "issues": [
+    133
+   ]
+  },
+  {
+   "name": "Fixed on the way to the release",
+   "what": "Independent reviews found, among others: a robot beside a wall that held its rockets for ever, a rocket fired at a half-closed door, a foe on a lower floor taken for a body. The lab counts a robot under whatever name the server gave it (#196), and asks that each camera shows its own robot (#120). The READMEs and the documents now say what exists today.",
+   "why": "Found by the independent reviews, local matches and the lab runs.",
+   "command": "make regression ONLY=poc-doom",
+   "issues": [
+    120,
+    196
+   ]
+  }
+ ]
+}
