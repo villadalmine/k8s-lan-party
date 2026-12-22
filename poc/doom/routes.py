@@ -159,6 +159,7 @@ GONE = 40.0      # s: an item taken, or found missing, is not gone for again bef
 REACHED = 40     # units: an item is taken by walking over it
 STUCK = 1.2      # s on the way without moving: a door (Use), then another way
 CHASE = 4.0      # s: how long a foe that went out of sight is followed
+NEEDS = {"stimpack": ("health", 100), "medikit": ("health", 100), "green armour": ("armour", 100), "blue armour": ("armour", 200)}   # the game gives it below this
 
 
 class Guide:
@@ -173,6 +174,7 @@ class Guide:
         self.left: dict[int, float] = {}      # an item or a post, and when it was last walked over
         self.goal, self.points, self.since = None, [], 0.0
         self.still, self.still_at, self.avoid = None, 0.0, set()
+        self.led_at = 0.0
         self.chasing = 0.0
         self.count = {"goals": 0, "reached": 0, "stuck": 0, "chases": 0}
 
@@ -226,10 +228,23 @@ class Guide:
             self.goal, self.points, self.since, self.chasing = None, [last], now, now
             self.count["chases"] += 1
 
+    def takes(self, k: int, x: float, y: float, seen: dict) -> bool:
+        """Standing here takes it: it is on this floor (not on a ledge above), and the game gives it (no medikit at full health)."""
+        if math.dist((x, y), self.place(k)) >= REACHED:
+            return False
+        m, it, here = self.grid.map, self.thing(k), self.grid.map.locate(x, y)
+        if here is not None and it["sector"] is not None and abs(m.sectors[here]["floor"] - m.sectors[it["sector"]]["floor"]) > wadmap.STEP:
+            return False
+        have = seen.get(NEEDS[it["name"]][0]) if k < len(self.items) and it["name"] in NEEDS else None
+        return not isinstance(have, int) or have < NEEDS[it["name"]][1]
+
     def lead(self, x: float, y: float, seen: dict | None, now: float) -> tuple[float, float, bool] | None:
         """(the heading to walk in, the distance to that point, whether to press Use), or None with nowhere to go."""
+        if now - self.led_at > 0.5:           # it was fighting, not walking: that time is not time stuck, nor spent on the way
+            self.still, self.since = None, self.since + now - self.led_at
+        self.led_at = now
         for k in range(len(self.items) + len(self.posts)):
-            if math.dist((x, y), self.place(k)) < REACHED:
+            if self.takes(k, x, y, seen or {}):
                 self.left[k] = now
                 if k == self.goal:
                     self.count["reached"] += 1

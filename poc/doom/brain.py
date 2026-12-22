@@ -267,6 +267,7 @@ class Brain:
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
             self.state, self.mode = "dead", ""
+            self.foe_at, self.seen_at, self.sight = None, -99, 0   # what it was after belongs to the life before
             if self.guide is not None:
                 self.guide.reborn()
             return set() if USE in self.keys else {USE}
@@ -386,6 +387,7 @@ class Brain:
         self.friend_ahead()   # looked at every tick, firing or not: the memory of where they were
         if n and FIRE not in keys and not keys & set(SLOT.values()) and self.state == "fight" and self.friend_ahead():   # a foe behind a teammate: step aside for a clear shot
             cx = sum(f["cols"]) / len(f["cols"]) if f["cols"] else W / 2
+            self.tap = None   # the aim's short turn: this key is held for the whole look
             return {STRAFE, LEFT if cx < sum(self.friends) / n else RIGHT}
         say = None
         if self.has_team and self.tick - self.called_at >= CALL_EVERY:

@@ -135,6 +135,27 @@ class Goals(unittest.TestCase):
         self.assertGreaterEqual(g.count["stuck"], 1)
         self.assertTrue(g.avoid)
 
+    def test_a_fight_is_not_time_stuck(self):
+        g = self.guide()
+        g.lead(200, 128, {}, 0.0)
+        g.chase(200, 128, 0.0, 3.0)   # three seconds of fight on the same spot, then the foe steps out of sight
+        way, far, use = g.lead(200, 128, {}, 3.0)
+        self.assertEqual((use, g.count["stuck"], g.goal), (False, 0, None))
+        self.assertGreater(far, 100, "after the foe")
+
+    def test_only_what_the_game_gives_counts_as_taken(self):
+        g = self.guide()
+        medikit = next(k for k, i in enumerate(g.items) if i["name"] == "medikit")
+        g.lead(48, 208, {"health": 100}, 0.0)
+        self.assertGreater(g.worth(medikit, {"health": 20}, 5.0), 0, "at full health it stays on the floor")
+        g.lead(48, 208, {"health": 60}, 6.0)
+        self.assertEqual(g.worth(medikit, {"health": 20}, 7.0), 0)
+        shotgun = next(k for k, i in enumerate(g.items) if i["name"] == "shotgun")
+        g.lead(128, 252, {}, 8.0)
+        self.assertNotIn(shotgun, g.left, "on the ledge above")
+        g.lead(128, 290, {}, 9.0)
+        self.assertIn(shotgun, g.left)
+
     def test_a_foe_that_went_out_of_sight_is_followed_and_not_for_long(self):
         g = self.guide()
         g.chase(100, 128, 0.0, 0.0)
@@ -195,6 +216,14 @@ class Feet(unittest.TestCase):
         self.assertAlmostEqual((b.foe_at + 180) % 360 - 180, 0, delta=4)
         keys = b.decide(rec("a4"), seen(weapon="shotgun", armour=100))
         self.assertEqual((b.guide.count["chases"], brain.FWD in keys, brain.FIRE in keys), (1, True, False))
+
+    def test_a_new_life_does_not_go_after_the_old_ones_foe(self):
+        b = self.brain((128, 128, 0))
+        b.decide(paint(rec("a3"), (MAGENTA, 148, 172)), seen(weapon="shotgun", armour=100))
+        for _ in range(3):
+            b.decide(rec("a4"), seen(health=0, dead=True))
+        b.decide(rec("a4"), seen(weapon="shotgun", armour=100))
+        self.assertEqual((b.state, b.guide.count["chases"]), ("explore", 0))
 
     def test_not_knowing_where_it_is_it_wanders_as_before(self):
         b = self.brain(None)

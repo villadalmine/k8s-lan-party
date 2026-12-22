@@ -176,14 +176,18 @@ def number(frame: bytes, font: Font, right: int, y: int, prefix: str, advance: i
 
 
 def red(frame: bytes) -> float:
+    """How red the view is (a wound, a death). Magenta is a player drawn so by client.sh (brain.py: marked), close by, not blood."""
     s = n = 0
     for y in range(0, VIEW_H, 8):
         row = y * W
         for x in range(0, W, 8):
             i = (row + x) * 3
-            s += frame[i] - frame[i + 1]
+            r, g, b = frame[i], frame[i + 1], frame[i + 2]
+            if r >= 60 and b >= 60 and r > g + 45 and b > g + 45:
+                continue
+            s += r - g
             n += 1
-    return s / n
+    return s / max(1, n)
 
 
 def perceive(frame: bytes, font: Font) -> dict:

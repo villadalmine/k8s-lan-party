@@ -150,6 +150,23 @@ class Team(unittest.TestCase):
             self.assertEqual(t.decide(f, seen()), m.decide(f, seen()), i)
 
 
+class Close(unittest.TestCase):
+    """A player point-blank, drawn in magenta, fills the view: neither a wound nor a death, also for the status bar's reading (#188)."""
+
+    def test_the_status_bars_reading_does_not_call_it_a_death(self):
+        import perception
+        frame = paint(rec("a3"), (MAGENTA, 95, 225))
+        self.assertLess(perception.red(frame), brain.HIT_RED)
+        self.assertGreaterEqual(perception.red(paint(rec("a9"), (MAGENTA, 140, 180))), brain.DEAD_RED, "dead beside a player is dead")
+
+    def test_the_step_aside_is_held_for_the_whole_look(self):
+        b = brain.Brain("team")
+        for foe in ((146, 154), (166, 174)):
+            keys = b.decide(paint(rec("a3"), (GREEN, *foe), (MAGENTA, 156, 164)), shotgun())
+            if brain.STRAFE in keys:
+                self.assertIsNone(b.tap)
+
+
 class TeamChat(unittest.TestCase):
     def test_teammates_calls_only_new_whole_lines_never_its_own(self):
         p = Path(tempfile.mkdtemp()) / "odamex.log"
