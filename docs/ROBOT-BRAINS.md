@@ -237,5 +237,6 @@ person is a guess.
 | 3 | friends and foes: team play, a shared blackboard | v0.14 (#133) |
 | 3 | a real rival: a benchmark, aim, going for items by the map, difficulty | v0.15 (#187-#190) |
 | 4 | a small detector on CPU | v0.16 (#134) |
-| 4-5 | GPU nodes and the benchmark; reinforcement learning and V-JEPA 2 as spikes | v0.17, v0.18 |
+| 5 | measured against a person; a small policy that learns to decide, on CPU | v0.17 (#198, #135) |
+| 4-5 | GPU nodes and the benchmark; V-JEPA 2 as a spike | v0.18 |
 | 6 | an LLM that plans a few times a minute | v0.19 |

@@ -2,8 +2,7 @@
 
 Status: **decided** (RFC of [#99](https://github.com/villadalmine/k8s-lan-party/issues/99), milestone v0.6.0). The maintainer accepted
 D1-D7 as proposed on 2026-11-15, recorded in [#99](https://github.com/villadalmine/k8s-lan-party/issues/99#issuecomment-6899297603).
-#103's host mode is merged: `GET /verbs` and the Pool and Public page read views, alongside activity and metrics (PR #110).
-#100's player mode is implemented on `feat/console-player-mode` and is being verified for review; #101 and #102 follow this document.
+**Built, and released in v0.6.0:** the host mode (#103), the player mode (#100), watching (#101) and playing in the browser (#102).
 It builds on the host console of v0.4.0
 ([CONSOLE.md](CONSOLE.md)), and changes none of that document's decisions unless a row of *Decisions* below says so.
 

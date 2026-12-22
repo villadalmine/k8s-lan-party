@@ -1,9 +1,9 @@
 ---
 tipo: runbook
 id: k8s-lan-party-demo
-version: 0.3.1
+version: 0.4.0
 fecha_alta: 2026-10-21
-fecha_ultimo_cambio: 2026-10-28
+fecha_ultimo_cambio: 2026-12-22
 categoria: plataforma
 dueno_agente: casa-orquestador
 pieza: k8s-lan-party
@@ -16,22 +16,20 @@ runbooks: []
 tags: [demo, publico, pool, diseno]
 ---
 
-# The public demo (lighthouse and control plane applied; admission, the automatic tick and the request page built, not applied; the opening not built)
+# The public demo
 
-**Status (2026-10-27): the lighthouse and the control plane are up; admission with manual approval and the automatic tick
-(phase B1) and the pool's cluster side (a namespace and a kubeconfig per player, quotas, the idle kick) are built and tested ([ADMISSION.md](ADMISSION.md)); the optional public request page (B2, [PUBLIC-PAGE.md](PUBLIC-PAGE.md)) is built and tested too; the public opening (B3) is not.**
-Applied on the maintainer's own machines: steps 1 and 2 below (a lighthouse on a small public server with its public name) and a persistent control plane
-at home, reachable from the internet through that lighthouse. A visitor on a network that is not the maintainer's reached the control plane's API over
-Nebula (a test run from outside on 2026-10-27; the home router keeps the UDP source port, so hole punching works
-without a relay). **Built in the repository, not applied to the demo yet:** admission with manual approval (`mesh host request / approve / reap`: 2 places,
-1 h leases, a FIFO waiting list, a daily cap and a cooldown per identity, the reaper that expels at lease end) and the automatic tick of phase B1
-(`mesh host auto --once` from the host's timer: approves inside the same limits, expels at the end and promotes the next one, `mesh host panic`, events,
-a notify hook and metrics), and the pool's cluster side (`make poc-pool`: a namespace `play-<name>` with quota and limits and a kubeconfig of the
-lease's length per player, the idle kick, the rate limit), tested on Incus VMs, [ADMISSION.md](ADMISSION.md). The relay for symmetric NAT (issue #15, `lighthouse-vps.sh sign --relay`, `make poc-nat`) is built in the repository and not applied to the
-demo's lighthouse yet. The public request page (B2) is built the same way (`make poc-page`) and is **not applied** to the maintainer's server (issue #16). **Not built:** the opening. So a stranger can join only through a request the host (or the host's own bot) enters. The repository is public since 2026-10-27 but not announced: announcing it and
-opening the demo need the maintainer's explicit "open it". The PoC itself runs locally and on the maintainer's lab VMs.
+**Status (2026-12-22): open.** The maintainer gave the go on 2026-11-04 (issue #16). Running on the maintainer's own machines:
 
-The idea in one picture: a small public server with a few slots that rotate. Anyone can try the mesh for one hour, with a fixed number of
+- a lighthouse on a small public server, and a persistent control plane at home that is reachable only through it;
+- the public page, [play.cybercirujas.club](https://play.cybercirujas.club): it shows the free places, takes requests and hands out sealed bundles
+  ([PUBLIC-PAGE.md](PUBLIC-PAGE.md)); the places and how long one lasts are the host's choice, and the page always says the current ones;
+- admission with its waiting list, limits per person, the automatic tick and the panic switch ([ADMISSION.md](ADMISSION.md));
+- the house's Doom match, on the air at [/live](https://play.cybercirujas.club/live) ([LIVE-PAGE.md](LIVE-PAGE.md)).
+
+It is a demo on one person's hardware: it can be off, and nothing in it is backed up for a visitor. The relay for symmetric NAT
+(`lighthouse-vps.sh sign --relay`, `make poc-nat`) is built; whether the demo's lighthouse uses it is the host's choice.
+
+The idea in one picture: a small public server with a few slots that rotate. Anyone can try the mesh for a limited time (one hour by default), with a fixed number of
 slots, no persistence, and no way to reach anything of the host's.
 
 ```mermaid
@@ -79,22 +77,17 @@ Also built: ResourceQuota and LimitRange per player namespace (no LoadBalancer, 
 per source IP. IP limits are weak (carrier NAT hurts honest users, a VPN bypasses them): they stop casual abuse. An optional GitHub-OAuth lane
 would limit per account.
 
-**What exists today:** the decision logic (`pool.py`, unit tests: the 1 h lease, per-identity rules, the daily cap, the FIFO list), the CA split, and
-admission with manual approval with its reaper (`admission.py`, `make poc-admission`) and the automatic tick with its switch, panic, events and metrics
-(`make poc-admission-auto`, [ADMISSION.md](ADMISSION.md) B1), and the pool's cluster side: a namespace and a kubeconfig per player, quotas, the idle
-kick (`make poc-pool`, issues #9 and #11). **What does not:** the opening; the request page and its anti-bot layers are built (ADMISSION.md B2, PUBLIC-PAGE.md); the relay for symmetric NAT is built (issue #15) and waits to be
-turned on at the demo's lighthouse. The demo needs these built and
-tested before the checklist below can pass.
+The table is the file's default. The running demo's places and lease are on its page.
 
-## The runbook (do not run without the OK)
+## The runbook, as it was carried out
 
-Each step is a separate change with its own rollback; the maintainer approves each one.
+Each step is a separate change with its own rollback; the maintainer approved each one. Kept for a host who opens a demo of their own.
 
 **Prerequisite: the go-public checklist (issue #16).**
-- [ ] `make poc-join`, `poc-ca`, `poc-placement` and the Cilium suite green and identical on two runs
-- [ ] the README commands verified from a clean clone
-- [ ] `SECURITY.md` present; branch ruleset ready; git history scanned for secrets
-- [ ] the pool's cluster side built and tested; the persistent CA key offline; the pool CA online key stored as a protected secret
+- [x] `make poc-join`, `poc-ca`, `poc-placement` and the Cilium suite green and identical on two runs
+- [x] the README commands verified from a clean clone
+- [x] `SECURITY.md` present; branch ruleset ready; git history scanned for secrets
+- [x] the pool's cluster side built and tested; the persistent CA key offline; the pool CA online key stored as a protected secret
 
 **1. A small public server for the lighthouse.** A VPS with a stable address, `nebula` 1.11.2, the `lh` bundle, **UDP 4242** open and nothing else except SSH from known addresses.
 Rollback: destroy the VPS; no bundle is valid without a lighthouse. **Automated and tested on a VM: `poc/lighthouse-vps.sh` (`make poc-lighthouse`, 23 checks); applied on the maintainer's server 2026-10-27.**
@@ -110,8 +103,7 @@ change to the edge and needs the OK. Rollback: remove the forward.
 
 **5. Switch on admission** (`slots: 2`, lease 1 h). By hand: `mesh host request / approve` and a timer running `mesh host reap`. Automatic (B1): a timer
 running `mesh host auto --once` every minute (the unit and the cron line are in [HOST-YOUR-OWN.md](HOST-YOUR-OWN.md)), `ADMISSION_NOTIFY_CMD` pointed at the
-host's bot, the metrics published, then `mesh host auto on`; requests are still entered by the host or its bot and the bundle in `outbox/` is still
-delivered by the host until B2. Watch `mesh host auto status`, `mesh host players` and `emesh_admission_last_tick_timestamp_seconds`. Rollback:
+host's bot, the metrics published, then `mesh host auto on`; with the public page, requests come in and sealed bundles go out by themselves. Watch `mesh host auto status`, `mesh host players` and `emesh_admission_last_tick_timestamp_seconds`. Rollback:
 `mesh host panic` (auto off, slots 0, every lease expelled), then stop the timer.
 
 **6. Abuse switch.** `mesh host panic`: auto off, effective slots 0, every active lease expelled, the outbox emptied; idempotent; `mesh host panic --clear`
@@ -120,5 +112,5 @@ reopens with auto still off (by hand: `slots: 0` and `mesh host reap --all`). Pr
 ## Limits and honest warnings
 
 - A visitor's machine is `public`: private workloads never land on it, and the visitor can see whatever runs on it (golden rule). Demo workloads must be shareable only.
-- 1 hour is a hard lease. Nothing persists. No Secrets, no hostPath, no privileged pods on shared nodes (Kyverno, section 5 of DESIGN.md).
+- A lease is hard: at its end the place is taken back. Nothing persists. No Secrets, no hostPath, no privileged pods on shared nodes (Kyverno, section 5 of DESIGN.md).
 - The demo shows the mesh and the placement rule; it is not a compute marketplace.

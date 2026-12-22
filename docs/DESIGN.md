@@ -19,7 +19,7 @@ tags: [diseno, nebula, k3s, cilium, wireguard, kyverno, seguridad, mvp, regla-de
 
 # Design: MVP phase 1 (collaborative labs for learning)
 
-Status: **MVP phase 1, 2026-10-16; public repository since 2026-10-27, early stage, not announced yet.** This is a product, not a study lab. The architecture below
+Status: **a proof of concept; designed 2026-10-16, public repository since 2026-10-27, the public demo open since 2026-11-04.** This is a product, not a study lab. The architecture below
 was decided by the maintainer on 2026-10-16; what is still open is listed in section 11. Versions are not pinned
 here: they are looked up live and pinned in the PoC's `stack.env`. Claims marked **(prove in the PoC)** are the
 ones the proof of concept must confirm or kill. The non-negotiables are in [GOLDEN-RULES.md](GOLDEN-RULES.md).
