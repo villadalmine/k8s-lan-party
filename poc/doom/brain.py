@@ -167,7 +167,7 @@ def standing(samples: list, below=None) -> list:
     up = []
     for g in groups:
         rows = [y for _, y in g]
-        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3 and not (below and below(g[len(g) // 2][0], max(rows))):
+        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3 and not (below and below(g[len(g) // 2][0], min(rows))):
             # a few pixels (far_foe): somebody standing on this floor reaches the horizon; on a lower one, not
             continue
         if min(rows) >= VIEW_H / 2 and g[-1][0] - g[0][0] > max(rows) - min(rows):
@@ -309,7 +309,7 @@ class Brain:
         if self.at is not None:
             x, y, deg = self.at
             stuck = FWD in self.keys and self.was and math.dist(self.was, (x, y)) < 4   # its back or its side at a wall says nothing of ahead
-            if stuck or self.guide is not None and self.guide.grid.stops(x, y, deg, NEAR):
+            if stuck or self.guide is not None and self.guide.grid.stops(x, y, deg, NEAR, any(abs(c - W / 2) <= AIMED for c in f["cols"])):
                 self.at_wall = self.tick   # looking about as it walks, the picture changes at a wall too: the map and its place tell
             self.was = x, y
         self.sight = (self.sight + [len(f["cols"]) >= TARGET_MIN])[-NOTICE:]

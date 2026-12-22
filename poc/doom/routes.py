@@ -157,10 +157,10 @@ class Grid:
                 out.append((t, ln["front"], ln["back"]) if across < 0 else (t, ln["back"], ln["front"]))   # the front is on a line's right
         return sorted(out, key=lambda c: c[0])
 
-    def stops(self, x: float, y: float, deg: float, reach: float) -> bool:
+    def stops(self, x: float, y: float, deg: float, reach: float, seen: bool = False) -> bool:
         """Whether a rocket (22 wide, 8 tall) fired that way hits the map within `reach`: a wall, a corner, a ledge, a lintel. By the lines,
-        not the cells: beside a wall a player stands in no walkable cell, and the way along it is open. A door counts as open: a robot fires
-        at whom it sees, and nobody is seen through a closed one."""
+        not the cells: beside a wall a player stands in no walkable cell, and the way along it is open. A door is open when a foe is
+        `seen` straight ahead: nobody is seen through a closed one."""
         first = self._crossed(x, y, deg, math.inf)[:1]
         if not first or first[0][1] is None:
             return bool(first)
@@ -170,25 +170,26 @@ class Grid:
             for _, here, there in self._crossed(x + off * sx, y + off * sy, deg, reach):
                 if here is None or there is None:
                     return True
-                if there not in self.map.door_sectors and not self.map.sectors[there]["floor"] <= z <= self.map.sectors[there]["ceiling"] - 8:
+                if not (seen and there in self.map.door_sectors) and not self.map.sectors[there]["floor"] <= z <= self.map.sectors[there]["ceiling"] - 8:
                     return True
         return False
 
     def over(self, x: float, y: float, deg: float, slope: float) -> bool:
-        """Whether a look that way, going down `slope` a unit, passes over the edge of a floor more than a step lower before anything stops
-        it, and so near that edge that not even a body (16 tall) on this floor could be what is seen."""
+        """Whether a look that way, going down `slope` a unit, ends on (or at a wall of) a floor more than a step lower than this one, and
+        leaves every higher floor on its way more than a body's height (16) over it: a body lies on none of them."""
         mine = None
         for t, here, there in self._crossed(x, y, deg, math.inf):
-            if here is None or there is None:
+            if here is None:
                 return False
-            mine = self.map.sectors[here]["floor"] if mine is None else mine
-            if t * slope >= EYES - 16:
-                return False
-            floor, ceiling = self.map.sectors[there]["floor"], self.map.sectors[there]["ceiling"]
-            if there not in self.map.door_sectors and not floor < mine + EYES - t * slope < ceiling:
-                return False
-            if floor < mine - wadmap.STEP:
-                return True
+            floor = self.map.sectors[here]["floor"]
+            mine = floor if mine is None else mine
+            low, z = floor < mine - wadmap.STEP, mine + EYES - t * slope
+            if z <= floor + (0 if low else 16):   # it ends here, or so near this floor that a body on it is what is seen
+                return low
+            if there is None:
+                return low
+            if there not in self.map.door_sectors and not self.map.sectors[there]["floor"] < z < self.map.sectors[there]["ceiling"]:
+                return low
         return False
 
     def straight(self, a: tuple[float, float], b: tuple[float, float]) -> bool:

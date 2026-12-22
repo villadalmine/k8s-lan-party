@@ -72,13 +72,20 @@ class Walk(unittest.TestCase):
     def test_a_look_tells_what_stops_a_rocket_and_where_a_lower_floor_is(self):
         self.assertTrue(self.g.stops(128, 200, 90, 100), "a ledge higher than the rocket")
         self.assertFalse(self.g.stops(128, 288, 270, 100), "off the ledge")
-        self.assertFalse(self.g.stops(200, 128, 0, 100), "a door: a foe seen through it says it is open")
+        self.assertTrue(self.g.stops(200, 128, 0, 100), "a door, maybe closed")
+        self.assertFalse(self.g.stops(200, 128, 0, 100, True), "a foe seen through it says it is open")
         self.assertTrue(self.g.stops(200, 154, 0, 100), "the jamb, 6 to the side of the aim: a rocket is 22 wide")
         self.g.map.sectors[2]["ceiling"], self.g.map.door_sectors = 36, set()
         self.assertTrue(self.g.stops(200, 128, 0, 100), "a gap lower than the rocket's top")
         self.assertTrue(self.g.over(128, 288, 270, 0.3))
+        self.assertFalse(self.g.over(128, 288, 270, 0.8), "so near this floor at its edge that a body on it is what is seen")
         self.assertFalse(self.g.over(128, 288, 270, 1.0), "steep: this floor, before the edge")
         self.assertFalse(self.g.over(128, 200, 90, 0.1) or self.g.over(48, 48, 0, 0.1), "a ledge above, a wall")
+        self.g._crossed = lambda *a: [(100, 0, 1), (200, 1, 2), (900, 2, None)]   # from floor 0 over floor 1 to floor 2, as the lines say
+        for floors, slope, low in (((0, -64, 0), 0.08, False), ((0, -64, 0), 0.4, False), ((0, -64, 0), 0.24, True), ((0, 24, -64), 0.1, False), ((0, 24, -64), 0.0, True)):
+            for s, f in zip(self.g.map.sectors, floors):
+                s["floor"], s["ceiling"] = f, 192
+            self.assertEqual(self.g.over(0, 0, 0, slope), low, (floors, slope))
 
     def test_a_ledge_is_dropped_from_and_never_climbed(self):
         up = self.g.near(128, 288)
