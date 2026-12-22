@@ -88,11 +88,22 @@ class Grid:
         s, t = self.sector.get(a), self.sector.get(b)
         return s is not None and t is not None and (s == t or self.map.passable(s, t))
 
+    def beside(self, it: dict, far: dict) -> tuple[int, int] | None:
+        """The cell to take an item from: the nearest a player gets to, on the item's own floor (one on a ledge is not taken from below)."""
+        if it["sector"] is None:
+            return None
+        floor = self.map.sectors[it["sector"]]["floor"]
+        return self.near(it["x"], it["y"], {c: 0 for c in self.box(it["x"], it["y"])
+                                            if c in far and abs(self.map.sectors[self.sector[c]]["floor"] - floor) <= wadmap.STEP})
+
+    def box(self, x: float, y: float) -> list:
+        c = self.cell(x, y)
+        return [(i, j) for i in range(c[0] - 2, c[0] + 3) for j in range(c[1] - 2, c[1] + 3) if (i, j) in self.sector]
+
     def near(self, x: float, y: float, among: dict | None = None) -> tuple[int, int] | None:
         """The walkable cell (one of `among`: those a player can get to) nearest to a point: a player pressed against a wall, or an item in
         a corner, is in none."""
-        c, among = self.cell(x, y), self.sector if among is None else among
-        ring = [(i, j) for i in range(c[0] - 2, c[0] + 3) for j in range(c[1] - 2, c[1] + 3) if (i, j) in among]
+        ring = [c for c in self.box(x, y) if among is None or c in among]
         return min(ring, key=lambda q: math.dist(self.middle(q), (x, y)), default=None)
 
     def around(self, c: tuple[int, int]) -> list:
@@ -181,8 +192,11 @@ class Guide:
             return (100 - health) / 25 if isinstance(health, int) and health < 90 else 0.0
         return 1.5 if isinstance(armour, int) and armour < 50 else 0.0
 
+    def thing(self, k: int) -> dict:
+        return self.items[k] if k < len(self.items) else self.posts[k - len(self.items)]
+
     def place(self, k: int) -> tuple[int, int]:
-        it = self.items[k] if k < len(self.items) else self.posts[k - len(self.items)]
+        it = self.thing(k)
         return it["x"], it["y"]
 
     def choose(self, x: float, y: float, seen: dict, now: float) -> None:
@@ -190,7 +204,7 @@ class Guide:
         best, self.goal, self.points = 0.0, None, []
         for k in range(len(self.items) + len(self.posts)):
             worth = self.worth(k, seen, now)
-            c = self.grid.near(*self.place(k), far) if worth else None
+            c = self.grid.beside(self.thing(k), far) if worth else None
             if c is not None and worth / (far[c] + 300) > best:
                 best, self.goal, to = worth / (far[c] + 300), k, c
         if self.goal is not None:
