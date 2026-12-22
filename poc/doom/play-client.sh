@@ -31,8 +31,9 @@ done
 # a new client is a spectator: `join`, bound to F8 as in client.sh, makes it a player; pressed until the server says so. Not in (a full game):
 # the player watches. Only this script presses it: the tab's keys never include F8, the console key or Enter (watch_stream.py KEYS).
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }
-sleep 1; t=0
-until grep -qE "^$NAME[0-9]* joined the game" /tmp/.odamex/odamex.log || [ "$t" -ge 15 ]; do key F8; sleep 1; t=$((t + 1)); done
+joined() { awk '!me && sub(/ has connected\.$/, "") {me = $0 " joined the game"; next} me && index($0, me) == 1 {ok = 1} END {exit !ok}' /tmp/.odamex/odamex.log; }
+sleep 1
+( t=0; until joined || [ "$t" -ge 15 ]; do key F8; sleep 1; t=$((t + 1)); done ) &   # beside the stream: the tab shows the game at once
 PLAY_INPUT=1 WATCH_FPS="${PLAY_FPS:-10}" python3 /usr/local/bin/watch_stream.py & STREAM=$!
 echo "play client $NAME: in the game; frames and keys on pod port 17777"
 while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do sleep 2; done
