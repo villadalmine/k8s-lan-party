@@ -253,7 +253,23 @@ The second needs `torch`, `numpy` and `onnx`; the pods need none of them, only D
 matches, so a new data set gives a similar model, not the same file. The one in the repository has a card beside it (`detector.json`): its SHA-256, checked before it is
 loaded, and what it was measured on. If either is missing or differs, the robot's brain stops with the reason and does not play blind.
 
-@MEASURED@
+**Measured.** On two matches it never learned from, told apart by map: MAP15, where it learned from other matches, and MAP07, a map it had
+never seen. The score from which it believes itself, 0.4, was chosen on these same two, so a third would do a little worse.
+
+| | MAP15: right when it says so | MAP15: found | MAP07: right | MAP07: found |
+| :- | -: | -: | -: | -: |
+| a player | 73 % | 65 % (74 % up to 1000 units) | 61 % | 59 % (79 %) |
+| a body | 88 % | 66 % | 87 % | 32 % |
+| a weapon | 86 % | 56 % | 73 % | 51 % |
+| an item | 91 % | 70 % | 53 % | 41 % |
+| a door | 87 % | 51 % | 55 % | 33 % |
+
+**It plays better than `tactical`:** +4.1 ± 2.5 points a match in 24 matches of 3 minutes on MAP15 (15.5 to 11.4; it won 19), with the same rules
+behind both. The first 12 alone gave +3.8 ± 3.9, which shows nothing: 12 more were played and all 24 count. It costs 140 ms of CPU a second
+instead of 99 on the same computer: 6 ms a look, on one thread, five times a second.
+
+**Limits.** Only the player's box is used: the robot still goes for items by the map, not by sight. On a map it never saw it finds less. And as
+above, robots against robots.
 
 ## The next levels
 

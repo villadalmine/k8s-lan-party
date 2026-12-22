@@ -8,8 +8,10 @@ from __future__ import annotations
 import hashlib
 import json
 import lzma
+import os
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 W, H, CELL = 320, 168, 4
@@ -17,10 +19,24 @@ KINDS = ("enemy", "body", "weapon", "item", "door")
 HERE = Path(__file__).resolve().parent
 
 
+@contextmanager
+def hushed():
+    """Debian's ONNX Runtime writes 100 KB of "schema already registered" when it loads: not into a robot's log. An exception still tells."""
+    sys.stderr.flush()
+    keep, null = os.dup(2), os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(null, 2)
+        yield
+    finally:
+        os.dup2(keep, 2)
+        os.close(keep), os.close(null)
+
+
 class Detector:
     def __init__(self, model: Path = HERE / "detector.onnx", least: float | None = None):
         import numpy
-        import onnxruntime
+        with hushed():
+            import onnxruntime
         self.np = numpy
         data, card = model.read_bytes(), json.loads(model.with_suffix(".json").read_text())
         if hashlib.sha256(data).hexdigest() != card["sha256"]:

@@ -106,7 +106,7 @@ class Difficulty(unittest.TestCase):
             with self.assertRaises(brains.BrainsError, msg=bad):
                 brains.set_choice(self.tmp, "robot-a", bad, self.cfg)
         got = brains.effective(brains.load(HERE / "brains.yaml"), None, {})   # the file's own robots: one easier, one at its best
-        self.assertEqual((got["robot-a"][0], got["robot-b"][0]), ("tactical:normal", "tactical"))
+        self.assertEqual((got["robot-a"][0], got["robot-b"][0]), ("tactical:normal", "detector"))
 
     def test_the_hosts_choice_reaches_the_pod_and_the_status(self):
         brains.set_choice(self.tmp, "robot-a", "tactical:easy", self.cfg)
