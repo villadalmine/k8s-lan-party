@@ -9,7 +9,7 @@ set -euo pipefail
 D="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; DOOM="$(dirname "$D")"
 OUT="$(mkdir -p "${1:?a folder for the data}" && cd "$1" && pwd)"; MATCHES="${2:-2}" PLAYS="${3:-6}"
 IMAGE="$("$DOOM/build.sh" --name)"
-podman image exists "$IMAGE" || "$DOOM/build.sh" >/dev/null
+podman image exists "$IMAGE" || { TAR="$("$DOOM/build.sh" | tail -1)"; podman image exists "$IMAGE" || podman load -q -i "$TAR" >/dev/null; }   # it builds nothing when it has the tarball
 export IMAGE OUT
 mkdir -p "$OUT"/{demos,wads,pairs,tool}
 cp -r "$DOOM"/. "$OUT/tool/"   # a copy: an edit in the middle of the hour changes nothing

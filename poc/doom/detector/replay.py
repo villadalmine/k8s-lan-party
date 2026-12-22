@@ -34,6 +34,7 @@ LOG = Path("/tmp/.odamex/odamex.log")
 
 class Play:
     def __init__(self, demo: Path, wad: Path, n: int, colour: str = "", feed: bool = True):
+        # feed: the text over the picture. The painted play has none, for it would count as a thing; and no red or gold flash: its palettes are all one
         LOG.unlink(missing_ok=True)
         fb = Path(f"/tmp/fb{n}")
         fb.mkdir(exist_ok=True)
@@ -43,7 +44,7 @@ class Play:
         self.file = fb / "Xvfb_screen0"
         time.sleep(1)
         self.game = subprocess.Popen(["./odamex", "-iwad", str(wad), "-waddir", str(wad.parent), "-width", str(W), "-height", "200", "+vid_maxfps", "35",
-                                      "+show_messages", "0", "+hud_demobar", "0", "+hud_feedobits", "1" if feed else "0", "+hud_targetnames", "1" if feed else "0",   # text over the picture "+r_painintensity", "0",
+                                      "+show_messages", "0", "+hud_demobar", "0", "+hud_feedobits", "1" if feed else "0", "+hud_targetnames", "1" if feed else "0",
                                       "+r_forceenemycolor", "1" if colour else "0", "+r_enemycolor", colour or "40 cf 00", "+netplay", str(demo)], cwd="/opt/odamex", env=self.env, **quiet)
         end = time.monotonic() + 40
         while "joined the game" not in self.log():
@@ -154,8 +155,8 @@ def main(argv: list[str]) -> int:
                         break
                     if not p.on(1):
                         break
-                if at is None:
-                    at = back
+                if at is None:   # the painted play went on by 4 pictures while it looked
+                    at = back + 4
             at += 1
             if not p.on(every):
                 break

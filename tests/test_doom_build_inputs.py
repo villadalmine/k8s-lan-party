@@ -15,7 +15,7 @@ class BuildInputs(unittest.TestCase):
                 copied |= set(line.split()[1:-1])
         self.assertIn("play-client.sh", copied)
         build = (D / "build.sh").read_text()
-        hashed = set(re.findall(r'"\$D/([\w.-]+)"', re.search(r"^HASH=.*$", build, re.M).group(0)))
+        hashed = set(re.findall(r'"\$D/([\w./-]+)"', re.search(r"^HASH=.*$", build, re.M).group(0)))
         sent = set(re.search(r'tar cf - -C "\$D" ([^|]+)\|', build).group(1).split())
         self.assertLessEqual(copied, hashed)
         self.assertLessEqual(copied | {"Containerfile"}, sent)
