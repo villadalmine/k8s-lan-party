@@ -19,21 +19,28 @@ IP=$(getent ahostsv4 "$HOST" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ]
 cd /opt/odamex
 # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
 # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
-STREAM=
-cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
+STREAM= JOIN=
+cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$JOIN" ] || kill "$JOIN" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 t=0
 until grep -q 'Requesting server state' /tmp/.odamex/odamex.log 2>/dev/null && grep -q '^MAP[0-9][0-9]:' /tmp/.odamex/odamex.log 2>/dev/null; do
   kill -0 "$GAME" 2>/dev/null || { echo "Odamex exited before connecting" >&2; exit 1; }
   sleep 1; t=$((t + 1)); [ "$t" -lt "${CONNECT_WAIT:-40}" ] || { echo "the game did not answer in ${CONNECT_WAIT:-40}s" >&2; exit 1; }
 done
-# a new client is a spectator: `join` in Odamex's console makes it a player, the same keystrokes as the robots (client.sh). Only this script
-# types: the tab's keys never include the console key or Enter (watch_stream.py KEYS).
+# a new client is a spectator: `join`, bound to F8 as in client.sh, makes it a player; pressed until the server says so. Not in (a full game):
+# the player watches. Only this script presses it: the tab's keys never include F8, the console key or Enter (watch_stream.py KEYS).
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }
-sleep 1; key grave; xdotool type --delay 100 "join"; sleep 0.3; key Return; key grave
+sleep 1
+( t=0   # beside the stream: the tab shows the game at once; a press that failed is pressed again
+  until joined.py "$NAME"; do
+    kill -0 "$GAME" 2>/dev/null || exit 0
+    if [ "$t" -ge 15 ]; then echo "play client $NAME: the server did not let it into the game (full?): it watches"; exit 0; fi
+    key F8 || true; sleep 1; t=$((t + 1))
+  done
+  echo "play client $NAME: joined the game" ) & JOIN=$!
 PLAY_INPUT=1 WATCH_FPS="${PLAY_FPS:-10}" python3 /usr/local/bin/watch_stream.py & STREAM=$!
-echo "play client $NAME: in the game; frames and keys on pod port 17777"
+echo "play client $NAME: connected; frames and keys on pod port 17777"
 while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do sleep 2; done
 echo "play client $NAME: the game or the stream exited"
 exit 1

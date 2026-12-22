@@ -18,7 +18,8 @@ Profiles (BRAIN, or --profile):
 
 Driven (#122): while /tmp/drive holds keys newer than DRIVE_FRESH seconds (a visitor of the live page drives this robot: the host's
 streamer writes them), those keys are pressed instead of the brain's; when they stop coming the brain plays again. Only the names of
-DRIVE_MAP become keys: never text, never the console.
+DRIVE_MAP become keys: never text, never the console. A session does not end under its driver (#186): past its time it goes on until no
+key came for DRIVE_KEEP seconds, DRIVE_MORE seconds at most, and only while the server still sends (a server gone: join again), so the robot never leaves the match and joins again in the middle of a drive.
 
 Perception (#130): with frames (`reflex`), once a second it reads its own status bar (perception.py: the WAD's own font, no model): ammo,
 health, armour, frags, the ammo counters, and the events between two reads (hit, pickup, frag, self-kill, died, respawned). The latest
@@ -65,6 +66,9 @@ MEMORY = 10              # ticks (2 s at 5 fps) an enemy just lost is searched f
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
 DRIVE_FRESH = 1.5
+DRIVE_KEEP = 60          # #186: a visitor's keys came this recently: still driven (drive.py's drive_idle_seconds; between keys nothing is written)
+LINK_LOST = 10           # #186: nothing received from the server for this long: the match is gone, the session ends on time
+DRIVE_MORE = 660         # #186: a session goes on this long at most for its driver (drive.py's drive_max_seconds and the idle minute)
 PATTERNS = {"a": (RIGHT, 2.5, 0.8), "b": (LEFT, 2.0, 1.2), "c": (RIGHT, 1.5, 1.5)}   # turn, its seconds, then forward seconds
 
 
@@ -367,6 +371,37 @@ def driven(path: str, now: float | None = None) -> set | None:
     return keys
 
 
+class Link:
+    """#186: whether the game's server still sends: the pod's own count of UDP datagrams received (the game's are its only traffic, ~35 a
+    second). Odamex says nothing when its server vanishes, and it never joins the new one by itself: only a new session does."""
+
+    def __init__(self, path: str = "/proc/net/snmp"):
+        self.path, self.count, self.at = path, None, None
+
+    def alive(self, now: float) -> bool:
+        try:
+            with open(self.path) as f:
+                n = [x.split()[1] for x in f if x.startswith("Udp:")][1]
+        except (OSError, IndexError):
+            return True   # it cannot tell
+        if n != self.count or self.at is None:
+            self.count, self.at = n, now
+        return now - self.at <= LINK_LOST
+
+
+def over(late: float, path: str, now: float | None = None, alive: bool = True) -> bool:
+    """Whether the session ends, `late` seconds past its time: not while a visitor drives (#186) a robot that is in a match (`alive`),
+    and never later than DRIVE_MORE."""
+    if late < 0:
+        return False
+    if late >= DRIVE_MORE or not alive:
+        return True
+    try:
+        return (now if now is not None else time.time()) - os.stat(path).st_mtime > DRIVE_KEEP
+    except OSError:
+        return True
+
+
 def press(old: set, new: set, display: str) -> None:
     args = [a for k in sorted(old - new) for a in ("keyup", k)] + [a for k in sorted(new - old) for a in ("keydown", k)]
     if args:
@@ -392,10 +427,10 @@ def main(argv: list[str] | None = None) -> int:
                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
-    pace, skipped = Pace(a.fps), 0
+    pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
     try:
-        while time.monotonic() < end:
+        while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
             if grab is not None:
                 frame = grab.stdout.read(FRAME)
