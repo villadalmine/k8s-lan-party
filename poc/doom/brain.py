@@ -274,6 +274,8 @@ class Brain:
             self.at_wall = self.tick
         self.sight = self.sight + 1 if len(f["cols"]) >= TARGET_MIN else 0
         target = self.sight > self.react
+        if not target and self.react:   # not noticed yet: nothing it does knows of it, a shot in the middle of a turn neither
+            f = dict(f, cols=[])
         if self.sigma and self.tick % WOBBLE == 0:
             self.error = self.rng.gauss(0, self.sigma)
         if target:
