@@ -138,6 +138,33 @@ class Goals(unittest.TestCase):
         self.assertEqual(g.count["chases"], 1, "straight at a wall: nothing to follow")
 
 
+class Skill(unittest.TestCase):
+    """#190: the same brain and the same rules; what changes is how soon it reacts and how exact its hand is."""
+
+    def fight(self, skill, looks=60):
+        b = brain.Brain("tactical", rng=random.Random(3), team=False, skill=skill)
+        b.decide(rec("a3"), seen(weapon="shotgun"))
+        keys = [b.decide(paint(rec("a3" if i % 2 else "a4"), (MAGENTA, 148, 172)), seen(weapon="shotgun")) for i in range(looks)]
+        return keys
+
+    def test_the_easier_the_later_it_fires(self):
+        first = {s: next(i for i, k in enumerate(self.fight(s)) if brain.FIRE in k) for s in brain.SKILLS}
+        self.assertEqual(first, {"easy": 4, "normal": 1, "hard": 0})
+
+    def test_the_easier_the_worse_it_aims(self):
+        off = {s: sum(bool(k & {brain.LEFT, brain.RIGHT}) for k in self.fight(s)[5:]) for s in brain.SKILLS}
+        self.assertEqual(off["hard"], 0, "on target, it stays on target")
+        self.assertGreater(off["normal"], 20)
+        self.assertGreaterEqual(off["easy"], off["normal"])
+        self.assertRaises(KeyError, brain.Brain, "tactical", skill="god")
+
+    def test_a_foe_glimpsed_by_an_easy_robot_is_not_one_yet(self):
+        b = brain.Brain("tactical", rng=random.Random(3), team=False, skill="easy")
+        for i in range(12):   # in sight for 3 looks, gone for 1
+            k = b.decide(paint(rec("a3"), (MAGENTA, 148, 172)) if i % 4 else rec("a4"), seen(weapon="shotgun"))
+            self.assertNotIn(brain.FIRE, k, i)
+
+
 class Feet(unittest.TestCase):
     def brain(self, at):
         b = brain.Brain("tactical", rng=random.Random(1), team=False)

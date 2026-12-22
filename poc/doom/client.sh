@@ -57,7 +57,7 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS")"
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --skill "${SKILL:-hard}" --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done

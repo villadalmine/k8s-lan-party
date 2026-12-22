@@ -85,7 +85,7 @@ class Match:
             time.sleep(2)
             for i, (robot, profile) in enumerate(sides.items()):
                 names.append(f"{srv}-{robot}")
-                self.start(names[-1], ["--network", f"container:{srv}"], {"BRAIN": profile, "PATTERN": robot[-1], "DISPLAY_NUM": 91 + i},
+                self.start(names[-1], ["--network", f"container:{srv}"], {"BRAIN": profile.partition(":")[0], "SKILL": profile.partition(":")[2] or "hard", "PATTERN": robot[-1], "DISPLAY_NUM": 91 + i},
                            "client.sh", "127.0.0.1", "10666", str(self.seconds), robot, scripts=HERE if (i == 0) == (n % 2 == 0) else self.against)
             for c in names[1:]:
                 self.do("wait", c, timeout=self.seconds + 120)
@@ -108,7 +108,7 @@ def table(first: str, second: str, matches: list[dict], versions: bool = False) 
         first, second = f"{first} here", f"{second} there"
     for m in matches:
         a, b = m.get("robot-a"), m.get("robot-b")
-        if a and b and all(m[r]["frames"] >= 0.9 for r, brain in m["sides"].items() if brain in LOOKS):
+        if a and b and all(m[r]["frames"] >= 0.9 for r, brain in m["sides"].items() if brain.partition(":")[0] in LOOKS):
             good.append((a, b) if m["match"] % 2 == 0 else (b, a))
         else:
             lost.append(f"match {m['match']}: " + (m.get("error") or ("a robot did not play to the end" if not (a and b) else
@@ -129,7 +129,7 @@ def table(first: str, second: str, matches: list[dict], versions: bool = False) 
 
 
 def main(argv: list[str] | None = None) -> int:
-    profiles = sorted(brains.RUNS)
+    profiles = sorted(brains.RUNS) + [f"tactical:{s}" for s in ("easy", "normal")]   # #190: a brain and its difficulty (hard when not said)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("first", choices=profiles)
     ap.add_argument("second", choices=profiles)

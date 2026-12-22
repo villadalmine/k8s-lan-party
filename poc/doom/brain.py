@@ -95,6 +95,10 @@ TURN_SLOW = 8.8          # degrees (#188): Doom turns 1.76 degrees a tic for the
 TAP_MAX = 0.18           # s: a longer turn is a key held to the next look
 GAP = 16                 # pixels without the foes' colour between two of them
 AIMED = 6                # pixels (2 degrees): nearer the middle column than this there is nothing to correct
+# #190: difficulty. What a person has and a program lacks: it takes a moment to react, and the hand is not exact. Never its health or its
+# damage: every robot plays by the same rules. (looks a foe is in sight before it reacts, the aim's error in degrees (one sigma), after a lost foe or not)
+SKILLS = {"easy": (4, 12.0, False), "normal": (1, 5.0, True), "hard": (0, 0.0, True)}
+WOBBLE = 5               # looks an aim error lasts: a hand that is off stays off for a moment
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
 DRIVE_FRESH = 1.5
@@ -177,9 +181,12 @@ def features(frame: bytes, prev: bytes | None, team: bool = True) -> dict:
 class Brain:
     """The decision: `decide(frame)` returns the set of keys to hold until the next frame. State is kept between ticks."""
 
-    def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None, team: bool = True):
+    def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None, team: bool = True,
+                 skill: str = "hard"):
         if profile not in ("pattern", "random", "reflex", "tactical", "team"):
             raise ValueError(f"unknown profile {profile}")
+        self.react, self.sigma, self.hunts = SKILLS[skill]   # #190
+        self.sight, self.error = 0, 0.0        # looks in a row with a foe in sight; the aim's error now
         self.guide, self.at = None, None   # #189: the way to somewhere (routes.Guide), and where it stands: (x, y, the heading)
         self.has_team = team   # a side in a team match: without one client.sh binds no calls, and F9 and F10 are the game's own (its menus)
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
@@ -265,7 +272,10 @@ class Brain:
             return set() if USE in self.keys else {USE}
         if FWD in self.keys and f["diff"] is not None and f["diff"] < WALL_DIFF:
             self.at_wall = self.tick
-        target = len(f["cols"]) >= TARGET_MIN
+        self.sight = self.sight + 1 if len(f["cols"]) >= TARGET_MIN else 0
+        target = self.sight > self.react
+        if self.sigma and self.tick % WOBBLE == 0:
+            self.error = self.rng.gauss(0, self.sigma)
         if target:
             self.seen_at, cx = self.tick, sum(f["cols"]) / len(f["cols"])
             self.seen_side = LEFT if cx < W / 2 else RIGHT
@@ -318,7 +328,7 @@ class Brain:
 
     def aim(self, cols: list) -> set:
         """#188: the turn that brings the foe to the middle column: a tap when it is short, the key held to the next look when not."""
-        cx = sum(cols) / len(cols)
+        cx = sum(cols) / len(cols) + self.error * (W / 2) * math.pi / 180   # near the middle a degree is 2.8 pixels
         if abs(cx - W / 2) <= AIMED:
             return set()
         turn, secs = LEFT if cx < W / 2 else RIGHT, tap(cx - W / 2)
@@ -332,7 +342,7 @@ class Brain:
         now = self.tick / self.fps
         if self.state == "search":
             self.count["searches"] += 1
-            if self.foe_at is not None:      # just lost: after it, once
+            if self.foe_at is not None and self.hunts:      # just lost: after it, once
                 self.guide.chase(x, y, self.foe_at, now)
         self.foe_at = None
         lead = self.guide.lead(x, y, seen, now)
@@ -701,6 +711,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--perception-file", default="/tmp/perception.json")
     ap.add_argument("--name", default="")   # #133: its own name as the server gave it, so its own calls are not a teammate's
     ap.add_argument("--team", default="")   # #133: its side, client.sh's TEAM; none: no calls
+    ap.add_argument("--skill", default="hard", choices=list(SKILLS))   # #190
     ap.add_argument("--screen-file", default="")   # #188: Xvfb's own picture
     ap.add_argument("--where-file", default="/tmp/where.json")   # #177
     ap.add_argument("--game-log", default="/tmp/.odamex/odamex.log")
@@ -708,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     trace = open(a.trace, "w", buffering=1) if a.trace else None
     pictures = open(a.trace + ".rgb", "wb") if a.trace else None   # and the frame of each, 192 kB
-    brain = Brain(a.profile, a.pattern, a.fps, team=bool(a.team))
+    brain = Brain(a.profile, a.pattern, a.fps, team=bool(a.team), skill=a.skill)
     grab = None
     screen = None
     if a.profile in ("reflex", "tactical", "team") and a.screen_file:
@@ -783,7 +794,7 @@ def main(argv: list[str] | None = None) -> int:
           + (f", {c['spared']} shots held for a teammate, {c['follows']} follows, {c['calls']} calls, {c['heard']} heard" if a.profile == "team" else "")
           + ("; " + ", ".join(f"{n} {k}" for k, n in brain.guide.count.items()) if brain.guide is not None else "")
           + (f"; {seen.summary()}" if seen is not None else "")
-          + f"; {len(where.sectors - {None})} sectors, {1000 * time.process_time() / max(1.0, a.seconds):.0f} ms of CPU a second", flush=True)
+          + f"; {len(where.sectors - {None})} sectors, {1000 * time.process_time() / max(1.0, a.seconds):.0f} ms of CPU a second; {a.skill}", flush=True)
     return 0
 
 
