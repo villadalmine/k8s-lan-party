@@ -12,8 +12,10 @@
 # and up to 4 spectators (the live page's views).
 # #148: the host's console into the running server, a named pipe (Odamex 12.3.0 -confile, common/m_consolecommandstream.cpp: a fifo is
 # opened again after each writer, so it is a live console). Only who can exec into this pod writes to it: the host, never a player.
+# sv_motd (#191): the server's welcome, right after it announces a client: joined.py finds a client's own name by it, so it is set here and
+# not left to the default. Changing it on the live console leaves every robot thinking it never got in
 cd /opt/odamex || exit 1
 rm -f /tmp/console && mkfifo -m 600 /tmp/console || exit 1
 exec ./odasrv -confile /tmp/console -iwad /opt/wad/freedm.wad -waddir /opt/wad -port 10666 +sv_usemasters 0 +sv_maxplayers 4 +sv_maxclients 8 \
-  +sv_hostname "k8s-lan-party doom" +sv_gametype 1 +sv_nomonsters 1 +sv_warmup 0 \
+  +sv_hostname "k8s-lan-party doom" +sv_motd "Welcome to Odamex" +sv_gametype 1 +sv_nomonsters 1 +sv_warmup 0 \
   +sv_infiniteammo 1 +sv_weapondamage 3 +sv_forcerespawn 1 +sv_forcerespawntime 3 +map MAP15 2>&1 | tee /tmp/server.log
