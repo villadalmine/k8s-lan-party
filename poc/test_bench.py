@@ -40,9 +40,9 @@ class Bench(unittest.TestCase):
         self.assertEqual(bench.spread([5]), (5, math.inf))
 
     def test_a_winner_only_when_the_difference_is_more_than_luck_and_starved_matches_do_not_count(self):
-        def m(n, first, second, frames=1.0):
-            a, b = (side(first, frames), side(second)) if n % 2 == 0 else (side(second), side(first, frames))
-            return {"match": n, "sides": {}, "robot-a": a, "robot-b": b}
+        def m(n, first, second, frames=1.0, names=("tactical", "reflex"), other=1.0):
+            a, b = (side(first, frames), side(second, other)) if n % 2 == 0 else (side(second, other), side(first, frames))
+            return {"match": n, "sides": dict(zip(("robot-a", "robot-b"), names if n % 2 == 0 else names[::-1])), "robot-a": a, "robot-b": b}
         sure = [m(n, 5 + n % 2, 1) for n in range(8)]
         lines, d = bench.table("tactical", "reflex", sure + [m(8, 0, 90, frames=0.5), {"match": 9, "sides": {}, "error": "boom"}])
         self.assertEqual((d["counted"], d["diff"], d["verdict"]), (8, 4.5, "tactical plays better"))
@@ -52,6 +52,10 @@ class Bench(unittest.TestCase):
         self.assertIn("no difference shown", d["verdict"])
         _, d = bench.table("tactical", "reflex", [m(0, 9, 0)])
         self.assertEqual((d["half"], "no difference shown" in d["verdict"]), (None, True), "one match proves nothing")
+        blind = [m(n, 3 + n % 2, 0, names=("reflex", "pattern"), other=0.0) for n in range(8)]
+        lines, d = bench.table("reflex", "pattern", blind + [m(8, 0, 0, 0.5, ("reflex", "pattern"), 0.0)])
+        self.assertEqual((d["counted"], d["verdict"]), (8, "reflex plays better"), "pattern reads no screen: no frames is not starved")
+        self.assertIn("match 8: starved", "\n".join(lines))
 
     def test_a_match_swaps_the_sides_and_always_removes_its_containers(self):
         calls = []

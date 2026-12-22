@@ -30,6 +30,7 @@ import brains  # noqa: E402
 
 FPS = 5
 SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "joined.py")
+LOOKS = ("reflex", "tactical", "team")   # the brains that read the screen: the others count no frames, and cannot starve for them
 LEFT = re.compile(r"^(?:\[[0-9:]+\] )?(robot-[ab])\d* disconnected\. \((-?\d+) FRAGS, (\d+) DEATHS\)$", re.M)
 # the two-sided 95 % values of Student's t for n - 1 degrees of freedom; past the table, the normal's
 T95 = (12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13, 2.12, 2.11, 2.10, 2.09, 2.09,
@@ -103,7 +104,7 @@ def table(first: str, second: str, matches: list[dict]) -> tuple[list[str], dict
     good, lost = [], []
     for m in matches:
         a, b = m.get("robot-a"), m.get("robot-b")
-        if a and b and min(a["frames"], b["frames"]) >= 0.9:
+        if a and b and all(m[r]["frames"] >= 0.9 for r, brain in m["sides"].items() if brain in LOOKS):
             good.append((a, b) if m["match"] % 2 == 0 else (b, a))
         else:
             lost.append(f"match {m['match']}: " + (m.get("error") or ("a robot did not play to the end" if not (a and b) else
