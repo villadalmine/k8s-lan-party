@@ -70,7 +70,8 @@ class Match:
         return (r.stdout or "") + (r.stderr or "")
 
     def start(self, name: str, net: list[str], env: dict, *cmd: str, scripts: Path = HERE) -> None:
-        mounts = [x for s in SCRIPTS for x in ("-v", f"{scripts / s}:/usr/local/bin/{s}:ro")]
+        mounts = [x for s in SCRIPTS if (scripts / s).is_file()   # an older checkout has fewer
+                  for x in ("-v", f"{scripts / s}:/usr/local/bin/{s}:ro")]
         self.do("run", "-d", "--name", name, *net, "--security-opt", "label=disable", *mounts,
                 *(x for k, v in env.items() for x in ("-e", f"{k}={v}")), self.image, *cmd)
 
@@ -148,8 +149,8 @@ def main(argv: list[str] | None = None) -> int:
     if subprocess.run([engine, "image", "inspect", image], capture_output=True).returncode != 0:
         print(f"bench: no image {image or '?'} here (poc/doom/build.sh makes it; --image names another)", file=sys.stderr)
         return 2
-    if a.against and not all((a.against / s).is_file() for s in SCRIPTS):
-        print(f"bench: {a.against} has not all of {', '.join(SCRIPTS)}", file=sys.stderr)
+    if a.against and not all((a.against / s).is_file() for s in ("client.sh", "server.sh", "brain.py")):
+        print(f"bench: {a.against} is not a checkout's poc/doom", file=sys.stderr)
         return 2
     m = Match(engine, image, a.seconds, against=a.against and a.against.resolve())
     print(f"bench: {a.first} against {a.second}, {a.matches} matches of {a.seconds} s, {a.parallel} at once, {image}", flush=True)
