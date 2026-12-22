@@ -23,7 +23,7 @@ class Client(unittest.TestCase):
         fakes = {
             "bin/Xvfb": "exec /bin/sleep 60",
             "bin/sleep": "exec /bin/sleep 0.02",
-            "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' '{given} has connected.' 'robot-b has connected.' 'robot-b joined the game.' >{log}; exec /bin/sleep 60",
+            "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; exec /bin/sleep 60",
             "bin/xdotool": f'[ "$1 $2" = "keydown F8" ] || exit 0\n'
                            f"echo x >>{d}/presses; [ $(wc -l <{d}/presses) -ne {heard_at} ] || echo '{says}' >>{log}",
             "bin/python3": "echo brain: played",
@@ -60,12 +60,14 @@ class Client(unittest.TestCase):
         def log(connected, *after):
             return "\n".join([f"{x} has connected." for x in connected] + ["Welcome to Odamex", *after]) + "\n"
         yes = [("robot-a", ["robot-b", "robot-a"], "robot-a joined the game."), ("ana", ["ana2", "ana"], "ana joined the game."),
-               ("ana", ["ana", "ana2"], "ana joined the game."), ("ana", ["ana2"], "ana2 joined the game on the RED team."),
+               ("ana", ["ana", "ana2"], "ana2 joined the game."), ("ana", ["ana2"], "ana2 joined the game on the RED team."),
                ("ana2", ["ana22"], "ana22 joined the game."), ("alexander-the-great", ["alexander-the-g"], "alexander-the-g joined the game."),
                ("abcdefghijklmno", ["abcdefghijklmn2"], "abcdefghijklmn2 joined the game.")]
         no = [("robot-a", ["robot-b", "robot-a"], "robot-b joined the game."), ("robot-a", ["robot-b"], "robot-b joined the game."),
               ("ana", ["ana2", "ana"], "ana2 joined the game."), ("ana", ["ana"], "ana2 joined the game."),
               ("ana", ["ana"], "<CHAT> x: ana joined the game."), ("ana", ["ana"], "ana2 has connected."), ("ana", [], "ana joined the game.")]
+        no.append(("ana", ["ana", "ana2"], "ana joined the game."))   # the server called it ana2: the other ana joined
+        self.assertFalse(joined.joined("MAP15: x\nana2 has connected.\nana2 joined the game.\n", "ana"), "not welcomed yet: another player's lines")
         for want, cases in ((True, yes), (False, no)):
             for name, connected, line in cases:
                 self.assertEqual(joined.joined(log(connected, line), name), want, (name, connected, line))
@@ -73,7 +75,7 @@ class Client(unittest.TestCase):
     def test_a_players_stream_does_not_wait_for_the_join_nor_a_failed_press_end_it(self):
         text = (HERE / "doom/play-client.sh").read_text()
         self.assertLess(text.index("until joined.py"), text.index("watch_stream.py & STREAM"))
-        self.assertRegex(text, r'joined the game" \) &')
+        self.assertRegex(text, r'joined the game" \) & JOIN=')
         self.assertIn("key F8 || true", text)
 
     def test_the_image_has_it_and_its_hash_counts_it(self):

@@ -2,9 +2,8 @@
 """Is this client in the game as a player? (#191) `joined.py <name> [log]`: exit 0 once the server said that THIS client joined.
 
 The server names a client its own way (Odamex 12.3.0, server/src/sv_main.cpp SV_SetupUserInfo): 15 characters, and a number (2, 3...) that
-eats into them while the name is held, by an old session or by somebody else. The client's log says which name it got: "<name> has
-connected." before the server's welcome. Another player's lines may be there too, so only a name that could be this one's counts, the
-exact one first."""
+eats into them while the name is held, by an old session or by somebody else. The client's log says which name it got: the server
+announces "<name> has connected." and welcomes that client next, so it is the last one before the welcome. No welcome yet: not in."""
 import sys
 
 WELCOME, CONNECTED, JOINED = "Welcome to Odamex", " has connected.", " joined the game"
@@ -17,13 +16,10 @@ def could_be(shown: str, name: str) -> bool:
 
 def joined(log: str, name: str) -> bool:
     lines = log.splitlines()
-    end = lines.index(WELCOME) if WELCOME in lines else len(lines)
-    shown = [x[:-len(CONNECTED)] for x in lines[:end] if x.endswith(CONNECTED)]
-    mine = [x for x in shown if could_be(x, name)]
-    if not mine:
+    if WELCOME not in lines:
         return False
-    me = name[:15] if name[:15] in mine else mine[-1]
-    return any(x.startswith(me + JOINED) for x in lines)
+    shown = [x[:-len(CONNECTED)] for x in lines[:lines.index(WELCOME)] if x.endswith(CONNECTED)]
+    return bool(shown) and could_be(shown[-1], name) and any(x.startswith(shown[-1] + JOINED) for x in lines)
 
 
 if __name__ == "__main__":
