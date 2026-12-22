@@ -44,7 +44,7 @@
 #   mesh host watch status --json --read-only   the host's parties and spectators, without reconciling (the host console)
 #   mesh host watch frame <owner>          one JPEG of that spectator on stdout, through the API server (D7: the host's own views only)
 #   mesh host watch down                   remove the watcher namespace and all in it; its parties close
-#   mesh host house init|start|open|close|sync|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
+#   mesh host house init|start|mode|open|close|sync|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
 #                                          on the live page: `house` (like watch-host: own node, never the control plane), its server, two
 #                                          robots and a spectator for each (#120); open = it offers a party to every player (each accepts or
 #                                          not); close withdraws the offers (and closes their parties); sync = the parties and the players' views now
@@ -398,28 +398,37 @@ case "$1 ${2:-}" in
       start)
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
         img=$("$POC/doom/build.sh" --name) || exit 1
+        mode=$(cat "$HD/mode" 2>/dev/null) || mode=dm; [ "$mode" = team ] || mode=dm   # #133: mesh host house mode
+        runs=$(k get pod doom-server -n "$h" --ignore-not-found -o jsonpath='{.spec.containers[0].command}')
+        # a match that runs stays what it is; its server lost, the robots that still play say which it was
+        now=$runs; [ -n "$now" ] || now=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].command}{"\n"}{end}' | grep '^doom-bot-') || now=""
+        [ -z "$now" ] || case "$now" in *GAME=team*|*TEAM=*) mode=team ;; *) mode=dm ;; esac
         # the house's quota as this version sets it (a house made before #120 had no room for a spectator per robot); apply changes nothing else
-        python3 "$POC/watcher.py" manifests --house --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
+        python3 "$POC/watcher.py" manifests --house $([ "$mode" != team ] || echo --team) --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
         # #143: said, never refused: the quota is limits, and the pods use less (docs/CAPACITY.md)
         warn=$(k get nodes -o json | python3 "$POC/watcher.py" capacity --config "${POOL_CONFIG:-$POC/pool.yaml}" 2>/dev/null) || warn=""
         [ -z "$warn" ] || echo "house: $warn"
         # start only makes what is missing: a pod of an older image keeps running (its image may be the only one the node has: the pods never
         # pull). Said, so the host upgrades it: an older server holds 4 clients, which two robots and their spectators fill (#120).
-        old=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$img" '$1 ~ /^doom-(server|bot-[ab]|watch-house(-[bcd])?)$/ && $2 != i {print $1}')
+        old=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$img" '$1 ~ /^doom-(server|bot-[abcd]|watch-house(-[bcd])?)$/ && $2 != i {print $1}')
         if [ -n "$old" ]; then node=$(k get pod doom-server -n "$h" -o jsonpath='{.spec.nodeName}' 2>/dev/null)
           echo "house: these pods run an older image than $img: $(echo $old). The pods never pull: to upgrade, build the tarball (poc/doom/build.sh prints its path last), copy it to the house's node ${node:-<the node of doom-server>} and import it there (sudo k3s ctr -n k8s.io images import <the tarball>), then: mesh host house stop && mesh host house start (docs/LIVE-PAGE.md)" >&2
         fi
-        if [ -z "$(k get pod doom-server -n "$h" --ignore-not-found -o name)" ]; then
-          "$POC/doom/pod.sh" server "$img" | k apply -n "$h" -f - >/dev/null || exit 1
+        if [ -z "$runs" ]; then
+          "$POC/doom/pod.sh" server "$img" "$mode" | k apply -n "$h" -f - >/dev/null || exit 1
         fi
         [ -n "$(k get service doom -n "$h" --ignore-not-found -o name)" ] || k expose pod doom-server -n "$h" --name doom --port 10666 --protocol UDP >/dev/null || exit 1
         bad_brains=""
         for b in a b; do   # each robot's brain (#129): HOUSE_BRAIN_A/B, else the host's choice (mesh host bot-profile), else poc/brains.yaml
           [ -z "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || continue
           # a broken brains.yaml skips the missing robot (said, and the exit says so), never the spectators and views below
-          brain=$(python3 "$POC/brains.py" profile-of "robot-$b" --state "$STATE") || { bad_brains=1; continue; }
-          "$POC/doom/pod.sh" bot "$img" "$b" "$brain" | k apply -n "$h" -f - >/dev/null || exit 1
+          brain=$(python3 "$POC/brains.py" profile-of "robot-$b" --state "$STATE" --mode "$mode") || { bad_brains=1; continue; }
+          "$POC/doom/pod.sh" bot "$img" "$b" "$brain" $([ "$mode" != team ] || echo blue) | k apply -n "$h" -f - >/dev/null || exit 1
         done
+        if [ "$mode" = team ]; then for b in c d; do   # #133: the other side: two robots on tactical, the same brain without the team
+          [ -n "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] ||
+            "$POC/doom/pod.sh" bot "$img" "$b" "${HOUSE_BRAIN_RED:-tactical}" red | k apply -n "$h" -f - >/dev/null || exit 1
+        done; fi
         # one spectator per robot (#120): the live page shows each as a view named by the player it follows; one token for the house's spectators
         if [ ! -s "$HD/spectator.token" ]; then
           k delete pod "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null || exit 1   # a token lost: its spectators go with it
@@ -430,13 +439,21 @@ case "$1 ${2:-}" in
           [ -n "$(k get pod "$pod${sfx:+-$sfx}" -n "$h" --ignore-not-found -o name)" ] ||
             WATCH_TOKEN="$tok" "$POC/doom/pod.sh" watcher "$img" "$h" "host${sfx:+-$sfx}" "robot-$b" "$sfx" | k apply -n "$h" -f - >/dev/null || exit 1
         done
+        [ "$mode" != team ] || echo "house: a team match: robot-a and robot-b are blue (a player who joins too), robot-c and robot-d red"
         echo "house: the match runs (server, robots robot-a and robot-b, the spectators $pod following robot-a and $pod-b following robot-b; frames: mesh host house frame [b])"
         house_views_sync || true   # the players who accepted get theirs now, not at the next tick
         [ -z "$bad_brains" ] || { echo "house: a robot was not started: poc/brains.yaml does not read (poc/brains.py check)" >&2; exit 3; } ;;
       stop)
-        k delete pod doom-server doom-bot-a doom-bot-b "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
+        k delete pod doom-server doom-bot-a doom-bot-b doom-bot-c doom-bot-d "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
           k delete service doom -n "$h" --ignore-not-found >/dev/null || exit 1
         rm -f "$HD/spectator.token"; echo "house: the match stopped (the offers stay as they are: mesh host house close withdraws them)" ;;
+      mode)   # #133: a deathmatch (dm) or a team match (team), from the next start; said, never restarted under who is playing
+        m="${4:-}"; now=$(cat "$HD/mode" 2>/dev/null) || now=dm
+        case "$m" in "") echo "house: $now"; exit 0 ;; dm|team) ;; *) echo "usage: mesh host house mode [dm|team]" >&2; exit 2 ;; esac
+        mkdir -p "$HD"; chmod 700 "$HD"; printf '%s\n' "$m" >"$HD/mode.new" && mv "$HD/mode.new" "$HD/mode" || exit 1
+        echo "house: the match is $m from its next start"
+        [ -z "$(k get pod doom-server -n "$h" --ignore-not-found -o name 2>/dev/null)" ] ||
+          echo "house: one runs now; to change it: mesh host house stop && mesh host house start" ;;
       sync)   # #152: one pass of what the live page needs, run by live auto every check: the parties (a house accept, a close; #148 the
         # in-game names) and the players' views. Never the admission tick: no lease ends, no player is expelled, no machine is removed. The party reconcile is the tick's own: every party, not only the house's
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }

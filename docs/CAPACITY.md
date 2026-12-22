@@ -37,7 +37,7 @@ The house's quota (`house_quota_*` of pool.yaml, defaults in `poc/watcher.py`): 
 ephemeral storage. Server, two robots, a spectator for each and one for each of two players (#120) take 2300m, 2048 MiB and 3.5 GiB of
 limits, leaving room for one pod's restart; `mesh host house start` applies the quota to a house made before. Each player's view costs
 what a spectator costs (the rows above: about 184m on the lab with the cap). Before #120, with one spectator: 1400m and 1280 MiB in a
-2000m and 1536 MiB quota.
+2000m and 1536 MiB quota. A team match (#133) has two robots more: 800m, 768 MiB and two pods on top of the quota, only while it is the mode.
 
 The Odamex server holds 8 clients since #120 (`sv_maxclients 8`; its default 4 counts spectators too): 4 players and up to 4 views.
 

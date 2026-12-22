@@ -26,7 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROBOTS = ("robot-a", "robot-b")                      # the house's robots (poc/doom/pod.sh bot a, b)
 ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
-RUNS = ("random", "pattern", "reflex", "tactical")   # what poc/doom/brain.py runs today
+RUNS = ("random", "pattern", "reflex", "tactical", "team")   # what poc/doom/brain.py runs today
 PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
 PERCEPTION = ("none", "screen", "screen-and-status-bar")
 DECISION = ("random", "pattern", "rules", "state-machine")
@@ -143,8 +143,18 @@ def choices(state: str | Path | None) -> dict:
         return {}
 
 
-def effective(cfg: dict, state=None, env=None) -> dict:
-    """{robot: (profile, where it comes from)}: env, the host's choice, or the file."""
+def mode(state: str | Path | None) -> str:
+    """#133: the house's match, `dm` or `team` (mesh host house mode), kept in the state."""
+    try:
+        m = (Path(state) / "house" / "mode").read_text().strip() if state else "dm"
+    except OSError:
+        return "dm"
+    return m if m in ("dm", "team") else "dm"
+
+
+def effective(cfg: dict, state=None, env=None, match: str | None = None) -> dict:
+    """{robot: (profile, where it comes from)}: env, the host's choice, or the file; in a team match (#133) `team` before the file's. `match`: the one that
+    runs, when the caller knows it (the state says the next one)."""
     env = os.environ if env is None else env
     chosen = choices(state)
     out = {}
@@ -153,6 +163,8 @@ def effective(cfg: dict, state=None, env=None) -> dict:
             out[robot] = (env[ENV[robot]], ENV[robot])
         elif robot in chosen and chosen[robot] in cfg["profiles"]:
             out[robot] = (chosen[robot], "the host's choice")
+        elif (match or mode(state)) == "team" and "team" in cfg["profiles"]:
+            out[robot] = ("team", "the team match")
         else:
             out[robot] = (cfg["robots"].get(robot, "reflex"), "brains.yaml")
     return out
@@ -185,7 +197,7 @@ def score(log: str, robot: str) -> tuple[int, int]:
     kill = re.compile(rf"(^| ){re.escape(robot)}'s |by {re.escape(robot)}\.$")
     for raw in log.splitlines():
         line = LINE.match(raw).group(1).strip()
-        if not line or line.startswith("<") or NOT_OBIT.search(line):   # <CHAT>, <PRIVMSG>: what players type is not the server's
+        if not line or line.startswith("<") or NOT_OBIT.search(line) or FRIENDLY.fullmatch(line):   # <CHAT>, <PRIVMSG>: what players type is not the server's
             continue
         if line.startswith(robot + " ") and not line.startswith(robot + "'s"):
             deaths += 1
@@ -202,6 +214,18 @@ def stood_back(log: str, robot: str) -> int:
         line = LINE.match(raw).group(1).strip()
         if line == f"{robot} should have stood back.":
             n += 1
+    return n
+
+
+FRIENDLY = re.compile(r"(\S+) (?:mows down a teammate|checks \S+ glasses|gets a frag for the other team|loses another friend)\.")
+
+
+def team_kills(log: str, robot: str) -> int:
+    """#133: how often the robot killed a teammate: Odamex's OB_FRIENDLY obituaries (they name the killer, never the one killed)."""
+    n = 0
+    for raw in log.splitlines():
+        m = FRIENDLY.fullmatch(LINE.match(raw).group(1).strip())
+        n += bool(m and m.group(1) == robot)
     return n
 
 
@@ -241,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--config", default=str(HERE / "brains.yaml"))
     ap.add_argument("--state", default="")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--mode", choices=["dm", "team"], help="profile-of: the match that runs (#133)")
     ap.add_argument("--brains", default="")
     ap.add_argument("--pods", default="")
     ap.add_argument("--log", default="")
@@ -290,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if len(a.args) != 1 or a.args[0] not in ROBOTS:
                 raise BrainsError(f"profile-of <{'|'.join(ROBOTS)}>")
-            print(effective(cfg, a.state)[a.args[0]][0])
+            print(effective(cfg, a.state, match=a.mode)[a.args[0]][0])
     except BrainsError as e:
         print(f"brains: {e}", file=sys.stderr)
         return 2

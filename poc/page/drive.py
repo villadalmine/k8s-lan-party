@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 import threading
 import time
@@ -41,6 +42,7 @@ DRIVE_DEFAULTS = {
 ROBOTS = ("robot-a", "robot-b")         # the house's robots (poc/doom/pod.sh bot a, b); a player is never driven
 DRIVE_KEYS = ("up", "down", "left", "right", "fire", "use", "strafe-left", "strafe-right")
 COOKIE = "drive"
+AT = re.compile(r"([a-z-]{1,20}):([0-9]{1,4}),([0-9]{1,4}),([0-9]{1,3})")   # #177
 
 
 class DriveRefusal(Exception):
@@ -174,6 +176,21 @@ class Drive:
             return {"open": open_, "robots": list(ROBOTS), "busy": busy, "keys": list(DRIVE_KEYS), "session": mine}
 
     # --- the host ------------------------------------------------------------------------------------------------------
+    def at(self, said: str) -> None:
+        """#177: where the driven robots are, as the host says on its pull: `robot-a:<across>,<down>,<heading>`, thousandths of the map's
+        picture and degrees. Kept for that robot's driver only, a few seconds, and only while someone drives it."""
+        new = {}
+        for part in said.split(";")[:len(ROBOTS)]:
+            m = AT.fullmatch(part)
+            if not m or m.group(1) not in ROBOTS or int(m.group(2)) > 1000 or int(m.group(3)) > 1000 or int(m.group(4)) > 359:
+                raise DriveRefusal(400, "bad-query", "at is robot:across,down,heading")
+            new[m.group(1)] = tuple(int(m.group(i)) for i in (2, 3, 4))
+        with self.lock:
+            now = self.clock()
+            for s in self.sessions.values():
+                if s["robot"] in new:
+                    s["at"] = (now, *new[s["robot"]])
+
     def state(self, open_: bool, wait: float = 0, since: int | None = None, with_version: bool = False):
         """The streamer's pull: it says whether driving is open; the answer is what it hands to the robots, each driven robot's keys held
         now (fresh only), nothing about who drives. #172: with `wait` and the `since` version it last saw, the pull is held open until the
@@ -231,4 +248,4 @@ class Drive:
 
     def _status(self, s: dict, now: float) -> dict:
         return {"robot": s["robot"], "left": int(s["until"] - now), "renewable_until": int(s["started"] + self.cfg["drive_max_seconds"] - now),
-                "hold": s["hold"]}
+                "hold": s["hold"], "at": list(s["at"][1:]) if "at" in s and now - s["at"][0] <= 5 else None}

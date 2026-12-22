@@ -627,12 +627,12 @@ Only these keys reach the robot: no text, no chat. Let go for a while and the ro
 <div id=pad class=pad hidden></div>
 <p><button type=button id=mapbtn aria-expanded=false aria-controls=drivemap>See the map</button></p>
 <figure id=drivemap class=drivemap hidden>
-<img src=/static/map15.svg alt="MAP15 from above: its walls, its door, the paths a player can take between rooms, and where the weapons, ammo, health, armour and starts are" loading=lazy>
+<div class=mapbox><img src=/static/map15.svg alt="MAP15 from above: its walls, its door, the paths a player can take between rooms, and where the weapons, ammo, health, armour and starts are" loading=lazy><span id=mapdot class=mapdot hidden role=img aria-label="your robot"></span></div>
 <figcaption>MAP15, the map the robots play, drawn from the same WAD file every player has (<code>wadmap.py svg</code>). Black: walls;
 grey: steps and openings; red: the door; dashed blue: the paths between rooms a player can take. Dots: <span class=k-weapon>weapons</span>
 (the rocket launcher among them), <span class=k-ammo>ammo</span>, <span class=k-health>health</span>, <span class=k-armour>armour</span>,
-<span class=k-powerup>power-ups</span>, <span class=k-start>starts</span>. Hover a dot for its name. Where your robot is on it comes
-later (#177).</figcaption>
+<span class=k-powerup>power-ups</span>, <span class=k-start>starts</span>. Hover a dot for its name. While you drive,
+the orange arrow is your robot, where its own game says it stands and faces; only you see it.</figcaption>
 </figure>
 </section>
 <h2>What is running right now</h2>
@@ -781,6 +781,8 @@ class Handler(BaseHTTPRequestHandler):
                 wait, since = min(float(q.get("wait") or 0), 10.0), (int(q["since"]) if q.get("since", "").isdigit() else None)
             except ValueError:
                 raise Refusal(400, "bad-query", "wait is seconds, since a version number") from None
+            if q.get("at"):   # #177
+                dv.at(q["at"][:200])
             robots, version = dv.state(q.get("open") == "1" and not page.operator_closed(), max(0.0, wait), since, with_version=True)
             return self._json(200, {"robots": robots, "version": version})
         ident = page.who(self._peer(), xff)
