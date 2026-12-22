@@ -704,8 +704,23 @@ reads = counts.get("reads", 0)
 aims, searches, walls = mind.get("aims", 0), mind.get("searches", 0), mind.get("walls", 0)
 plays = aims + searches   # #183: it plays (meets the other robot), not only stays alive
 print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
-sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 else 1)' "$POC" "$o"); rc=$?
+goals, reached = mind.get("goals", 0), mind.get("reached", 0)   # #189: it goes for things by the map, and gets there
+print(f"tactical goes for things by the map: {goals} goals, {reached} reached, {mind.get('"'"'chases'"'"', 0)} chases, stuck {mind.get('"'"'stuck'"'"', 0)} times")
+sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached * 2 >= goals else 1)' "$POC" "$o"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
+difficulty() { # #190: the host makes robot-b easier with one verb: only robot-b starts again, its brain says easy, and mesh host bots says so
+  say host "a rival that always wins is no fun: the host sets robot-b to easy (it reacts later and aims worse; its health and damage are everybody's)"
+  local a0 o j; a0=$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}') || return 1
+  if "$MESH" host bot-profile robot-b tactical god >/dev/null 2>&1; then echo "a difficulty that is not one was taken"; return 1; fi
+  o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b tactical easy 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b tactical easy"
+  printf '%s\n' "$o" | grep -q "robot-b starts again with tactical:easy" || return 1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
+  [ "$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}')" = "$a0" ] || { echo "robot-a was restarted too"; return 1; }
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
+  HouseK exec doom-bot-b -- sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\0" " "' | grep -q -- '--profile tactical .*--skill easy' || { echo "robot-b's brain does not run easy"; return 1; }
+  j=$(env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
+b = {x["robot"]: x for x in json.load(sys.stdin)}["robot-b"]
+sys.exit(0 if (b["profile"], b["runs"], b["pod"]) == ("tactical:easy", "tactical:easy", "running") else 1)' || { echo "mesh host bots: $j"; return 1; }; }
 where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving
   say host "where am I: robot-a's own game says where it stands and faces; its brain finds the room on the map it read from the WAD"
   local o rc=1 i; for i in 1 2; do   # twice: a session may end and the next begin right then (about 17 s without a game)
@@ -1091,6 +1106,7 @@ step DM47 "#130: inside robot-a's pod, its status bar read from its own screen w
 step DM48 "#132: robot-b plays tactical (a state machine on its screen and its status bar, the weapon by a score, never a rocket at a wall) against robot-a on reflex for 5 minutes; it reads its status bar, and by the server's own obituaries it kills itself with its own rockets no more often than reflex (one unlucky splash allowed); both robots' counts are shown" dumped tactics
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
+step DM52 "#190: the host sets robot-b to easy with mesh host bot-profile robot-b tactical easy: only robot-b starts again, its brain runs with that difficulty, mesh host bots says so; a difficulty that is not one is refused" dumped difficulty
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session

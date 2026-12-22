@@ -348,6 +348,7 @@ class Brain:
                 self.guide.chase(x, y, self.foe_at, now)
         self.foe_at = None
         lead = self.guide.lead(x, y, seen, now)
+        self.count.update(self.guide.count)   # for the host: /tmp/perception.json
         if lead is None:
             return {FWD}
         way, far, use = lead
