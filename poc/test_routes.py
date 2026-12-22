@@ -112,6 +112,15 @@ class Goals(unittest.TestCase):
         self.assertNotIn("shotgun", names, "on the ledge")
         self.assertIn("post", names, "there is always somewhere to go")
 
+    def test_two_teammates_go_for_different_things(self):
+        seen_ = {"health": 100, "armour": 100}
+        first = []
+        for share in (0, 1):
+            g = routes.Guide(routes.Grid(build([(48, 48, 11), (240, 60, 2001), (240, 200, 2001)])), random.Random(1), share=share)
+            g.lead(48, 128, seen_, 0.0)
+            first.append(g.goal)
+        self.assertEqual(sorted(first), [0, 1])
+
     def test_after_a_death_it_needs_a_weapon_again(self):
         g = self.guide()
         self.walk(g, 48, 48, {"health": 100, "armour": 100}, 12)

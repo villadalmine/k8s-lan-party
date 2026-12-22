@@ -165,8 +165,9 @@ class Guide:
     """Where to go next, and which way that is from here. It knows the map everybody has, its own place, its own status bar and what it
     walked over: nothing of where the others are but the direction one was last seen in."""
 
-    def __init__(self, grid: Grid, rng):
-        self.grid, self.rng = grid, rng
+    def __init__(self, grid: Grid, rng, share: int | None = None):
+        """`share`: in a team, 0 or 1. Of what two teammates could both go for, each prefers every second one, with nothing to agree on."""
+        self.grid, self.rng, self.share = grid, rng, share
         self.items = [i for i in grid.map.items() if i["kind"] in ("health", "armour") or i["name"] in WEAPON]
         self.posts = [i for i in grid.map.items() if i["type"] == 11]   # where players appear: a round to make when nothing is needed
         self.left: dict[int, float] = {}      # an item or a post, and when it was last walked over
@@ -204,6 +205,8 @@ class Guide:
         best, self.goal, self.points = 0.0, None, []
         for k in range(len(self.items) + len(self.posts)):
             worth = self.worth(k, seen, now)
+            if self.share is not None and k % 2 != self.share:
+                worth /= 3
             c = self.grid.beside(self.thing(k), far) if worth else None
             if c is not None and worth / (far[c] + 300) > best:
                 best, self.goal, to = worth / (far[c] + 300), k, c

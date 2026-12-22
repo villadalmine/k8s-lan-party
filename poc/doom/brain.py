@@ -399,6 +399,8 @@ class Brain:
             return keys | {CALLS[say]}
         if self.state != "explore" or self.mode or self.at_wall == self.tick or keys != {FWD}:
             return keys
+        if self.guide is not None and self.at is not None:   # #189: on its way, each to its own things; near each other by chance only
+            return keys
         # nothing in sight: with a teammate, or alone. A call heard: to the teammate in sight, or a look around
         called = self.tick - self.heard_at <= HEARD
         if n < TARGET_MIN:
@@ -740,8 +742,8 @@ def main(argv: list[str] | None = None) -> int:
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None or screen is not None else None
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
-    if a.profile == "tactical" and where.map is not None and routes is not None:
-        brain.guide = routes.Guide(routes.Grid(where.map), brain.rng)
+    if a.profile in ("tactical", "team") and where.map is not None and routes is not None:
+        brain.guide = routes.Guide(routes.Grid(where.map), brain.rng, share=sum(a.name.encode()) % 2 if a.team else None)   # robot-a and robot-b differ
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
