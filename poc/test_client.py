@@ -78,6 +78,9 @@ class Client(unittest.TestCase):
         self.assertRegex(text, r'joined the game" \) & JOIN=')
         self.assertIn("key F8 || true", text)
 
+    def test_the_servers_welcome_is_the_one_joined_py_looks_for(self):
+        self.assertIn(f'+sv_motd "{joined.WELCOME}"', (HERE / "doom/server.sh").read_text())
+
     def test_the_image_has_it_and_its_hash_counts_it(self):
         for f in ("Containerfile", "build.sh"):
             self.assertEqual((HERE / "doom" / f).read_text().count("joined.py"), 2, f)
