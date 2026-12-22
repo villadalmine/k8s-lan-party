@@ -86,6 +86,10 @@ class Aim(unittest.TestCase):
         f[k:k + 3] = bytes((159, 0, 155))
         self.assertEqual(brain.features(bytes(f), None, False)["cols"], [201] * brain.TARGET_MIN)
         self.assertEqual(brain.features(bytes(f), None, True)["cols"], [], "in a team match magenta is a teammate")
+        low = bytearray(rec("a3"))
+        j = (93 * brain.W + 201) * 3   # a body on the floor far away: a pixel too, under the horizon
+        low[j:j + 3] = bytes((159, 0, 155))
+        self.assertEqual(brain.features(bytes(low), None, False)["cols"], [])
         k += 1   # the same three bytes across two pixels are not that colour
         g = bytearray(rec("a3"))
         g[k:k + 3] = bytes((159, 0, 155))

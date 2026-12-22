@@ -102,6 +102,8 @@ NOTICE = 10              # looks (2 s): a foe glimpsed again and again is notice
 SIDES = ("a", "d")       # a step left and right that leaves the turn keys free: the robot walks one way and looks another
 GLANCE = (80.0, 20)      # degrees to each side of its way it looks while it walks, and the looks a whole sweep takes (4 s)
 LOOK_TURN = 26.0         # degrees a turn key held for a whole look turns
+NEAR = 100               # units: a rocket's blast at a wall this close reaches back
+HIT_BAR = 20.0           # the status bar's jump of red with a wound's flash (recorded: 54 and more; turning, 3 and less)
 SPIN = 12                # looks to turn all the way round: hit by somebody it does not see
 WOBBLE = 5               # looks an aim error lasts: a hand that is off stays off for a moment
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
@@ -165,6 +167,8 @@ def standing(samples: list) -> list:
     up = []
     for g in groups:
         rows = [y for _, y in g]
+        if len(g) < TARGET_MIN and min(rows) > VIEW_H / 2 + 3:   # a few pixels (far_foe): somebody standing on this floor reaches the horizon
+            continue
         if min(rows) >= VIEW_H / 2 and g[-1][0] - g[0][0] > max(rows) - min(rows):
             continue
         up.append([x for x, _ in g])
@@ -200,7 +204,8 @@ def features(frame: bytes, prev: bytes | None, team: bool = True) -> dict:
         far = standing(far_foe(frame))   # as many as a target needs, spread over what is seen of it
         cols = [far[i * len(far) // TARGET_MIN] for i in range(TARGET_MIN)] if far else cols
     samples = (VIEW_H // STEP) * (W // STEP)
-    return {"diff": diff / n if n else None, "red": red / max(1, samples - seen), "cols": cols, "friends": friends}
+    bar = [frame[i] - frame[i + 1] for y in range(VIEW_H + 4, H, 8) for i in range(y * W * 3, (y + 1) * W * 3, 24)]
+    return {"diff": diff / n if n else None, "red": red / max(1, samples - seen), "bar": sum(bar) / len(bar), "cols": cols, "friends": friends}
 
 
 class Brain:
@@ -223,6 +228,7 @@ class Brain:
                       "spared": 0, "follows": 0, "calls": 0, "heard": 0}   # the last four: team
         self.state, self.seen_at, self.seen_side, self.at_wall, self.p = "explore", -10 ** 9, RIGHT, 0, None   # tactical
         self.pressed, self.pressed_at, self.pressed_from, self.lacks = None, -10 ** 9, None, {}   # the last weapon key, slots not owned
+        self.bar, self.was = None, None        # the status bar's red a look ago; where it stood then
         self.spin = 0        # looks left of turning round after a hit from nobody in sight
         self.foe_at = None   # the heading a foe was last seen in
         self.friends, self.called_at, self.heard_at, self.ahead_at, self.together = [], -10 ** 9, -10 ** 9, -10 ** 9, 0   # team
@@ -293,12 +299,19 @@ class Brain:
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
             self.state, self.mode = "dead", ""
-            self.foe_at, self.seen_at, self.sight = None, -99, []   # what it was after belongs to the life before
+            self.foe_at, self.seen_at, self.sight, self.spin = None, -99, [], 0   # what it was after belongs to the life before
             if self.guide is not None:
                 self.guide.reborn()
             return set() if USE in self.keys else {USE}
         if FWD in self.keys and f["diff"] is not None and f["diff"] < WALL_DIFF:
             self.at_wall = self.tick
+        if self.at is not None:
+            x, y, deg = self.at
+            moving = self.keys & {FWD, BACK, *SIDES}
+            ahead = x + NEAR * math.cos(math.radians(deg)), y + NEAR * math.sin(math.radians(deg))
+            if moving and self.was and math.dist(self.was, (x, y)) < 4 or self.guide is not None and not self.guide.grid.straight((x, y), ahead):
+                self.at_wall = self.tick   # looking about as it walks, the picture changes at a wall too: the map and its place tell
+            self.was = x, y
         self.sight = (self.sight + [len(f["cols"]) >= TARGET_MIN])[-NOTICE:]
         target = self.sight[-1] and sum(self.sight) > self.react
         if not target and self.react:   # not noticed yet: nothing it does knows of it, a shot in the middle of a turn neither
@@ -311,15 +324,19 @@ class Brain:
             if self.at is not None:
                 self.foe_at = (self.at[2] - math.degrees(math.atan((cx - W / 2) / (W / 2)))) % 360
         health = seen.get("health") if seen else None
+        bar0, self.bar = self.bar, f["bar"]
         hit = red0 is not None and f["red"] - red0 >= HIT_RED
+        if hit and bar0 is not None and self.guide is not None and f["bar"] - bar0 < HIT_BAR:
+            hit = False   # a wound's flash tints the status bar too; turning to a red wall does not
         if hit:
             self.count["hits"] += 1
+        low = isinstance(health, int) and health < LOW_HEALTH
         if target:
             self.spin = 0
-        elif hit and self.hunts and self.guide is not None and self.at is not None:
+        elif hit and not low and self.hunts and self.tick - self.seen_at > MEMORY and self.guide is not None and self.at is not None:
             self.spin, hit = SPIN, False
         # the state: flee when hurt and in danger, fight a target, search a target just lost, explore otherwise
-        if isinstance(health, int) and health < LOW_HEALTH and (target or hit):
+        if low and (target or hit):
             self.state = "flee"
         elif target:
             self.state = "fight"
@@ -384,7 +401,11 @@ class Brain:
             return {FWD}
         way, _, use = lead
         keys = {USE} if use else set()
-        glance = GLANCE[0] * math.sin(2 * math.pi * self.tick / GLANCE[1]) if not use else 0.0   # Use opens what is ahead
+        glance = GLANCE[0] * math.sin(2 * math.pi * self.tick / GLANCE[1])
+        if use or self.guide.blocked:         # Use opens what is ahead
+            glance = 0.0
+        elif self.guide.goal is None:         # after a foe: eyes on where it went
+            glance /= 4
         off = (deg - way + glance + 180) % 360 - 180   # what it looks at next is to the right (+) or the left
         turned = 0.0
         if self.spin > 0:

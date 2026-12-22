@@ -156,6 +156,14 @@ class Goals(unittest.TestCase):
         g.lead(128, 290, {}, 9.0)
         self.assertIn(shotgun, g.left)
 
+    def test_a_thing_it_no_longer_needs_when_it_gets_there(self):
+        g = self.guide()
+        g.lead(48, 128, {"health": 60, "armour": 100}, 0.0)
+        g.goal = next(k for k, i in enumerate(g.items) if i["name"] == "medikit")
+        g.lead(48, 200, {"health": 100, "armour": 100}, 0.2)
+        self.assertEqual((g.count["reached"], g.count["stuck"]), (1, 0))
+        self.assertNotIn("medikit", [g.items[k]["name"] for k in g.left if k < len(g.items)], "still there for later")
+
     def test_a_foe_that_went_out_of_sight_is_followed_and_not_for_long(self):
         g = self.guide()
         g.chase(100, 128, 0.0, 0.0)
@@ -233,6 +241,37 @@ class Feet(unittest.TestCase):
             looked.append(brain.GLANCE[0] * math.sin(2 * math.pi * t / brain.GLANCE[1]))
         self.assertTrue(max(looked) > 70 and min(looked) < -70)
 
+    def test_before_a_door_it_faces_it(self):
+        b = self.brain((200, 128, 75))
+        b.guide.lead = lambda *a: (0.0, 300.0, False)
+        b.guide.goal, b.guide.blocked, b.tick, b.tap = 0, True, 15, None   # the sweep's far end
+        self.assertIn(brain.RIGHT, b.walk(seen()))
+        b.at, b.tap = (200, 128, 1), None
+        self.assertEqual(b.walk(seen()), {brain.FWD})
+
+    def test_hurt_by_nobody_in_sight_it_flees_when_low_and_a_red_wall_is_no_wound(self):
+        hurt, wall = bytearray(rec("a3")), bytearray(rec("a3"))
+        for i in range(0, len(hurt), 3):
+            hurt[i] = min(255, hurt[i] + 40)
+            if i < brain.VIEW_H * brain.W * 3:
+                wall[i] = hurt[i]
+        for frame, health, state, spin in ((hurt, 20, "flee", 0), (wall, 100, "explore", 0), (hurt, 100, "explore", brain.SPIN - 1)):
+            b = self.brain((60, 128, 0))
+            b.decide(rec("a3"), seen(weapon="shotgun", armour=100, health=health))
+            b.decide(bytes(frame), seen(weapon="shotgun", armour=100, health=health))
+            self.assertEqual((b.state, b.spin), (state, spin))
+
+    def test_near_a_wall_it_knows_it_by_the_map(self):
+        for at, near in (((60, 128, 180), True), ((60, 128, 0), False)):
+            b = self.brain(at)
+            b.tick = 10
+            b.decide(rec("a3"), seen(weapon="rocket launcher", armour=100))
+            self.assertEqual(b.at_wall >= 10, near, at)
+        b.at = (60, 128, 0)   # the same place, walking: something is in the way
+        b.keys = {brain.FWD}
+        b.decide(rec("a4"), seen(weapon="rocket launcher", armour=100))
+        self.assertGreaterEqual(b.at_wall, 11)
+
     def test_hit_by_nobody_in_sight_it_turns_round(self):
         b = self.brain((60, 128, 0))
         b.decide(rec("a3"), seen(weapon="shotgun", armour=100))
@@ -258,8 +297,10 @@ class Feet(unittest.TestCase):
         b.decide(paint(rec("a3"), (MAGENTA, 148, 172)), seen(weapon="shotgun", armour=100))
         for _ in range(3):
             b.decide(rec("a4"), seen(health=0, dead=True))
+        b.spin = 9   # and it does not go on turning round for who shot it
+        b.decide(rec("a4"), seen(health=0, dead=True))
         b.decide(rec("a4"), seen(weapon="shotgun", armour=100))
-        self.assertEqual((b.state, b.guide.count["chases"]), ("explore", 0))
+        self.assertEqual((b.state, b.guide.count["chases"], b.spin), ("explore", 0, 0))
 
     def test_not_knowing_where_it_is_it_wanders_as_before(self):
         b = self.brain(None)

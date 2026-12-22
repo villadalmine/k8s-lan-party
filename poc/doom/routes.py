@@ -174,7 +174,7 @@ class Guide:
         self.left: dict[int, float] = {}      # an item or a post, and when it was last walked over
         self.goal, self.points, self.since = None, [], 0.0
         self.still, self.still_at, self.avoid = None, 0.0, set()
-        self.led_at = 0.0
+        self.led_at, self.blocked = 0.0, False
         self.chasing = 0.0
         self.count = {"goals": 0, "reached": 0, "stuck": 0, "chases": 0}
 
@@ -228,13 +228,16 @@ class Guide:
             self.goal, self.points, self.since, self.chasing = None, [last], now, now
             self.count["chases"] += 1
 
-    def takes(self, k: int, x: float, y: float, seen: dict) -> bool:
-        """Standing here takes it: it is on this floor (not on a ledge above), and the game gives it (no medikit at full health)."""
+    def on(self, k: int, x: float, y: float) -> bool:
+        """Standing on it: on this floor, not under a ledge that holds it."""
         if math.dist((x, y), self.place(k)) >= REACHED:
             return False
         m, it, here = self.grid.map, self.thing(k), self.grid.map.locate(x, y)
-        if here is not None and it["sector"] is not None and abs(m.sectors[here]["floor"] - m.sectors[it["sector"]]["floor"]) > wadmap.STEP:
-            return False
+        return here is None or it["sector"] is None or abs(m.sectors[here]["floor"] - m.sectors[it["sector"]]["floor"]) <= wadmap.STEP
+
+    def given(self, k: int, seen: dict) -> bool:
+        """The game gives it: a medikit stays on the floor at full health."""
+        it = self.thing(k)
         have = seen.get(NEEDS[it["name"]][0]) if k < len(self.items) and it["name"] in NEEDS else None
         return not isinstance(have, int) or have < NEEDS[it["name"]][1]
 
@@ -244,9 +247,10 @@ class Guide:
             self.still, self.since = None, self.since + now - self.led_at
         self.led_at = now
         for k in range(len(self.items) + len(self.posts)):
-            if self.takes(k, x, y, seen or {}):
-                self.left[k] = now
-                if k == self.goal:
+            if self.on(k, x, y):
+                if self.given(k, seen or {}):
+                    self.left[k] = now
+                if k == self.goal:   # there, whether it still needs it or not
                     self.count["reached"] += 1
                     self.goal, self.points = None, []
         if self.goal is None and self.points and (now - self.chasing > CHASE or math.dist((x, y), self.points[0]) < REACHED):
@@ -262,6 +266,7 @@ class Guide:
             if self.goal is not None and now - self.since > 15:   # not worth more of its time
                 self.left[self.goal] = now
             self.goal, self.points = None, []
+        self.blocked = bool(self.points) and now - self.still_at > 0.5   # about to be stuck: face the way, for Use to open what is there
         if len(self.avoid) > 60:
             self.avoid = set()
         if not self.points:
