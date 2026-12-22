@@ -188,11 +188,14 @@ class Skill(unittest.TestCase):
         self.assertGreaterEqual(off["easy"], off["normal"])
         self.assertRaises(KeyError, brain.Brain, "tactical", skill="god")
 
-    def test_a_foe_glimpsed_by_an_easy_robot_is_not_one_yet(self):
+    def test_a_foe_glimpsed_is_noticed_only_when_glimpsed_enough(self):
         b = brain.Brain("tactical", rng=random.Random(3), team=False, skill="easy")
-        for i in range(12):   # in sight for 3 looks, gone for 1
-            k = b.decide(paint(rec("a3"), (MAGENTA, 148, 172)) if i % 4 else rec("a4"), seen(weapon="shotgun"))
-            self.assertNotIn(brain.FIRE, k, i)
+        fired = [brain.FIRE in b.decide(paint(rec("a3"), (MAGENTA, 148, 172)) if i % 2 == 0 else rec("a4"), seen(weapon="shotgun")) for i in range(12)]
+        self.assertNotIn(True, fired[:8], "seen four times, on and off: not noticed yet")
+        self.assertTrue(fired[8], "the fifth time in two seconds")
+        b = brain.Brain("tactical", rng=random.Random(3), team=False, skill="easy")
+        for i in range(30):   # one glimpse every two seconds
+            self.assertNotIn(brain.FIRE, b.decide(paint(rec("a3"), (MAGENTA, 148, 172)) if i % 10 == 0 else rec("a4"), seen(weapon="shotgun")), i)
 
 
 class Feet(unittest.TestCase):

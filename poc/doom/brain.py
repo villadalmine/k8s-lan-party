@@ -96,8 +96,9 @@ TAP_MAX = 0.18           # s: a longer turn is a key held to the next look
 GAP = 16                 # pixels without the foes' colour between two of them
 AIMED = 6                # pixels (2 degrees): nearer the middle column than this there is nothing to correct
 # #190: difficulty. What a person has and a program lacks: it takes a moment to react, and the hand is not exact. Never its health or its
-# damage: every robot plays by the same rules. (looks a foe is in sight before it reacts, the aim's error in degrees (one sigma), after a lost foe or not)
+# damage: every robot plays by the same rules. (looks with a foe in sight, of the last NOTICE, before it reacts, the aim's error in degrees (one sigma), after a lost foe or not)
 SKILLS = {"easy": (4, 12.0, False), "normal": (1, 5.0, True), "hard": (0, 0.0, True)}
+NOTICE = 10              # looks (2 s): a foe glimpsed again and again is noticed, not only one that stands still in sight
 WOBBLE = 5               # looks an aim error lasts: a hand that is off stays off for a moment
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
@@ -186,7 +187,7 @@ class Brain:
         if profile not in ("pattern", "random", "reflex", "tactical", "team"):
             raise ValueError(f"unknown profile {profile}")
         self.react, self.sigma, self.hunts = SKILLS[skill]   # #190
-        self.sight, self.error = 0, 0.0        # looks in a row with a foe in sight; the aim's error now
+        self.sight, self.error = [], 0.0       # the last looks, with a foe in sight or not; the aim's error now
         self.guide, self.at = None, None   # #189: the way to somewhere (routes.Guide), and where it stands: (x, y, the heading)
         self.has_team = team   # a side in a team match: without one client.sh binds no calls, and F9 and F10 are the game's own (its menus)
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
@@ -267,14 +268,14 @@ class Brain:
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
             self.state, self.mode = "dead", ""
-            self.foe_at, self.seen_at, self.sight = None, -99, 0   # what it was after belongs to the life before
+            self.foe_at, self.seen_at, self.sight = None, -99, []   # what it was after belongs to the life before
             if self.guide is not None:
                 self.guide.reborn()
             return set() if USE in self.keys else {USE}
         if FWD in self.keys and f["diff"] is not None and f["diff"] < WALL_DIFF:
             self.at_wall = self.tick
-        self.sight = self.sight + 1 if len(f["cols"]) >= TARGET_MIN else 0
-        target = self.sight > self.react
+        self.sight = (self.sight + [len(f["cols"]) >= TARGET_MIN])[-NOTICE:]
+        target = self.sight[-1] and sum(self.sight) > self.react
         if not target and self.react:   # not noticed yet: nothing it does knows of it, a shot in the middle of a turn neither
             f = dict(f, cols=[])
         if self.sigma and self.tick % WOBBLE == 0:

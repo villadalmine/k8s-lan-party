@@ -192,8 +192,8 @@ distance, and a plan for when the aisle is blocked.
 
 | | Reacts after a foe is in sight | Aim's error (one sigma) | Goes after a foe it lost |
 | :- | :- | :- | :- |
-| `easy` | 4 more looks (0.8 s) | 12° | no |
-| `normal` | 1 more look (0.2 s) | 5° | yes |
+| `easy` | the fifth look with it in sight, in 2 s | 12° | no |
+| `normal` | the second look with it in sight, in 2 s | 5° | yes |
 | `hard` | at once | none added | yes |
 
 Never health or damage: every robot plays by the rules of everybody.
