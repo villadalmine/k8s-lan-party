@@ -213,6 +213,39 @@ class Feet(unittest.TestCase):
         b = self.brain((60, 128, 2))
         self.assertIn(brain.FWD, b.decide(rec("a3"), seen(weapon="shotgun", armour=100)))
 
+    def test_it_walks_its_way_whatever_it_looks_at(self):
+        """The keys move it towards its way (within 45 degrees) for any heading, while its look sweeps to both sides."""
+        looked = []
+        for deg in range(0, 360, 15):
+            b = self.brain((60, 128, deg))
+            b.guide.lead = lambda *a: (0.0, 300.0, False)
+            b.tick, b.tap = deg // 15, None
+            keys = b.walk(seen())
+            fwd = (brain.FWD in keys) - (brain.BACK in keys)
+            right = (brain.SIDES[1] in keys) - (brain.SIDES[0] in keys)
+            turn = (brain.RIGHT in keys) - (brain.LEFT in keys)
+            held = b.tap is None
+            faced = deg - turn * (brain.LOOK_TURN / 2 if held else 0)
+            move = faced - math.degrees(math.atan2(right, fwd))
+            self.assertTrue(fwd or right, deg)
+            self.assertLess(abs((move + 180) % 360 - 180), 46, (deg, keys))
+        for t in range(brain.GLANCE[1]):
+            looked.append(brain.GLANCE[0] * math.sin(2 * math.pi * t / brain.GLANCE[1]))
+        self.assertTrue(max(looked) > 70 and min(looked) < -70)
+
+    def test_hit_by_nobody_in_sight_it_turns_round(self):
+        b = self.brain((60, 128, 0))
+        b.decide(rec("a3"), seen(weapon="shotgun", armour=100))
+        hurt = bytearray(rec("a3"))
+        for i in range(0, len(hurt), 3):
+            hurt[i] = min(255, hurt[i] + 40)   # the flash of a wound
+        turns = [b.decide(bytes(hurt), seen(weapon="shotgun", armour=100)) & {brain.LEFT, brain.RIGHT}]
+        turns += [b.decide(rec("a3"), seen(weapon="shotgun", armour=100)) & {brain.LEFT, brain.RIGHT} for _ in range(6)]
+        self.assertEqual(len({frozenset(t) for t in turns}), 1, turns)
+        self.assertEqual(len(turns[0]), 1, "always the same way round")
+        b.decide(paint(rec("a4"), (MAGENTA, 148, 172)), seen(weapon="shotgun", armour=100))
+        self.assertEqual(b.spin, 0, "found")
+
     def test_a_foe_comes_before_any_way_and_is_followed_when_lost(self):
         b = self.brain((128, 128, 0))
         self.assertIn(brain.FIRE, b.decide(paint(rec("a3"), (MAGENTA, 148, 172)), seen(weapon="shotgun", armour=100)))

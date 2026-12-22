@@ -79,6 +79,18 @@ class Aim(unittest.TestCase):
         b = self.fighter()
         self.assertFalse({brain.LEFT, brain.RIGHT} & b.decide(paint(rec("a4"), (MAGENTA, 148, 176)), seen(weapon="shotgun")))
 
+    def test_a_foe_far_away_is_a_pixel_and_is_seen(self):
+        f = bytearray(rec("a3"))
+        self.assertEqual(brain.features(bytes(f), None, False)["cols"], [])
+        k = (81 * brain.W + 201) * 3   # between the samples of one in 4 x 4
+        f[k:k + 3] = bytes((159, 0, 155))
+        self.assertEqual(brain.features(bytes(f), None, False)["cols"], [201] * brain.TARGET_MIN)
+        self.assertEqual(brain.features(bytes(f), None, True)["cols"], [], "in a team match magenta is a teammate")
+        k += 1   # the same three bytes across two pixels are not that colour
+        g = bytearray(rec("a3"))
+        g[k:k + 3] = bytes((159, 0, 155))
+        self.assertEqual(brain.far_foe(bytes(g)), [])
+
     def test_a_short_turn_is_let_go_of(self):
         said, slept = [], []
         run, sleep = brain.press, brain.time.sleep

@@ -99,6 +99,10 @@ AIMED = 6                # pixels (2 degrees): nearer the middle column than thi
 # damage: every robot plays by the same rules. (looks with a foe in sight, of the last NOTICE, before it reacts, the aim's error in degrees (one sigma), after a lost foe or not)
 SKILLS = {"easy": (4, 12.0, False), "normal": (1, 5.0, True), "hard": (0, 0.0, True)}
 NOTICE = 10              # looks (2 s): a foe glimpsed again and again is noticed, not only one that stands still in sight
+SIDES = ("a", "d")       # a step left and right that leaves the turn keys free: the robot walks one way and looks another
+GLANCE = (80.0, 20)      # degrees to each side of its way it looks while it walks, and the looks a whole sweep takes (4 s)
+LOOK_TURN = 26.0         # degrees a turn key held for a whole look turns
+SPIN = 12                # looks to turn all the way round: hit by somebody it does not see
 WOBBLE = 5               # looks an aim error lasts: a hand that is off stays off for a moment
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
@@ -119,6 +123,22 @@ def marked(r: int, g: int, b: int) -> bool:
     """The magenta client.sh asks Odamex to draw teammates in (#133), or every foe where there are no teams (#188). The game draws with Doom's
     256 colours: magenta is one of them and nothing on the map is near it (cyan is not, and comes out green)."""
     return r >= 60 and b >= 60 and r > g + 45 and b > g + 45
+
+
+SHADES = [bytes(c) for c in ((255, 0, 255), (207, 0, 207), (159, 0, 155), (111, 0, 107), (255, 123, 255))]   # every magenta of Doom's 256 colours
+
+
+def far_foe(frame: bytes) -> list:
+    """The (x, y) of every pixel of a foe's exact colour. One sample in 4 x 4 loses a foe from about 300 units on; whole, the picture shows one
+    at 1000: a pixel or two, and nothing else has that colour. A search in C: under a millisecond."""
+    view, out = frame[BAND[0] * W * 3:BAND[1] * W * 3], []
+    for shade in SHADES:
+        k = view.find(shade)
+        while k >= 0 and len(out) < 1000:
+            if k % 3 == 0:
+                out.append((k // 3 % W, BAND[0] + k // 3 // W))
+            k = view.find(shade, k + 1)
+    return out
 
 
 def tap(pixels: float) -> float:
@@ -175,8 +195,12 @@ def features(frame: bytes, prev: bytes | None, team: bool = True) -> dict:
             if prev is not None and not (WEAPON[0] <= x < WEAPON[1] and y >= WEAPON[2]):
                 diff += abs((r + g + b) - (prev[i] + prev[i + 1] + prev[i + 2])) / 3
                 n += 1
+    cols = [x for x, _ in foes] if team else standing(foes)
+    if not team and len(cols) < TARGET_MIN:
+        far = standing(far_foe(frame))   # as many as a target needs, spread over what is seen of it
+        cols = [far[i * len(far) // TARGET_MIN] for i in range(TARGET_MIN)] if far else cols
     samples = (VIEW_H // STEP) * (W // STEP)
-    return {"diff": diff / n if n else None, "red": red / max(1, samples - seen), "cols": [x for x, _ in foes] if team else standing(foes), "friends": friends}
+    return {"diff": diff / n if n else None, "red": red / max(1, samples - seen), "cols": cols, "friends": friends}
 
 
 class Brain:
@@ -199,6 +223,7 @@ class Brain:
                       "spared": 0, "follows": 0, "calls": 0, "heard": 0}   # the last four: team
         self.state, self.seen_at, self.seen_side, self.at_wall, self.p = "explore", -10 ** 9, RIGHT, 0, None   # tactical
         self.pressed, self.pressed_at, self.pressed_from, self.lacks = None, -10 ** 9, None, {}   # the last weapon key, slots not owned
+        self.spin = 0        # looks left of turning round after a hit from nobody in sight
         self.foe_at = None   # the heading a foe was last seen in
         self.friends, self.called_at, self.heard_at, self.ahead_at, self.together = [], -10 ** 9, -10 ** 9, -10 ** 9, 0   # team
 
@@ -289,6 +314,10 @@ class Brain:
         hit = red0 is not None and f["red"] - red0 >= HIT_RED
         if hit:
             self.count["hits"] += 1
+        if target:
+            self.spin = 0
+        elif hit and self.hunts and self.guide is not None and self.at is not None:
+            self.spin, hit = SPIN, False
         # the state: flee when hurt and in danger, fight a target, search a target just lost, explore otherwise
         if isinstance(health, int) and health < LOW_HEALTH and (target or hit):
             self.state = "flee"
@@ -353,16 +382,28 @@ class Brain:
         self.count.update(self.guide.count)   # for the host: /tmp/perception.json
         if lead is None:
             return {FWD}
-        way, far, use = lead
-        off = (deg - way + 180) % 360 - 180   # + : it is to the right
+        way, _, use = lead
         keys = {USE} if use else set()
-        if abs(off) > 3:
+        glance = GLANCE[0] * math.sin(2 * math.pi * self.tick / GLANCE[1]) if not use else 0.0   # Use opens what is ahead
+        off = (deg - way + glance + 180) % 360 - 180   # what it looks at next is to the right (+) or the left
+        turned = 0.0
+        if self.spin > 0:
+            self.spin -= 1
+            keys.add(self.seen_side)
+            turned = LOOK_TURN if self.seen_side == RIGHT else -LOOK_TURN
+        elif abs(off) > 3:
             turn, secs = RIGHT if off > 0 else LEFT, tap_degrees(abs(off))
             keys.add(turn)
+            turned = max(-LOOK_TURN, min(LOOK_TURN, off))
             if secs <= TAP_MAX:
                 self.tap = turn, secs
-        if abs(off) < (50 if far > 120 else 25):
+        side = (deg - turned / 2 - way + 180) % 360 - 180   # its way, seen from where it faces halfway through this look: + to the right
+        if abs(side) < 67:
             keys.add(FWD)
+        elif abs(side) > 113:
+            keys.add(BACK)
+        if 23 < abs(side) < 157:
+            keys.add(SIDES[side > 0])
         return keys
 
     # --- team (#133) ----------------------------------------------------------------------------------------------------
