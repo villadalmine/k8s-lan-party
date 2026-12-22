@@ -30,7 +30,7 @@ sys.path.insert(0, str(HERE.parent))
 import brains  # noqa: E402
 
 FPS = 5
-SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "joined.py")
+SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "routes.py", "joined.py")
 LOOKS = ("reflex", "tactical", "team")   # the brains that read the screen: the others count no frames, and cannot starve for them
 LEFT = re.compile(r"^(?:\[[0-9:]+\] )?(robot-[ab])\d* disconnected\. \((-?\d+) FRAGS, (\d+) DEATHS\)$", re.M)
 # the two-sided 95 % values of Student's t for n - 1 degrees of freedom; past the table, the normal's

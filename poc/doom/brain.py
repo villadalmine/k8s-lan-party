@@ -56,6 +56,10 @@ try:   # #130: beside this file in the image (/usr/local/bin) and in the reposit
     import perception
 except ImportError:   # pragma: no cover: an image without it plays without perception
     perception = None
+try:   # #189: the way to somewhere
+    import routes
+except ImportError:   # pragma: no cover
+    routes = None
 try:   # #177: the map, to say which sector a position is in and where on its picture
     import wadmap
 except ImportError:   # pragma: no cover
@@ -117,7 +121,10 @@ def tap(pixels: float) -> float:
     """#188: how long to hold a turn key so the view turns to what is `pixels` off the middle column (the view is 90 degrees wide).
     A key held for a whole look (200 ms) turns 23 to 30 degrees: past any target. Measured: 47 ms 3.5 degrees, 137 ms 8.8, 177 ms 15.8,
     217 ms 23 to 30, 316 ms 51."""
-    deg = math.degrees(math.atan(abs(pixels) / (W / 2)))
+    return tap_degrees(math.degrees(math.atan(abs(pixels) / (W / 2))))
+
+
+def tap_degrees(deg: float) -> float:
     return deg * 0.0156 if deg <= TURN_SLOW else 0.137 + (deg - TURN_SLOW) * 0.0042
 
 
@@ -174,6 +181,7 @@ class Brain:
     def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None, team: bool = True):
         if profile not in ("pattern", "random", "reflex", "tactical", "team"):
             raise ValueError(f"unknown profile {profile}")
+        self.guide, self.at = None, None   # #189: the way to somewhere (routes.Guide), and where it stands: (x, y, the heading)
         self.has_team = team   # a side in a team match: without one client.sh binds no calls, and F9 and F10 are the game's own (its menus)
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
         self.turn, turn_s, fwd_s = PATTERNS.get(pattern, PATTERNS["c"])
@@ -184,6 +192,7 @@ class Brain:
                       "spared": 0, "follows": 0, "calls": 0, "heard": 0}   # the last four: team
         self.state, self.seen_at, self.seen_side, self.at_wall, self.p = "explore", -10 ** 9, RIGHT, 0, None   # tactical
         self.pressed, self.pressed_at, self.pressed_from, self.lacks = None, -10 ** 9, None, {}   # the last weapon key, slots not owned
+        self.foe_at = None   # the heading a foe was last seen in
         self.friends, self.called_at, self.heard_at, self.ahead_at, self.together = [], -10 ** 9, -10 ** 9, -10 ** 9, 0   # team
 
     def decide(self, frame: bytes | None, seen: dict | None = None) -> set:
@@ -252,6 +261,8 @@ class Brain:
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
             self.state, self.mode = "dead", ""
+            if self.guide is not None:
+                self.guide.reborn()
             return set() if USE in self.keys else {USE}
         if FWD in self.keys and f["diff"] is not None and f["diff"] < WALL_DIFF:
             self.at_wall = self.tick
@@ -259,6 +270,8 @@ class Brain:
         if target:
             self.seen_at, cx = self.tick, sum(f["cols"]) / len(f["cols"])
             self.seen_side = LEFT if cx < W / 2 else RIGHT
+            if self.at is not None:
+                self.foe_at = (self.at[2] - math.degrees(math.atan((cx - W / 2) / (W / 2)))) % 360
         health = seen.get("health") if seen else None
         hit = red0 is not None and f["red"] - red0 >= HIT_RED
         if hit:
@@ -290,6 +303,8 @@ class Brain:
         if self.state == "fight":
             self.count["aims"] += 1
             return self.aim(f["cols"]) | self.fire(len(f["cols"])) | {DODGE[self.tick // 5 % 2]}
+        if self.guide is not None and self.at is not None:   # it knows where it is: on its way, not wandering
+            return self.walk(seen)
         if self.state == "search":
             self.count["searches"] += 1
             return {self.seen_side}
@@ -323,6 +338,30 @@ class Brain:
         self.tap = None
         self.keys = self.keys - {LEFT, RIGHT} | self.aim(cols)
         return self.keys
+
+    def walk(self, seen: dict | None) -> set:
+        """#189: a step of the way the guide leads: turn to it, walk when it is roughly ahead."""
+        x, y, deg = self.at
+        now = self.tick / self.fps
+        if self.state == "search":
+            self.count["searches"] += 1
+            if self.foe_at is not None:      # just lost: after it, once
+                self.guide.chase(x, y, self.foe_at, now)
+        self.foe_at = None
+        lead = self.guide.lead(x, y, seen, now)
+        if lead is None:
+            return {FWD}
+        way, far, use = lead
+        off = (deg - way + 180) % 360 - 180   # + : it is to the right
+        keys = {USE} if use else set()
+        if abs(off) > 3:
+            turn, secs = RIGHT if off > 0 else LEFT, tap_degrees(abs(off))
+            keys.add(turn)
+            if secs <= TAP_MAX:
+                self.tap = turn, secs
+        if abs(off) < (50 if far > 120 else 25):
+            keys.add(FWD)
+        return keys
 
     # --- team (#133) ----------------------------------------------------------------------------------------------------
     def hear(self, calls: list) -> None:
@@ -700,6 +739,8 @@ def main(argv: list[str] | None = None) -> int:
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None or screen is not None else None
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
+    if a.profile == "tactical" and where.map is not None and routes is not None:
+        brain.guide = routes.Guide(routes.Grid(where.map), brain.rng)
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
@@ -738,6 +779,7 @@ def main(argv: list[str] | None = None) -> int:
             if a.profile == "team":
                 brain.hear(calls)
             where.put(game.where, time.monotonic())
+            brain.at = game.where
             new = brain.decide(frame, seen.last if seen is not None else None)
             held = driven(a.drive_file)
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
@@ -762,6 +804,7 @@ def main(argv: list[str] | None = None) -> int:
           + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
              if a.profile in ("tactical", "team") else "")
           + (f", {c['spared']} shots held for a teammate, {c['follows']} follows, {c['calls']} calls, {c['heard']} heard" if a.profile == "team" else "")
+          + ("; " + ", ".join(f"{n} {k}" for k, n in brain.guide.count.items()) if brain.guide is not None else "")
           + (f"; {seen.summary()}" if seen is not None else "")
           + f"; {len(where.sectors - {None})} sectors, {1000 * time.process_time() / max(1.0, a.seconds):.0f} ms of CPU a second", flush=True)
     return 0
