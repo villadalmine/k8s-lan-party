@@ -3,6 +3,7 @@
 # "restricted" (non-root 65534, no capabilities, no service account token), fit the player's quota (a namespace with the server, a probe and a robot: 900m CPU and 768 MiB) and never pull the image:
 # it is already on the node (poc/doom/build.sh and poc-doom.sh DM05); only the probe pod, a public image, may pull. Unlabelled = private: the pod runs only on its owner's node.
 #   poc/doom/pod.sh server "$IMAGE" | edge-mesh kubectl apply -f -     # doom-server: server.sh on 10666/UDP (then: kubectl expose, see JOIN.md)
+#     a third word, team: a team match (#133, server.sh GAME=team)
 #   poc/doom/pod.sh client "$IMAGE" | edge-mesh kubectl apply -f -     # doom-client: idle; `kubectl exec doom-client -- client.sh <host> 10666 40 <name>`
 #   WATCH_TOKEN=<64 hex> pod.sh watcher "$IMAGE" carmack carmack | edge-mesh kubectl apply -f -  # doom-watch-carmack, follows the target
 #   WATCH_TOKEN=<64 hex> pod.sh watcher "$IMAGE" romero host carmack | kubectl -n watch-host apply -f -  # romero's server, follows carmack
@@ -10,14 +11,16 @@
 #     from her browser (#102): frames and keys on 17777, behind the token; the server owner's own game is `pod.sh player "$IMAGE" romero romero`
 #     (<server owner> <watcher> [<player to follow>, default the server owner]; the host's watcher is `host`: Odamex name watch-host, D6)
 #   poc/doom/pod.sh bot "$IMAGE" a [reflex] | kubectl -n house apply -f -    # doom-bot-a: a robot that plays the house match (docs/LIVE-PAGE.md)
-#     for ever, 10 minutes at a time (pattern a, b or c); its brain (#121, brain.py): reflex (the default), pattern or random; the house's
+#     for ever, 10 minutes at a time (robot a to d); its brain (#121, brain.py): reflex (the default), pattern, random, tactical or team; then its side in a team match, blue or red (#133); the house's
 #     server and spectator are `server` and `watcher ... house host <bot>`
 #   poc/doom/pod.sh probe "$AGNHOST_IMAGE" | ...                       # doom-probe (only the suite): answers UDP on 10666 with its name, so
 #                                                                       # `client.sh --probe` tells an open party from a closed one without joining the game
 set -eu
 svc_of() { if [ "$1" = house ]; then echo doom.house.svc.cluster.local; else echo "doom.play-$1.svc.cluster.local"; fi; }   # the house's own namespace
 case "${1:-}" in
-  server) name=doom-server cmd=server.sh port=10666 pull=Never cpu=300m mem=256Mi ;;
+  server) name=doom-server cmd=server.sh
+    case "${3:-dm}" in dm) ;; team) cmd='/bin/sh, -c, "GAME=team exec server.sh"' ;; *) echo "a match is dm or team" >&2; exit 2 ;; esac   # #133
+    port=10666 pull=Never cpu=300m mem=256Mi ;;
   client) name="${3:-doom-client}" cmd="sleep, infinity" port= pull=Never cpu=400m mem=384Mi ;;
   watcher)
     target="${3:?target player}"; watcher="${4:?watcher identity}"; follow="${5:-$target}"; view="${6:-}"   # view: a second spectator's suffix (the house's views, #120)
@@ -36,9 +39,10 @@ case "${1:-}" in
     cmd="/usr/local/bin/play-client.sh, \"$svc\", \"10666\", \"$player\""
     port=17777; pull=Never; cpu=400m; mem=384Mi ;;   # 400m: the player's quota (1000m) also holds the robot and the probe
   bot)
-    pat="${3:?pattern a, b or c}"; [[ "$pat" =~ ^[abc]$ ]] || { echo "a bot's pattern is a, b or c" >&2; exit 2; }
-    brain="${4:-reflex}"; [[ "$brain" =~ ^(pattern|random|reflex|tactical)$ ]] || { echo "a bot's brain is pattern, random, reflex or tactical" >&2; exit 2; }   # #121
-    name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
+    pat="${3:?robot a, b, c or d}"; [[ "$pat" =~ ^[abcd]$ ]] || { echo "a bot is a, b, c or d" >&2; exit 2; }
+    brain="${4:-reflex}"; [[ "$brain" =~ ^(pattern|random|reflex|tactical|team)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical or team" >&2; exit 2; }   # #121
+    side="${5:-}"; [[ "$side" =~ ^(blue|red)?$ ]] || { echo "a bot's side is blue or red" >&2; exit 2; }   # #133
+    name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do ${side:+TEAM=$side }BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
     port=; pull=Never; cpu=400m; mem=384Mi ;;
   probe) name=doom-probe cmd="/agnhost, netexec, --udp-port=10666, --http-port=8080" port=10666 pull=IfNotPresent cpu=200m mem=128Mi ;;   # a public image, pulled as poc-party's
   *) echo "usage: pod.sh server|client|watcher|player|bot|probe <image> [target] [watcher|player] [follow] [view]" >&2; exit 2 ;;

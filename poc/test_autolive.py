@@ -94,6 +94,26 @@ class AutoTest(unittest.TestCase):
         self.auto.step()
         self.assertEqual(len(self.children), 1, "one streamer, not one per pass")
 
+    def test_133_a_team_match_that_lost_its_red_robots_gets_them_back_and_a_deathmatch_needs_none(self):
+        a = autolive.Auto.__new__(autolive.Auto)
+        started, said = [], []
+        a.house_pods = lambda: list(ALL)
+        a.say = said.append
+        a.last, a.house_runs = None, False
+        class A: mesh = "mesh"
+        a.a = A()
+        def run(argv, timeout=0):
+            started.append(argv[1:])
+            return subprocess.CompletedProcess(argv, 0, "house: the match runs", "")
+        a.run_cmd = run
+        a.team = False
+        a.ensure_house()
+        self.assertEqual(started, [])
+        a.team = True
+        a.ensure_house()
+        self.assertEqual(started, [["host", "house", "start"]])
+        self.assertTrue(any("doom-bot-c, doom-bot-d" in x for x in said), said)
+
     def test_a_missing_pod_is_started_again(self):
         self.cluster.pods = ["doom-server"]
         self.auto.step()

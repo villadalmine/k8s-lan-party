@@ -146,8 +146,14 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 | :--- | :--- |
 | `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
 | `tactical` (#132) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
+| `team` (#133) | `tactical` in a team match: it tells a teammate from a foe by colour, never fires at or through one, follows a teammate for a while and then splits the map, and calls "enemy here" or "need help" on the game's own team chat |
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
+
+**A team match (#133).** `mesh host house mode team` (then `house stop` and `house start`: nobody's game is cut without the host saying so)
+makes the house's match a team deathmatch, friendly fire on: robot-a and robot-b are blue and play `team` (unless the host chose
+otherwise), robot-c and robot-d are red and play `tactical`. A player who joins is blue, on the robots' side, unless their own client's
+`cl_team` says red; there is room for two. `mesh host house mode dm` goes back. The live page shows robot-a and robot-b as before.
 
 **Choosing (#129).** `poc/brains.yaml` names the profiles (level, perception, decision, frames a second) and which robot plays which;
 `poc/brains.py check` reads it strictly (an unknown key, a profile the brain does not run yet, a robot that is not the house's, or a level
@@ -168,7 +174,7 @@ of Python, and its frames come from one ffmpeg per robot. What it does is in the
 tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
 A session does not end under its driver (#186): its time up, it goes on until no key came for a minute (the page ends an idle drive then
 too), 11 minutes more at most, and only while the game's server still sends (a server gone: it joins again on time); before, the driver saw the robot leave the match and join again, about 12 s. Lab: DM49.
-Not yet: chasing items, moving by the map (#131's graph), where am I (#177).
+Not yet: chasing items, moving by the map (#131's graph).
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
 frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).
@@ -207,7 +213,8 @@ served over https (browsers count only localhost as secure over plain http).
 - **See the map** (#174). A button in Drive a robot shows MAP15 from above: its walls, its door, the paths between rooms a player can take,
   and where the weapons, ammo, health, armour and starts are. It is `wadmap.py svg`'s own drawing (the same file as
   `docs/images/map15-graph.svg`, checked byte for byte), served by the page itself as a static picture: no script in it, nothing from the
-  host. The driven robot's own position on it comes with where am I (#177).
+  host. While you drive, an orange arrow is your robot: its own game's
+  readout, brought back twice a second on the channel that takes the keys (#177), kept 5 s in memory, told to that driver alone.
 - **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`) through **one long-lived channel
   per driven robot** (#172: one `kubectl exec -i` that stays open, a line of JSON on its stdin per held set, never in a command line; an
   exec per change cost 0.7-1.2 s on the week demo), again every half second while held. A channel that broke is opened again. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision

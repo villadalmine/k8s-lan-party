@@ -11,7 +11,7 @@ fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=:99 SDL_AUDIODRIVER=dummy HOME=/tmp
-mkdir -p "$OUT"; rm -f "$OUT"/* /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
+mkdir -p "$OUT"; rm -f "$OUT"/* /tmp/where.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
 IP=$(getent ahostsv4 "$HOSTNAME_ARG" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOSTNAME_ARG"
 echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
 Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
@@ -19,10 +19,21 @@ sleep 2
 cd /opt/odamex || exit 4
 # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
 # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
+# TEAM=blue|red (#133, a team match): its side; teammates drawn in magenta and foes in the default green (each player's own choice in
+# Odamex, what brain.py tells apart), and the robot's calls on the team chat, a key each (brain.py: CALLS)
+TEAMARGS=()
+case "${TEAM:-}" in
+  "") ;;
+  blue|red) TEAMARGS=(+cl_team "$TEAM" +r_forceteamcolor 1 +r_teamcolor "ff 00 ff" +r_forceenemycolor 1 +r_enemycolor "40 cf 00"
+                      +bind f9 "say_team enemy here" +bind f10 "say_team need help") ;;
+  *) echo "client $NAME: TEAM is blue or red" >&2; exit 4 ;;
+esac
+# idmypos (#177): Odamex's own readout of where its player stands and faces, an option any player can turn on; brain.py reads it in the
+# game's log. show_messages 0 keeps it (and every notice) off the robot's screen, which its brain looks at; the log has them all.
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
-cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; }
+cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/where.json; }
 t=0
 until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
   sleep 1; t=$((t + 1))
@@ -33,7 +44,7 @@ sleep 1
 # leave spectator mode: F8 is bound to `join`, pressed until the server says this player joined (a second press changes nothing). Typed once
 # into the console, a lost key left a robot watching its whole session
 t=0
-until joined.py "$NAME" "$LOG"; do
+until SHOWN=$(joined.py "$NAME" "$LOG"); do
   if [ "$t" -ge 15 ]; then echo "client $NAME: connected, but the server did not let it into the game"; cleanup; exit 3; fi
   key F8; sleep 1; t=$((t + 1))
 done
@@ -44,7 +55,7 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --seconds "$SECS")"
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done

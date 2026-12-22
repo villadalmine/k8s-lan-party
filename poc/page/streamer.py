@@ -42,6 +42,7 @@ DRIVE_PULL = 0.5        # a page that does not hold the pull (no `version` in it
 DRIVE_WAIT_IDLE = 8.0   # #172: the page holds the pull open until the keys change, or this long (under Caddy's 15 s answer timeout)
 DRIVE_GAP = 0.3         # #172: at least this between two pulls even from a holding page (its limit: 4 pulls a second)
 DRIVE_WAIT_HELD = 0.5   # while keys are held the pull comes back this often anyway: the robot's file is refreshed (fresh = 1.5 s)
+DRIVE_WAIT_DRIVEN = 1.0  # #177: driven with no key held: the driver's map still follows the robot
 DRIVE_CHECK = 2.0       # while someone drives, panic and the house's state are read this often (not every --check)
 LIVE_OFF = "live.off"   # the live switch, in the state directory (not under house/: it outlives `house down`)
 REFUSED = 4
@@ -81,16 +82,42 @@ def views_of(items: list) -> list[tuple[int, str, str]]:
 
 class KeyChannel:
     """#172: one long-lived `kubectl exec -i` into a robot's pod. Each line written on its stdin is one held set (JSON); the pod's shell
-    writes it to /tmp/drive (a new file, renamed: the brain never reads half of it). The JSON goes on stdin, never in a command line."""
+    writes it to /tmp/drive (a new file, renamed: the brain never reads half of it). The JSON goes on stdin, never in a command line.
+    #177: the same channel brings back where the robot is (/tmp/where.json, written by its brain), a line every half second: no exec more.
+    A file older than 3 s is not sent: a session that ended or a game that stopped has no place."""
 
-    SCRIPT = 'while IFS= read -r l; do printf "%s\\n" "$l" > /tmp/drive.new && mv /tmp/drive.new /tmp/drive; done'
+    SCRIPT = '(while :; do [ -z "$(find /tmp/where.json -newermt "-3 seconds" 2>/dev/null)" ] || cat /tmp/where.json 2>/dev/null; echo || exit; sleep 0.5; done) & w=$!; trap "kill $w" EXIT; ' \
+             'while IFS= read -r l; do printf "%s\\n" "$l" > /tmp/drive.new && mv /tmp/drive.new /tmp/drive; done'
 
-    def __init__(self, kc: str, pod: str, popen=subprocess.Popen):
+    def __init__(self, kc: str, pod: str, popen=subprocess.Popen, clock=time.monotonic):
+        self.clock, self.said = clock, None   # (when, the thousandths of the map's picture across and down, the heading)
         try:
             self.p = popen([kc, "exec", "-i", "-n", HOUSE, pod, "--", "sh", "-c", self.SCRIPT], stdin=subprocess.PIPE,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         except OSError:
             self.p = None
+        if getattr(self.p, "stdout", None) is not None:
+            threading.Thread(target=self._read, args=(self.p.stdout,), daemon=True).start()
+
+    def _read(self, out) -> None:
+        try:
+            for line in out:
+                if not line.strip():
+                    continue
+                try:
+                    w = json.loads(line[:500])
+                    now, at = self.clock(), tuple(int(w[k]) for k in ("px", "py", "deg"))
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if 0 <= at[0] <= 1000 and 0 <= at[1] <= 1000 and 0 <= at[2] < 360:
+                    self.said = (now, *at)
+        except (OSError, ValueError):   # the channel was closed
+            pass
+
+    def where(self) -> tuple | None:
+        """The robot's place on the map's picture and its heading, when it said so in the last 3 seconds."""
+        s = self.said
+        return s[1:] if s is not None and self.clock() - s[0] <= 3 else None
 
     def alive(self) -> bool:
         return self.p is not None and self.p.poll() is None
@@ -282,9 +309,14 @@ class Streamer:
         path = f"/api/v1/live/drive/state?open={1 if open_ else 0}"
         if open_ and self.drive_holds and self.drive_version is not None:   # #172: held until the keys change
             with self.hand_lock:
-                held = any(k for k, _ in self.driven.values())
-            wait = DRIVE_WAIT_HELD if held else DRIVE_WAIT_IDLE
+                held, driven = any(k for k, _ in self.driven.values()), bool(self.driven)
+            wait = DRIVE_WAIT_HELD if held else DRIVE_WAIT_DRIVEN if driven else DRIVE_WAIT_IDLE
             path += f"&wait={wait:g}&since={self.drive_version}"
+        if open_:   # #177: where each driven robot is, on the same pull
+            with self.hand_lock:
+                at = {r: self.channels[r].where() for r in self.driven if r in self.channels}
+            said = ";".join(f"{r}:{w[0]},{w[1]},{w[2]}" for r, w in sorted(at.items()) if w)
+            path += f"&at={said}" if said else ""
         code, body = self.get(path)
         if code == 401:
             raise Stop("the page refused the stream token")

@@ -60,10 +60,11 @@ def affinity() -> dict:
 # the house (docs/LIVE-PAGE.md): its server, two robots and a spectator for each (#120); a ConfigMap per player it offers
 HOUSE_QUOTA = {"cpu_millis": 3000, "pods": 10, "memory_mib": 2560, "storage_mib": 5120, "configmaps": 60}   # room for a restart's overlap
 # limits, not use: server 300m, two robots 400m each, four spectators (two robots', two players', #120) 300m each = 2300m and 2048 MiB;
+TEAM_ROBOTS = {"cpu_millis": 800, "pods": 2, "memory_mib": 768, "storage_mib": 1024}   # #133: a team match's two robots more, their limits
 # measured: docs/CAPACITY.md
 
 
-def manifests(cfg: dict, house: bool = False) -> dict:
+def manifests(cfg: dict, house: bool = False, team: bool = False) -> dict:
     """A player's namespace objects without the player: no ServiceAccount, Role or binding; the watcher's own quota numbers. With
     house: the house match's namespace (docs/LIVE-PAGE.md L1), `house`, labelled edge-mesh/house=host and, for the same guard (own node,
     never the control plane: poc/watcher-policy.yaml), edge-mesh/watcher=host; its quota is house_quota_* of pool.yaml."""
@@ -74,6 +75,8 @@ def manifests(cfg: dict, house: bool = False) -> dict:
             q[f"quota_{key}"] = cfg[f"{prefix}{key}"]
         elif house:
             q[f"quota_{key}"] = HOUSE_QUOTA[key]
+        if house and team and key in TEAM_ROBOTS:
+            q[f"quota_{key}"] = int(q[f"quota_{key}"]) + TEAM_ROBOTS[key]
     name, labels = ("house", {WATCHER_LABEL: "host", HOUSE_LABEL: "host"}) if house else (WATCHER, {WATCHER_LABEL: "host"})
     keep = {"Namespace", "ResourceQuota", "NetworkPolicy", "LimitRange"}
     items = []
@@ -296,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pod", default="")
     ap.add_argument("--token-file", default="")
     ap.add_argument("--house", action="store_true", help="manifests: the house match's namespace (docs/LIVE-PAGE.md) instead of watch-host")
+    ap.add_argument("--team", action="store_true", help="manifests --house: room for a team match's two robots more (#133)")
     ap.add_argument("--namespace", default=WATCHER, help="frame: watch-host (default) or house")
     a = ap.parse_args(argv)
     if a.cmd == "status":
@@ -314,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             f.close()
         return 0
     if a.cmd == "manifests":
-        print(json.dumps(manifests(load_config(a.config), a.house), indent=1, sort_keys=True))
+        print(json.dumps(manifests(load_config(a.config), a.house, a.team), indent=1, sort_keys=True))
         return 0
     if a.cmd == "affinity":
         print(json.dumps(affinity(), sort_keys=True))

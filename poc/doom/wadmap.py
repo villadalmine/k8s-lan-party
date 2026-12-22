@@ -44,6 +44,7 @@ REMOTE_DOORS = {2, 4, 16, 29, 46, 61, 63, 76, 86, 90, 99, 103, 105, 106, 108, 10
 DOORS = MANUAL_DOORS | REMOTE_DOORS
 LIFTS = {10, 21, 53, 62, 87, 88, 120, 121, 122, 123}
 IMPASSABLE = 0x0001
+PAD = 64   # the picture's margin, map units
 
 
 class WadError(Exception):
@@ -259,11 +260,18 @@ class Map:
                 "deathmatch_starts": len(starts), "starts_reachable_from_the_first": sum(1 for s in starts if s in from_first)}
 
     # --- a picture ----------------------------------------------------------------------------------------------------------------
+    def on_picture(self, x: float, y: float) -> tuple[int, int]:
+        """#177: a point of the map as thousandths of svg()'s width and height, from its top left: what a page needs to put a dot on it."""
+        xs, ys = [v[0] for v in self.vertexes], [v[1] for v in self.vertexes]
+        w, h = max(xs) - min(xs) + 2 * PAD, max(ys) - min(ys) + 2 * PAD
+        px, py = (x - min(xs) + PAD) / w, (max(ys) - y + PAD) / h
+        return round(1000 * min(1, max(0, px))), round(1000 * min(1, max(0, py)))
+
     def svg(self) -> str:
         xs = [v[0] for v in self.vertexes]
         ys = [v[1] for v in self.vertexes]
         x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
-        pad = 64
+        pad = PAD
         tr = lambda x, y: (x - x0 + pad, (y0 + h) - y + pad)  # noqa: E731   (Doom's y grows up, SVG's grows down)
         out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w + 2 * pad} {h + 2 * pad}" role="img" '
                f'aria-label="{self.name}: walls, the navigation graph, items and starts">',
