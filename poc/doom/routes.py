@@ -151,7 +151,7 @@ class Grid:
                 continue
             t = ((x1 - x) * (y2 - y1) - (y1 - y) * (x2 - x1)) / across
             if 0 <= t <= reach and 0 <= ((x1 - x) * dy - (y1 - y) * dx) / across <= 1:
-                out.append((t, ln["back"], ln["front"]) if across < 0 else (t, ln["front"], ln["back"]))   # the front is on a line's right
+                out.append((t, ln["front"], ln["back"]) if across < 0 else (t, ln["back"], ln["front"]))   # the front is on a line's right
         return sorted(out, key=lambda c: c[0])
 
     def stops(self, x: float, y: float, deg: float, reach: float) -> bool:
