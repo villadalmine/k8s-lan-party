@@ -2,11 +2,14 @@
 """poc/doom/client.sh, how a robot gets into the game, with fakes for the X server, the game and the keyboard."""
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "doom"))
+import joined  # noqa: E402
 
 
 class Client(unittest.TestCase):
@@ -24,13 +27,15 @@ class Client(unittest.TestCase):
             "bin/xdotool": f'[ "$1 $2" = "keydown F8" ] || exit 0\n'
                            f"echo x >>{d}/presses; [ $(wc -l <{d}/presses) -ne {heard_at} ] || echo '{says}' >>{log}",
             "bin/python3": "echo brain: played",
+            "bin/joined.py": f"exec {sys.executable} {HERE / 'doom/joined.py'} \"$@\"",
         }
-        for name, body in fakes.items():
-            (d / name).write_text("#!/bin/bash\n" + body + "\n")
-            (d / name).chmod(0o755)
+        for path, body in fakes.items():
+            (d / path).write_text("#!/bin/bash\n" + body + "\n")
+            (d / path).chmod(0o755)
         script = (HERE / "doom/client.sh").read_text().replace("/tmp/", f"{d}/").replace("/opt/odamex", str(d / "odamex"))
         r = subprocess.run(["bash", "-c", script, "client.sh", "127.0.0.1", "10666", "1", name], capture_output=True, text=True, timeout=60,
                            env={**os.environ, "PATH": f"{d}/bin:{os.environ['PATH']}", "OUT": str(d / "out")})
+        self.assertIn(f"client {name}: connecting", r.stdout)
         presses = d / "presses"
         return r.returncode, r.stdout, len(presses.read_text().splitlines()) if presses.exists() else 0
 
@@ -51,10 +56,29 @@ class Client(unittest.TestCase):
         for name, given in (("alexander-the-great", "alexander-the-g"), ("abcdefghijklmno", "abcdefghijklmn2")):
             self.assertEqual(self.play(2, f"{given} joined the game.", name, given)[::2], (0, 2), given)
 
-    def test_a_players_stream_does_not_wait_for_the_join(self):
+    def test_its_own_join_is_never_another_players(self):
+        def log(connected, *after):
+            return "\n".join([f"{x} has connected." for x in connected] + ["Welcome to Odamex", *after]) + "\n"
+        yes = [("robot-a", ["robot-b", "robot-a"], "robot-a joined the game."), ("ana", ["ana2", "ana"], "ana joined the game."),
+               ("ana", ["ana", "ana2"], "ana joined the game."), ("ana", ["ana2"], "ana2 joined the game on the RED team."),
+               ("ana2", ["ana22"], "ana22 joined the game."), ("alexander-the-great", ["alexander-the-g"], "alexander-the-g joined the game."),
+               ("abcdefghijklmno", ["abcdefghijklmn2"], "abcdefghijklmn2 joined the game.")]
+        no = [("robot-a", ["robot-b", "robot-a"], "robot-b joined the game."), ("robot-a", ["robot-b"], "robot-b joined the game."),
+              ("ana", ["ana2", "ana"], "ana2 joined the game."), ("ana", ["ana"], "ana2 joined the game."),
+              ("ana", ["ana"], "<CHAT> x: ana joined the game."), ("ana", ["ana"], "ana2 has connected."), ("ana", [], "ana joined the game.")]
+        for want, cases in ((True, yes), (False, no)):
+            for name, connected, line in cases:
+                self.assertEqual(joined.joined(log(connected, line), name), want, (name, connected, line))
+
+    def test_a_players_stream_does_not_wait_for_the_join_nor_a_failed_press_end_it(self):
         text = (HERE / "doom/play-client.sh").read_text()
-        self.assertRegex(text, r"until joined .*done \) &")
-        self.assertIn("joined() {" + (HERE / "doom/client.sh").read_text().split("joined() {")[1].split('"$LOG"')[0], text, "the same rule in both")
+        self.assertLess(text.index("until joined.py"), text.index("watch_stream.py & STREAM"))
+        self.assertRegex(text, r'joined the game" \) &')
+        self.assertIn("key F8 || true", text)
+
+    def test_the_image_has_it_and_its_hash_counts_it(self):
+        for f in ("Containerfile", "build.sh"):
+            self.assertEqual((HERE / "doom" / f).read_text().count("joined.py"), 2, f)
 
 
 if __name__ == "__main__":
