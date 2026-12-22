@@ -490,8 +490,8 @@ brains() { # #121: both brains run as asked, robot-a reads its own screen, each 
   frags() { house_log | grep -v '<CHAT>' | grep -cE "(^| )$1's |by $1\.\$"; }
   cpu() { HouseK exec "$1" -- sh -c 'grep -E "^(usage|throttled)_usec" /sys/fs/cgroup/cpu.stat' | awk '{printf "%s ", $2}'; }
   restarts() { HouseK get pod doom-bot-a doom-bot-b -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}'; }
-  [ "$HOUSE_BRAIN_A" != reflex ] || HouseK exec doom-bot-a -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm' ||
-    { echo "robot-a's brain is reflex but nothing reads its screen (no ffmpeg in its pod)"; return 1; }
+  [ "$HOUSE_BRAIN_A" != reflex ] || wait_for 90 sees doom-bot-a ||
+    { echo "robot-a's brain is reflex but nothing reads its screen (no fresh reading in its pod)"; return 1; }
   a0=$(frags robot-a); b0=$(frags robot-b); s1="$(cpu doom-bot-a)| $(cpu doom-bot-b)"; n1=$(restarts)
   sleep "$secs"
   a1=$(frags robot-a); b1=$(frags robot-b); s2="$(cpu doom-bot-a)| $(cpu doom-bot-b)"; n2=$(restarts)
@@ -641,6 +641,9 @@ print(f"nobody drives: the session ended {time.monotonic() - end:.0f} s past its
 PYEOF
   ); rc=$?; printf '%s\n' "$out" | told host "robot-a's session, its time up while driven (#186)"
   return $rc; }
+sees() { # a robot's brain looks at its own screen: its latest reading (/tmp/perception.json, written once a second) is fresh (#188: no ffmpeg any more)
+  HouseK exec "$1" -- python3 -c 'import os, time; raise SystemExit(time.time() - os.stat("/tmp/perception.json").st_mtime > 5)' >/dev/null 2>&1; }
+named() { HouseK exec "doom-bot-$1" -- joined.py "robot-$1" 2>/dev/null; } # #196: the name the server gave robot-<letter> (robot-b3 while an old robot-b is still there)
 bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) with one verb; only robot-b starts again, and its pod runs the new
   # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
   say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
@@ -652,7 +655,7 @@ bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) wit
   [ "$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}')" = "$a0" ] || { echo "robot-a was restarted too"; return 1; }
   [ "$(HouseK get pod doom-bot-b -o jsonpath='{.metadata.uid}')" != "$b0" ] || { echo "robot-b was not restarted"; return 1; }
   HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=reflex' || { echo "robot-b's pod does not run reflex"; return 1; }
-  wait_for 60 sh -c "\"$POC/kc\" exec -n house doom-bot-b -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm'" || { echo "nothing reads robot-b's screen"; return 1; }
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
   env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots 2>/dev/null | told host "mesh host bots"
   j=$(env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
 r = {x["robot"]: x for x in json.load(sys.stdin)}
@@ -685,15 +688,17 @@ tactics() { # #132: robot-b plays tactical (a state machine on its screen and it
   printf '%s\n' "$o" | grep -q "robot-b starts again with tactical" || return 1
   HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
   HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=tactical' || { echo "robot-b's pod does not run tactical"; return 1; }
-  wait_for 60 sh -c "\"$POC/kc\" exec -n house doom-bot-b -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm'" || { echo "nothing reads robot-b's screen"; return 1; }
-  t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
+  wait_for 90 named b >/dev/null && wait_for 90 named a >/dev/null || { echo "a robot is not in the game"; return 1; }
+  local na nb; na=$(named a) nb=$(named b); t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300; na="$na,$(named a)" nb="$nb,$(named b)"
   log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
   o=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || o='{}'
   local out rc; out=$(printf '%s' "$log" | python3 -c 'import json,sys
 sys.path.insert(0, sys.argv[1]); import brains
 log = sys.stdin.read(); seen = json.loads(sys.argv[2] or "{}")
-a, b = brains.stood_back(log, "robot-a"), brains.stood_back(log, "robot-b")
-fa, fb = brains.score(log, "robot-a"), brains.score(log, "robot-b")
+fa, fb = brains.tally(log, sys.argv[3]), brains.tally(log, sys.argv[4])
+a, b = fa[2], fb[2]
+print(f"the server calls them {sys.argv[3]} and {sys.argv[4]} (at the start, at the end)")
 print(f"over 5 minutes, the server'"'"'s own obituaries: robot-a (reflex) {fa[0]} frags, {fa[1]} deaths, {a} rocket suicides; "
       f"robot-b (tactical) {fb[0]} frags, {fb[1]} deaths, {b} rocket suicides")
 counts, mind = seen.get("counts") or {}, seen.get("brain") or {}
@@ -702,8 +707,23 @@ reads = counts.get("reads", 0)
 aims, searches, walls = mind.get("aims", 0), mind.get("searches", 0), mind.get("walls", 0)
 plays = aims + searches   # #183: it plays (meets the other robot), not only stays alive
 print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
-sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 else 1)' "$POC" "$o"); rc=$?
+goals, reached = mind.get("goals", 0), mind.get("reached", 0)   # #189: it goes for things by the map, and gets there
+print(f"tactical goes for things by the map: {goals} goals, {reached} reached, {mind.get('"'"'chases'"'"', 0)} chases, stuck {mind.get('"'"'stuck'"'"', 0)} times")
+sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached * 2 >= goals else 1)' "$POC" "$o" "$na" "$nb"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
+difficulty() { # #190: the host makes robot-b easier with one verb: only robot-b starts again, its brain says easy, and mesh host bots says so
+  say host "a rival that always wins is no fun: the host sets robot-b to easy (it reacts later and aims worse; its health and damage are everybody's)"
+  local a0 o j; a0=$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}') || return 1
+  if "$MESH" host bot-profile robot-b tactical god >/dev/null 2>&1; then echo "a difficulty that is not one was taken"; return 1; fi
+  o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b tactical easy 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b tactical easy"
+  printf '%s\n' "$o" | grep -q "robot-b starts again with tactical:easy" || return 1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
+  [ "$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}')" = "$a0" ] || { echo "robot-a was restarted too"; return 1; }
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
+  HouseK exec doom-bot-b -- sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\0" " "' | grep -q -- '--profile tactical .*--skill easy' || { echo "robot-b's brain does not run easy"; return 1; }
+  j=$(env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
+b = {x["robot"]: x for x in json.load(sys.stdin)}["robot-b"]
+sys.exit(0 if (b["profile"], b["runs"], b["pod"]) == ("tactical:easy", "tactical:easy", "running") else 1)' || { echo "mesh host bots: $j"; return 1; }; }
 where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving
   say host "where am I: robot-a's own game says where it stands and faces; its brain finds the room on the map it read from the WAD"
   local o rc=1 i; for i in 1 2; do   # twice: a session may end and the next begin right then (about 17 s without a game)
@@ -727,17 +747,19 @@ team_match() { # #133: the house's match becomes a team match: robot-a and robot
   printf '%s\n' "$o" | grep -q "a team match" || return 1
   for r in "robot-a joined the game on the BLUE" "robot-b joined the game on the BLUE" "robot-c joined the game on the RED" "robot-d joined the game on the RED"; do
     wait_for 240 house_says "$r" || { echo "not seen in the server's log: $r"; HouseK get pods; return 1; }; done
+  local names=() i=0; for r in a b c d; do wait_for 90 named "$r" >/dev/null || { echo "robot-$r is not in the game"; return 1; }; names+=("$(named "$r")"); done
   t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
+  for r in a b c d; do names[i]="${names[i]},$(named "$r")"; i=$((i+1)); done   # #196: a session that ended meanwhile may have another name
   log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
   a=$(HouseK exec doom-bot-a -- cat /tmp/perception.json 2>/dev/null) || a='{}'; b=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || b='{}'
   out=$(printf '%s' "$log" | python3 -c 'import json,sys
 sys.path.insert(0, sys.argv[1]); import brains
 log = sys.stdin.read(); minds = [json.loads(x or "{}").get("brain") or {} for x in sys.argv[2:4]]
-rows = [(r, *brains.score(log, r), brains.team_kills(log, r)) for r in ("robot-a", "robot-b", "robot-c", "robot-d")]
+rows = [(n.split(",")[0], *(brains.tally(log, n)[i] for i in (0, 1, 3))) for n in sys.argv[4:8]]
 for r, f, d, t in rows: print(f"{r}: {f} frags, {d} deaths, {t} teammates killed")
 s = {k: sum(m.get(k, 0) for m in minds) for k in ("aims", "searches", "spared", "follows", "calls", "heard")}
 print("robot-a and robot-b, the brain itself: " + ", ".join(f"{v} {k}" for k, v in s.items()))
-sys.exit(0 if rows[0][3] + rows[1][3] == 0 and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b"); rc=$?
+sys.exit(0 if rows[0][3] + rows[1][3] == 0 and s["aims"] > 0 and s["calls"] > 0 and s["heard"] > 0 else 1)' "$POC" "$a" "$b" "${names[@]}"); rc=$?
   printf '%s\n' "$out" | told host "the team match, judged by the server's own obituaries (never an input to a brain)"
   "$MESH" host house mode dm >/dev/null && "$MESH" host house stop >/dev/null && "$MESH" host house start >/dev/null || return 1
   [ -z "$(HouseK get pod doom-bot-c doom-bot-d --ignore-not-found -o name)" ] || { echo "the other side's robots stayed in the deathmatch"; return 1; }
@@ -774,18 +796,26 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   echo "house frames: $(wc -c <"$OUTD/house1.jpg") and $(wc -c <"$OUTD/house2.jpg") bytes"
   # #120: a second spectator follows robot-b under its own in-game name (watch-host-b), and Odamex says whom it follows
   wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
-    house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " &&
-    HouseK exec doom-watch-house-b -- grep -q "Following player 'robot-b'" /tmp/.odamex/odamex.log || return 1
+    house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " || return 1
+  # its player's status bar is on its screen: Odamex saying "Following player" is not enough, nor a view that changes. At an upgrade one of
+  # two said so and stayed on a fixed spot, where a lamp blinks
+  follows() { HouseK exec "$1" -- python3 /usr/local/bin/perception.py frame --display :99 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["statusbar"] else 1)' 2>/dev/null; }
+  # settled <pod> <robot> <its own name>: this connection follows the robot, the server announced it, and no join since asks for another
+  # (a spectator connects again when its robot first joins, which can take several tries: its log starts anew each time)
+  settled() { HouseK exec "$1" -- cat /tmp/.odamex/odamex.log 2>/dev/null | awk -v f="Following player '$2'" -v j="$2 joined the game" -v c="$3 has connected" \
+    'index($0, f) == 1 {ok=1; seen=0} index($0, c) == 1 {seen=1} index($0, j) == 1 {ok=0} END{exit !(ok && seen)}' && follows "$1"; }
+  wait_for 150 settled doom-watch-house robot-a watch-host || { echo "doom-watch-house does not follow robot-a: a fixed spot"; return 1; }
+  wait_for 150 settled doom-watch-house-b robot-b watch-host-b || { echo "doom-watch-house-b does not follow robot-b: a fixed spot"; return 1; }
   # #120: robot-a leaves and joins again (as it does every 10 minutes); the spectator follows it again, its frames keep changing
   # Removing the pod does not take robot-a out of the game at once: the server holds a silent client for 65 s (odasrv 12.3.0), and a
   # robot that connects meanwhile is renamed robot-a2. So the new robot starts once the server said robot-a timed out.
-  local joins conns; joins=$(house_log | grep -c "robot-a joined the game"); conns=$(house_log | grep -c "watch-host has connected")
+  local joins conns again; again=$(HouseK logs doom-watch-house 2>/dev/null | grep -c "connecting again to follow"); joins=$(house_log | grep -c "robot-a joined the game"); conns=$(house_log | grep -c "watch-host has connected")
   gone() { house_log | grep -q "robot-a timed out\|robot-a disconnected"; }
   rejoined() { [ "$(house_log | grep -c "robot-a joined the game")" -gt "$joins" ]; }
-  refollowed() { HouseK logs doom-watch-house 2>/dev/null | grep -q "robot-a joined again; connecting again to follow" &&
+  refollowed() { [ "$(HouseK logs doom-watch-house 2>/dev/null | grep -c "robot-a joined the game; connecting again to follow")" -gt "$again" ] &&
     [ "$(house_log | grep -c "watch-host has connected")" -gt "$conns" ]; }
   HouseK delete pod doom-bot-a --wait=true --timeout=90s >/dev/null && wait_for 120 gone && "$MESH" host house start >/dev/null &&
-    wait_for 180 rejoined && ! house_log | grep -q "robot-a2" && wait_for 90 refollowed && sleep 5 && "$MESH" host house frame >"$OUTD/house3.jpg" && sleep 2 &&
+    wait_for 180 rejoined && ! house_log | grep -q "robot-a2" && wait_for 90 refollowed && wait_for 150 settled doom-watch-house robot-a watch-host && "$MESH" host house frame >"$OUTD/house3.jpg" && sleep 2 &&
     "$MESH" host house frame >"$OUTD/house4.jpg" && ! cmp -s "$OUTD/house3.jpg" "$OUTD/house4.jpg" &&
     [ "$(HouseK get pod doom-watch-house -o jsonpath='{.status.containerStatuses[0].restartCount}')" = 0 ] &&
     echo "robot-a joined again: the spectator connected again and follows it, without a restart; its frames change" || return 1
@@ -1089,6 +1119,7 @@ step DM47 "#130: inside robot-a's pod, its status bar read from its own screen w
 step DM48 "#132: robot-b plays tactical (a state machine on its screen and its status bar, the weapon by a score, never a rocket at a wall) against robot-a on reflex for 5 minutes; it reads its status bar, and by the server's own obituaries it kills itself with its own rockets no more often than reflex (one unlucky splash allowed); both robots' counts are shown" dumped tactics
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
+step DM52 "#190: the host sets robot-b to easy with mesh host bot-profile robot-b tactical easy: only robot-b starts again, its brain runs with that difficulty, mesh host bots says so; a difficulty that is not one is refused" dumped difficulty
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session

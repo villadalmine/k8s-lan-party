@@ -25,3 +25,6 @@ naming a `freedm.wad`, the test checks this file is that WAD's.
 
 The values the test expects of the recorded frames were read by eye from the pictures: `a3`, `a4`: ammo 40, health 100 %, frags 0,
 armour 0 %; `a6`, `a8`: ammo 40, health 55 %, frags 1, armour 0 %; all four: bullets 50/200, shells 40/50, rockets 0/50, cells 0/300.
+
+`foe-far`, `foe-body` (#188): from a local deathmatch of two robots, foes drawn in magenta: one standing down the corridor, and one dead on
+the floor, which keeps its colour (`poc/test_aim.py`).

@@ -139,7 +139,7 @@ reconcile's output, and the views follow v0.9's rule. Enforcement is at the next
 ## The robots' brains (#121)
 
 The house's two robots play with a **brain**: `poc/doom/brain.py`, in the Doom image, one loop per robot. Each tick (5 a second) it reads a
-frame of the robot's own screen (ffmpeg from its Xvfb, 320x200, never sent anywhere), decides, and presses keys (xdotool). It is the first
+frame of the robot's own screen (its Xvfb's own memory file, 320x200, never sent anywhere), decides, and presses keys (xdotool). It is the first
 rung of the robot brains ladder (#128): every later level changes only its decision.
 
 | Brain | What it does |
@@ -162,14 +162,17 @@ that would need a GPU is refused). The host changes a robot's brain without edit
 ```bash
 ./mesh host bots                         # ROBOT PROFILE LEVEL POD RUNS NOW F/D LOG F/D FROM
 ./mesh host bot-profile robot-b reflex   # kept in the game's state; only robot-b starts again with it, robot-a plays on
+./mesh host bot-profile robot-a tactical easy   # and how hard it plays (#190): easy, normal or hard (not said: hard)
 ```
 
 The effective profile is `HOUSE_BRAIN_A` / `HOUSE_BRAIN_B` when set at `mesh host house start` (the lab uses them), else the host's
 choice, else the file's. The host console has the same: `GET /api/v1/bots` and the verb `bot-profile` (a click to confirm); the public
-panel shows only counts: `house_robots` and `house_robots_seeing` (those whose brain reads its own screen). `NOW F/D` is the current
+panel shows only counts: `house_robots`, `house_robots_seeing` (those whose brain reads its own screen) and `house_robots_easier` (those
+set to play easy or normal). Difficulty is for the brains that aim (`tactical`, `team`): how soon the robot reacts to a foe, how exact its
+aim is, and whether it goes after one it lost. Never its health or damage: every robot plays by the same rules. `NOW F/D` is the current
 session's frags and deaths, the server's own count (its playerlist); `LOG F/D` counts the obituaries in the server log's last 2 MB.
 The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
-of Python, and its frames come from one ffmpeg per robot. What it does is in the robot's log, one line per 10-minute session
+of Python, and its frames are read from its virtual screen's own memory file (#188; ffmpeg only if that file is missing). What it does is in the robot's log, one line per 10-minute session
 (`brain reflex: 3000 frames (0 dropped), 41 walls, 12 aims, 3 hits, 0 ticks driven; perceived 600 times (12 ms each): 2 frags, 1 self-kills, ...`;
 tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
 A session does not end under its driver (#186): its time up, it goes on until no key came for a minute (the page ends an idle drive then

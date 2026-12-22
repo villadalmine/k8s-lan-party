@@ -81,7 +81,7 @@ class WatchClientFollowsAgain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out, runs = self.run_client(Path(d), 8, SCENARIO="back")
             self.assertEqual(runs, 2, out)
-            self.assertIn("robot-a joined again; connecting again to follow", out)
+            self.assertIn("connecting again to follow", out)
             # every run follows the same player, by the command line only (no keyboard)
             args = (Path(d) / "args").read_text().splitlines()
             self.assertTrue(len(args) == 2 and all("+spy robot-a" in a and "+vid_maxfps 35" in a and "-connect doom.house.svc.cluster.local:10666" in a for a in args), args)
@@ -105,20 +105,20 @@ class WatchClientFollowsAgain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out, runs = self.run_client(Path(d), 8, SCENARIO="timeout")
             self.assertEqual(runs, 2, out)
-            self.assertIn("robot-a joined again", out)
+            self.assertIn("robot-a joined the game; connecting again", out)
 
-    def test_a_first_join_is_not_a_return(self):
-        # Odamex says "Following player" before the target is in the game; +spy follows it when it first joins (DM34 takes frames then)
+    def test_a_first_join_connects_again_too(self):
+        # Odamex says "Following player" before the target is in the game, and does not always follow it when it first joins
         with tempfile.TemporaryDirectory() as d:
             out, runs = self.run_client(Path(d), 6, SCENARIO="first")
-            self.assertEqual(runs, 1, out)
-            self.assertNotIn("joined again", out)
+            self.assertEqual(runs, 2, out)
+            self.assertIn("connecting again to follow", out)
 
     def test_another_players_return_is_not_followed(self):
         with tempfile.TemporaryDirectory() as d:
             out, runs = self.run_client(Path(d), 6, SCENARIO="other")
             self.assertEqual(runs, 1, out)
-            self.assertNotIn("joined again", out)
+            self.assertNotIn("connecting again", out)
 
     def test_a_failed_reconnect_is_tried_again_not_the_end(self):
         with tempfile.TemporaryDirectory() as d:
