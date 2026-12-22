@@ -199,12 +199,12 @@ class House(unittest.TestCase):
     def test_a_team_match_plays_team_unless_the_host_chose(self):
         st = Path(tempfile.mkdtemp())
         cfg = brains.load(HERE / "brains.yaml")
-        self.assertEqual(brains.effective(cfg, st, {})["robot-a"][0], "reflex")
+        self.assertEqual(brains.effective(cfg, st, {})["robot-a"][0], "tactical:normal")
         (st / "house").mkdir()
         (st / "house" / "mode").write_text("team\n")
         (st / "house" / "brains.json").write_text(json.dumps({"robot-b": "tactical"}))
         self.assertEqual({r: p for r, (p, _) in brains.effective(cfg, st, {}).items()}, {"robot-a": "team", "robot-b": "tactical"})
-        self.assertEqual(brains.effective(cfg, st, {}, match="dm")["robot-a"][0], "reflex", "the match that runs wins over the next one's mode")
+        self.assertEqual(brains.effective(cfg, st, {}, match="dm")["robot-a"][0], "tactical:normal", "the match that runs wins over the next one's mode")
 
     def test_a_team_match_has_room_for_two_robots_more_and_a_deathmatch_the_same_quota_as_before(self):
         import watcher

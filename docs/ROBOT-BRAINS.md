@@ -162,7 +162,7 @@ Measured on 2026-12-22 on `a3ad88b`: 12 matches of 180 s a pair, 2 at once on 8 
 | `tactical` | `pattern` | -0.2 | 1.2 | -1.4 ± 0.9 | `pattern` plays better |
 | `team` | `tactical` | 1.1 | 0.4 | +0.7 ± 0.9 | no difference shown (alone, `team` is `tactical`) |
 
-**What it says: no brain beats the oldest one yet.** `pattern` never looks: it turns and walks firing all the time. `reflex` loses to it mostly
+**What it said of v0.14's brains: none beat the oldest one** (v0.15's do: "A real rival", below). `pattern` never looks: it turns and walks firing all the time. `reflex` loses to it mostly
 by its own rockets (1.7 a match). `tactical` cured that (0.3) and still loses: it aims 27 times a match and kills 0.1. It sees the other
 robot and does not hit it. That is the bar for the next steps: aim (#188), items (#189).
 
@@ -208,7 +208,20 @@ Never health or damage: every robot plays by the rules of everybody.
 **Tried and left out.** A second look halfway between two decisions (−0.5 ± 0.9 a match) and a sidestep while fighting (with the second look,
 +0.1 ± 0.6): no difference shown in 12 matches each, so the code is not here.
 
-<!-- RESULTS -->
+**Measured** on 2026-12-22 on `f7323ac`, matches of 180 s, 3 at once on 8 cores:
+
+| First | Second | Matches | Kills a match, first | Kills a match, second | First minus second (score) | Verdict |
+| :- | :- | -: | -: | -: | -: | :- |
+| `tactical` | `pattern` | 24 | 4.4 | 0.6 | +4.1 ± 0.9 | `tactical` plays better |
+| `tactical` | `tactical` of v0.14 | 12 | 4.7 | 0.2 | +4.6 ± 1.1 | the new one plays better |
+| `tactical` hard | `tactical` normal | 12 | 15.1 | 10.5 | +4.6 ± 4.3 | hard plays better, by a wide interval |
+| `tactical` normal | `tactical` easy | 12 | 16.7 | 4.4 | +12.2 ± 3.6 | normal plays better |
+
+In v0.14 `tactical` lost to `pattern` by 1.4. It costs about 100 ms of CPU a second, `pattern` 18. So the house now plays `tactical` on both robots,
+robot-a on `normal` and robot-b on `hard` (`poc/brains.yaml`; the host changes either with `mesh host bot-profile`).
+
+**Limits.** Robots against robots, one on one, on one map. Nobody has yet measured them against people, so whether `normal` is a fair rival for a
+person is a guess.
 
 ## The next levels
 

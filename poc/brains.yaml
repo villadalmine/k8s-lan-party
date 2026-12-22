@@ -14,19 +14,19 @@ profiles:
     decision: pattern       # the fixed turn-and-run patterns a, b, c
   reflex:
     level: 1
-    perception: screen      # its own screen, a few frames a second (ffmpeg from its virtual screen)
+    perception: screen      # its own screen, a few frames a second (from its virtual screen's memory)
     decision: rules         # turn at walls, aim at a player's colour, sidestep when hit, Use to respawn
     fps: 5
   tactical:
     level: 3
     perception: screen-and-status-bar   # its screen as reflex, and its status bar read with the WAD's font (#130)
-    decision: state-machine # explore, fight, search, flee, dead; the weapon by a score; never a rocket at a wall (#132)
+    decision: state-machine # explore, fight, search, flee, dead; the weapon by a score; never a rocket at a wall (#132); items by the map (#189)
     fps: 5
   team:
     level: 3
     perception: screen-and-status-bar   # and its teammates' colour, and what they say on the team chat
     decision: state-machine # tactical, with friends: never fire at or through one, follow, split the map, call (#133)
     fps: 5
-robots:
-  robot-a: reflex
-  robot-b: pattern
+robots:                      # by the benchmark of docs/ROBOT-BRAINS.md "A real rival"
+  robot-a: tactical:normal   # one a person can beat
+  robot-b: tactical          # hard, the best there is

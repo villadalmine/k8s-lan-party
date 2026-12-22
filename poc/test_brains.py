@@ -105,8 +105,8 @@ class Difficulty(unittest.TestCase):
         for bad in ("tactical:god", "tactical:", "pattern:easy", "reflex:hard", "gone:easy", "tactical:easy:easy"):
             with self.assertRaises(brains.BrainsError, msg=bad):
                 brains.set_choice(self.tmp, "robot-a", bad, self.cfg)
-        text = (HERE / "brains.yaml").read_text().replace("robot-b: pattern", "robot-b: tactical:normal")
-        self.assertEqual(brains.effective(brains.validate(brains.parse(text)), None, {})["robot-b"][0], "tactical:normal")
+        got = brains.effective(brains.load(HERE / "brains.yaml"), None, {})   # the file's own robots: one easier, one at its best
+        self.assertEqual((got["robot-a"][0], got["robot-b"][0]), ("tactical:normal", "tactical"))
 
     def test_the_hosts_choice_reaches_the_pod_and_the_status(self):
         brains.set_choice(self.tmp, "robot-a", "tactical:easy", self.cfg)
