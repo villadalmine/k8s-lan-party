@@ -377,13 +377,16 @@ case "$1 ${2:-}" in
     python3 "$POC/brains.py" status --brains "$t/brains.json" --pods "$t/pods.json" --log "$t/server.log" ${json:+--json} --config "$POC/brains.yaml" ;;
   "host bot-profile")   # #129: the host's choice of a robot's brain; that robot alone starts again with it (the other plays on)
     robot="${3:-}"; prof="${4:-}"; [ -n "$robot" ] && [ -n "$prof" ] || usage
+    [ -z "${5:-}" ] || prof="$prof:$5"; prof=${prof%:hard}   # #190: easy, normal or hard (not said: hard)
     python3 "$POC/brains.py" set --state "$STATE" "$robot" "$prof" || exit $?
     pod="doom-bot-${robot#robot-}"; envvar="HOUSE_BRAIN_$(echo "${robot#robot-}" | tr a-z A-Z)"
     [ -z "${!envvar:-}" ] || echo "bots: $envvar=${!envvar} is set here and wins over the host's choice; unset it to play $prof" >&2
     if [ -n "$(k get pod "$pod" -n house --ignore-not-found -o name 2>/dev/null)" ]; then
       k delete pod "$pod" -n house --wait=true --timeout=120s >/dev/null || exit 1
       "$0" host house start >/dev/null || exit 1   # makes only what is missing: this robot, with its new brain
-      runs=$(k get pod "$pod" -n house -o jsonpath='{.spec.containers[0].command[2]}' 2>/dev/null | grep -o 'BRAIN=[a-z]*' | cut -d= -f2)
+      cmd=$(k get pod "$pod" -n house -o jsonpath='{.spec.containers[0].command[2]}' 2>/dev/null)
+      runs=$(printf '%s' "$cmd" | grep -o 'BRAIN=[a-z]*' | cut -d= -f2); skill=$(printf '%s' "$cmd" | grep -o 'SKILL=[a-z]*' | cut -d= -f2)
+      runs="$runs${skill:+:$skill}"
       echo "bots: $robot starts again with ${runs:-?} (only $pod)"
       [ "$runs" = "$prof" ] || exit 4
     else echo "bots: $robot plays $prof when the house starts"; fi ;;

@@ -4,6 +4,8 @@ the file's; a robot's frags and deaths come from the server's obituaries and its
 from __future__ import annotations
 
 import json
+import subprocess
+import re
 import shutil
 import sys
 import tempfile
@@ -87,6 +89,41 @@ class Effective(unittest.TestCase):
         (self.tmp / "house").mkdir(exist_ok=True)
         (self.tmp / "house" / "brains.json").write_text(json.dumps({"robot-a": "gone"}))   # a profile the file no longer has
         self.assertEqual(brains.effective(self.cfg, self.tmp, {})["robot-a"], ("reflex", "brains.yaml"))
+
+
+class Difficulty(unittest.TestCase):
+    """#190: tactical:easy, wherever a profile is named."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="brains-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = brains.load(HERE / "brains.yaml")
+
+    def test_only_a_known_difficulty_of_a_brain_that_aims(self):
+        self.assertEqual(brains.split("tactical:easy", self.cfg["profiles"]), ("tactical", "easy"))
+        self.assertEqual(brains.split("team", self.cfg["profiles"]), ("team", "hard"))
+        for bad in ("tactical:god", "tactical:", "pattern:easy", "reflex:hard", "gone:easy", "tactical:easy:easy"):
+            with self.assertRaises(brains.BrainsError, msg=bad):
+                brains.set_choice(self.tmp, "robot-a", bad, self.cfg)
+        text = (HERE / "brains.yaml").read_text().replace("robot-b: pattern", "robot-b: tactical:normal")
+        self.assertEqual(brains.effective(brains.validate(brains.parse(text)), None, {})["robot-b"][0], "tactical:normal")
+
+    def test_the_hosts_choice_reaches_the_pod_and_the_status(self):
+        brains.set_choice(self.tmp, "robot-a", "tactical:easy", self.cfg)
+        self.assertEqual(brains.effective(self.cfg, self.tmp, {})["robot-a"], ("tactical:easy", "the host's choice"))
+        for choice, runs in {"tactical:easy": "tactical:easy", "tactical:hard": "tactical", "team": "team"}.items():
+            pod = subprocess.run(["bash", str(HERE / "doom" / "pod.sh"), "bot", "img", "a", choice], capture_output=True, text=True, check=True).stdout
+            cmd = re.search(r'"(while .*)"\]', pod).group(1)
+            row = brains.status([{"robot": "robot-a", "profile": choice, "level": 3, "from": "x"}],
+                                {"items": [{"metadata": {"name": "doom-bot-a"}, "spec": {"containers": [{"command": ["sh", "-c", cmd]}]},
+                                            "status": {"phase": "Running"}}]}, "", {"tactical": 3, "team": 3})[0]
+            self.assertEqual((row["runs"], row["runs_level"]), (runs, 3))
+        self.assertEqual(subprocess.run(["bash", str(HERE / "doom" / "pod.sh"), "bot", "img", "a", "pattern:easy"], capture_output=True).returncode, 2)
+
+    def test_the_robot_and_the_host_know_the_same_difficulties(self):
+        sys.path.insert(0, str(HERE / "doom"))
+        import brain
+        self.assertEqual(set(brains.SKILLS), set(brain.SKILLS))
 
 
 LOG = """[21:00:00] robot-a has connected.

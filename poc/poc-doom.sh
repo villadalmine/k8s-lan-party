@@ -490,8 +490,8 @@ brains() { # #121: both brains run as asked, robot-a reads its own screen, each 
   frags() { house_log | grep -v '<CHAT>' | grep -cE "(^| )$1's |by $1\.\$"; }
   cpu() { HouseK exec "$1" -- sh -c 'grep -E "^(usage|throttled)_usec" /sys/fs/cgroup/cpu.stat' | awk '{printf "%s ", $2}'; }
   restarts() { HouseK get pod doom-bot-a doom-bot-b -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}'; }
-  [ "$HOUSE_BRAIN_A" != reflex ] || HouseK exec doom-bot-a -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm' ||
-    { echo "robot-a's brain is reflex but nothing reads its screen (no ffmpeg in its pod)"; return 1; }
+  [ "$HOUSE_BRAIN_A" != reflex ] || wait_for 90 sees doom-bot-a ||
+    { echo "robot-a's brain is reflex but nothing reads its screen (no fresh reading in its pod)"; return 1; }
   a0=$(frags robot-a); b0=$(frags robot-b); s1="$(cpu doom-bot-a)| $(cpu doom-bot-b)"; n1=$(restarts)
   sleep "$secs"
   a1=$(frags robot-a); b1=$(frags robot-b); s2="$(cpu doom-bot-a)| $(cpu doom-bot-b)"; n2=$(restarts)
@@ -641,6 +641,8 @@ print(f"nobody drives: the session ended {time.monotonic() - end:.0f} s past its
 PYEOF
   ); rc=$?; printf '%s\n' "$out" | told host "robot-a's session, its time up while driven (#186)"
   return $rc; }
+sees() { # a robot's brain looks at its own screen: its latest reading (/tmp/perception.json, written once a second) is fresh (#188: no ffmpeg any more)
+  HouseK exec "$1" -- python3 -c 'import os, time; raise SystemExit(time.time() - os.stat("/tmp/perception.json").st_mtime > 5)' >/dev/null 2>&1; }
 bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) with one verb; only robot-b starts again, and its pod runs the new
   # brain; robot-a's pod is not touched. HOUSE_BRAIN_B (DM40's) would win over the host's choice: unset here, as on a real host
   say host "the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen"
@@ -652,7 +654,7 @@ bot_profile() { # #129: the host changes robot-b's brain (pattern -> reflex) wit
   [ "$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}')" = "$a0" ] || { echo "robot-a was restarted too"; return 1; }
   [ "$(HouseK get pod doom-bot-b -o jsonpath='{.metadata.uid}')" != "$b0" ] || { echo "robot-b was not restarted"; return 1; }
   HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=reflex' || { echo "robot-b's pod does not run reflex"; return 1; }
-  wait_for 60 sh -c "\"$POC/kc\" exec -n house doom-bot-b -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm'" || { echo "nothing reads robot-b's screen"; return 1; }
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
   env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots 2>/dev/null | told host "mesh host bots"
   j=$(env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
 r = {x["robot"]: x for x in json.load(sys.stdin)}
@@ -685,7 +687,7 @@ tactics() { # #132: robot-b plays tactical (a state machine on its screen and it
   printf '%s\n' "$o" | grep -q "robot-b starts again with tactical" || return 1
   HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
   HouseK get pod doom-bot-b -o jsonpath='{.spec.containers[0].command[2]}' | grep -q 'BRAIN=tactical' || { echo "robot-b's pod does not run tactical"; return 1; }
-  wait_for 60 sh -c "\"$POC/kc\" exec -n house doom-bot-b -- sh -c 'grep -qx ffmpeg /proc/[0-9]*/comm'" || { echo "nothing reads robot-b's screen"; return 1; }
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
   t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 300
   log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
   o=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || o='{}'

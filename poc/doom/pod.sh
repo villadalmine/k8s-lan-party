@@ -40,9 +40,11 @@ case "${1:-}" in
     port=17777; pull=Never; cpu=400m; mem=384Mi ;;   # 400m: the player's quota (1000m) also holds the robot and the probe
   bot)
     pat="${3:?robot a, b, c or d}"; [[ "$pat" =~ ^[abcd]$ ]] || { echo "a bot is a, b, c or d" >&2; exit 2; }
-    brain="${4:-reflex}"; [[ "$brain" =~ ^(pattern|random|reflex|tactical|team)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical or team" >&2; exit 2; }   # #121
+    brain="${4:-reflex}"; skill=""; case "$brain" in tactical:*|team:*) skill=${brain#*:}; brain=${brain%%:*} ;; esac   # tactical:easy (#190)
+    [[ "$brain" =~ ^(pattern|random|reflex|tactical|team)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical or team" >&2; exit 2; }   # #121
+    [[ "$skill" =~ ^(easy|normal|hard)?$ ]] || { echo "a bot's difficulty is easy, normal or hard" >&2; exit 2; }; [ "$skill" != hard ] || skill=""
     side="${5:-}"; [[ "$side" =~ ^(blue|red)?$ ]] || { echo "a bot's side is blue or red" >&2; exit 2; }   # #133
-    name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do ${side:+TEAM=$side }BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
+    name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do ${side:+TEAM=$side }${skill:+SKILL=$skill }BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
     port=; pull=Never; cpu=400m; mem=384Mi ;;
   probe) name=doom-probe cmd="/agnhost, netexec, --udp-port=10666, --http-port=8080" port=10666 pull=IfNotPresent cpu=200m mem=128Mi ;;   # a public image, pulled as poc-party's
   *) echo "usage: pod.sh server|client|watcher|player|bot|probe <image> [target] [watcher|player] [follow] [view]" >&2; exit 2 ;;

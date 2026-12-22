@@ -17,7 +17,7 @@ player has (FreeDM is free software). The server's truth (where everyone is) is 
 
 ## Level 1: reflex (#121)
 
-- **What it does.** Five times a second it reads a frame of its own screen (ffmpeg from its virtual screen) and decides by rules: the
+- **What it does.** Five times a second it reads a frame of its own screen (its virtual screen's own memory file) and decides by rules: the
   picture did not change while moving forward, so it is at a wall and turns; a player's colour near the middle of the view, so it
   aims and fires; the view turns red at once, so it was hit and sidesteps; the death screen, so it presses Use to come back.
 - **Idea.** Classic computer vision: frame differences and colour masks, no learning.
