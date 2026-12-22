@@ -1,0 +1,104 @@
+{
+  "version": "v0.14.0-poc",
+  "date": "2026-12-22",
+  "title": "the robots know their friends and where they stand; your drive no longer ends under you",
+  "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.14.0-poc",
+  "summary": "v0.14.0-poc gives the house robots friends, and a place on the map. In a team match (mesh host house mode team) two robots with the new team brain play against two on tactical with friendly fire on: a robot tells a teammate by the colour its own game draws them in, holds its fire when one is in the line, and says \"enemy here\" or \"need help\" on the game's own team chat. In the recorded run, by the server's own obituaries, no robot of the team killed a teammate in 5 minutes (robot-a and robot-b: 0; on the other side, robot-c, whose tactical brain knows no friends, killed one); the score was 2 frags to 4, and in our matches team does not win more than tactical: not hurting its own side is what it brings so far. Each robot also reads its own position and heading from its own game, and whoever drives one from the live page sees it as an arrow on the map. And a drive no longer ends because the robot's 10-minute session did: the same robot plays on until the driver stops. The release before, v0.13.0-poc, made driving immediate and gave the robots their status bar; every release has its own page below. What follows is a real poc-doom run of this release.",
+  "issues": [
+    133,
+    177,
+    186,
+    191
+  ],
+  "story": {
+    "player": {
+      "title": "The players, and anyone on the live page",
+      "steps": [
+        "A visitor of /live drives a robot; See the map now shows an arrow where the robot stands and which way it looks. Only the driver is told: another visitor's page gets nothing. From the page to the robot's pod a key takes 26 ms in this run (median of six).",
+        "The robot's 10-minute session runs out while the visitor drives: the same robot stays in the game, and a minute after the last key the session ends (in this run, 71 s past its time).",
+        "Every player's client now knows it is in the game by the server's own answer, whatever name the server gave it: one that is still a spectator says so and tries again."
+      ]
+    },
+    "host": {
+      "title": "The host: a team match in the house",
+      "steps": [
+        "mesh host house mode team, then house stop and house start: robot-a and robot-b are blue on the team brain, robot-c and robot-d red on tactical. A player who joins is blue.",
+        "Five minutes with friendly fire on, by the server's own obituaries: robot-a and robot-b 1 frag each and no teammate killed, with 19 calls said and 19 heard; robot-c and robot-d 2 frags each, and robot-c killed its own teammate once.",
+        "Inside robot-a's own pod, 30 seconds of its place on MAP15, read from its own game: 22 places in 6 sectors, never a reading more than 1.0 s old.",
+        "mesh host house mode dm, and the house is a deathmatch again."
+      ]
+    }
+  },
+  "casts": [
+    {
+      "file": "player.cast",
+      "side": "player",
+      "title": "The players' screens",
+      "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+    },
+    {
+      "file": "host.cast",
+      "side": "host",
+      "title": "The host's screen",
+      "caption": "the same run from the host's machine; its new chapters are the team match, the robot's place on the map, and a robot's session ending while somebody drives it."
+    }
+  ],
+  "media": [
+    {
+      "file": "match.gif",
+      "title": "carmack's screen during the match",
+      "alt": "A first-person view of a small FreeDM deathmatch map: a marine among corridors, with Doom's health, ammo and frags bar at the bottom.",
+      "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+    }
+  ],
+  "features": [
+    {
+      "name": "Friends and foes",
+      "what": "The profile team (brains.yaml, level 3): tactical, with friends. The robot's own client draws teammates in magenta, an option any player has, so it tells a side from pixels alone. It never fires at or through a teammate (also for a moment after one was in the line), steps aside for a clear shot, follows a teammate for a while and splits from them. What it sees it says on the game's own team chat with a fixed vocabulary of two calls: no new network path between pods, the other team does not read it (#133). poc-doom DM50 plays it with friendly fire on.",
+      "why": "The first level of the ladder where robots cooperate. Honest limit: a side is told by colour, so a teammate behind a wall is unknown, and it has not won more than tactical.",
+      "command": "mesh host house mode team\nmesh host house stop && mesh host house start",
+      "issues": [
+        133
+      ]
+    },
+    {
+      "name": "Where am I",
+      "what": "Odamex prints a player's own position and heading (idmypos). The robot reads its own from its client's log and finds the sector on the graph it read from the WAD (#131). It is kept in the pod in /tmp/where.json; only the visitor who drives that robot is sent it, as thousandths of the map's picture, and an old place is never shown as the current one (#177).",
+      "why": "The map stops being a picture and becomes something the robot is on: the base for going for items, next.",
+      "command": "/live: Drive a robot, See the map\npoc-doom DM51",
+      "issues": [
+        177
+      ]
+    },
+    {
+      "name": "A drive ends when the driver does",
+      "what": "A robot plays sessions of 10 minutes, then leaves and joins again. Driven, it now stays: the session goes on while somebody drives, and ends a minute after the last key, or when its server is gone (#186).",
+      "why": "A known gap of v0.13.0-poc: a visitor could see their robot leave under them.",
+      "command": "poc-doom DM49",
+      "issues": [
+        186
+      ]
+    },
+    {
+      "name": "A client that knows it joined",
+      "what": "The server may rename a player (a second robot-a becomes robot-a2) and any player can type a line that looks like the server's. One tested rule (joined.py) now tells from the client's own log whether this client is in the game; a player still watching is pressed into the game until the server says they joined (#191).",
+      "why": "A player could stay a spectator while their page said they were playing.",
+      "command": "python3 -m unittest discover -s poc -p 'test_client.py'",
+      "issues": [
+        191
+      ]
+    },
+    {
+      "name": "Fixed on the way to the release",
+      "what": "Nothing here was in a published release. Independent reviews found, among others: a teammate's magenta counted as a wound or a death; the team brain in a plain deathmatch pressing the keys that open the game's menus; a robot taking its own calls for a teammate's after the server renamed it; firing blind with no frames; an old place shown as the current one. Local matches found the one time a robot did kill its teammate, and what it now does about it.",
+      "why": "Found by the independent reviews, local matches and the lab runs.",
+      "command": "make regression ONLY=poc-doom",
+      "issues": [
+        133,
+        177,
+        186,
+        191
+      ]
+    }
+  ]
+}
