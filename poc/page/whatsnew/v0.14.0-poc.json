@@ -16,16 +16,16 @@
       "steps": [
         "A visitor of /live drives a robot; See the map now shows an arrow where the robot stands and which way it looks. Only the driver is told: another visitor's page gets nothing. From the page to the robot's pod a key takes 26 ms in this run (median of six).",
         "The robot's 10-minute session runs out while the visitor drives: the same robot stays in the game, and a minute after the last key the session ends (in this run, 71 s past its time).",
-        "Every player's client now knows it is in the game by the server's own answer, whatever name the server gave it: one that is still a spectator says so and tries again."
+        "Every player's client now knows it is in the game by the server's own answer, whatever name the server gave it: one that is still a spectator tries again, up to 15 times; if the match is full it stays watching."
       ]
     },
     "host": {
       "title": "The host: a team match in the house",
       "steps": [
-        "mesh host house mode team, then house stop and house start: robot-a and robot-b are blue on the team brain, robot-c and robot-d red on tactical. A player who joins is blue.",
+        "mesh host house mode team, then house stop and house start: robot-a and robot-b are blue on the team brain, robot-c and robot-d red on tactical (a robot whose brain the host chose with bot-profile keeps that one: choose team for it). A player who joins is blue.",
         "Five minutes with friendly fire on, by the server's own obituaries: robot-a and robot-b 1 frag each and no teammate killed, with 19 calls said and 19 heard; robot-c and robot-d 2 frags each, and robot-c killed its own teammate once.",
         "Inside robot-a's own pod, 30 seconds of its place on MAP15, read from its own game: 22 places in 6 sectors, never a reading more than 1.0 s old.",
-        "mesh host house mode dm, and the house is a deathmatch again."
+        "mesh host house mode dm, then house stop and house start, and the house is a deathmatch again."
       ]
     }
   },
@@ -40,7 +40,7 @@
       "file": "host.cast",
       "side": "host",
       "title": "The host's screen",
-      "caption": "the same run from the host's machine; its new chapters are the team match, the robot's place on the map, and a robot's session ending while somebody drives it."
+      "caption": "the same run from the host's machine; its new chapters are the team match, the robot's place on the map, and a robot's session ending while somebody drives it. One line of it says less than it seems: in tactical against reflex the server had renamed robot-b to robot-b3, so its 0 frags and 0 deaths count nobody (its own status bar read 1 and 2)."
     }
   ],
   "media": [
@@ -81,8 +81,8 @@
     },
     {
       "name": "A client that knows it joined",
-      "what": "The server may rename a player (a second robot-a becomes robot-a2) and any player can type a line that looks like the server's. One tested rule (joined.py) now tells from the client's own log whether this client is in the game; a player still watching is pressed into the game until the server says they joined (#191).",
-      "why": "A player could stay a spectator while their page said they were playing.",
+      "what": "The server may rename a player (a second robot-a becomes robot-a2) and any player can type a line that looks like the server's. One tested rule (joined.py) now tells from the client's own log whether this client is in the game; a player still watching is pressed into the game, up to 15 times, until the server says they joined (#191). In a full match they stay a spectator, and their console does not say so yet.",
+      "why": "A player could stay a spectator with room in the match, because one press was lost or the server had given them another name.",
       "command": "python3 -m unittest discover -s poc -p 'test_client.py'",
       "issues": [
         191
