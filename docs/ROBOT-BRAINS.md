@@ -133,12 +133,17 @@ now decides at most 5 times a second by the clock and drops the extra frames; DM
 - **Analogy.** Two firefighters in smoke: never spray where your partner stands, keep them in sight, shout what you find.
 - **For real.** Warehouse robots that yield to each other, drone teams, any fleet with a "who saw what" channel; and interlocks: a rule that
   can only hold an action back.
-- **Measured.** poc-doom DM50: 5 minutes, friendly fire on, the server's obituaries: no teammate killed. The first version did kill one (a
-  teammate crossing between two looks); that is why the line of fire is wide and remembered.
+- **Measured** on 2026-12-22 on v0.15's code, 8 matches of 5 minutes, two `team` against two `tactical`, friendly fire on, by the server's
+  obituaries: the `team` side killed 13 teammates and 213 foes, the `tactical` side 25 teammates and 249 foes. So it hurts its own side about half as often, and
+  it is not harmless. v0.14's lab match had none, but the four robots killed 6 foes in it, not 58 as here: too few to show it.
+- **Tried and left out.** Remembering for 2 s the direction a teammate was seen in, holding the fire for one anywhere on the turn to the foe,
+  and seeing one far away by a single pixel: 8 teammates killed in 6 matches against 13 in 8, with fewer foes killed (20 a match against 27). No gain shown.
+  The looks before each of the 8 shots say why: in most, the teammate was behind the foe or not yet in view when it fired.
 
 **Limits.** It tells a side by colour, so a teammate hidden behind a wall or a foe is unknown to it. A call says what, not where:
 each robot knows its own place (#177) but does not tell it. **Against `tactical` it did not win more** (8 matches of robots, 13 minutes, before
-the last fixes: 9 frags to 10): what it brings so far is not hurting its own side.
+the last fixes: 9 frags to 10; the 8 above: 213 to 249): what it
+brings so far is hurting its own side less.
 
 **Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; a call that says where.
 
