@@ -127,6 +127,8 @@ def marked(r: int, g: int, b: int) -> bool:
     return r >= 60 and b >= 60 and r > g + 45 and b > g + 45
 
 
+LOOKS = ("reflex", "tactical", "team", "detector")   # the profiles that look at the screen
+STATES = ("tactical", "team", "detector")             # and those that play by the state machine
 SHADES = [bytes(c) for c in ((255, 0, 255), (207, 0, 207), (159, 0, 155), (111, 0, 107), (255, 123, 255))]   # every magenta of Doom's 256 colours
 
 
@@ -176,6 +178,23 @@ def standing(samples: list, below=None) -> list:
     return max(up, key=len, default=[])
 
 
+def detected(things: list, frame: bytes, team: bool = False) -> list:
+    """#134: what `features` calls the foe's columns, from the detector's boxes: the biggest player in sight, a sample per 4 x 4 pixels of
+    about half its box, as many as its colour gave. A body, an item, a weapon is never a foe. In a team match a player with the
+    teammates' magenta on is no foe."""
+    best, area = None, 0.0
+    for kind, _, x0, y0, x1, y1 in things:
+        if kind != "enemy" or (x1 - x0) * (y1 - y0) <= area:
+            continue
+        if team and any(marked(*frame[(y * W + x) * 3:(y * W + x) * 3 + 3]) for y in range(int(y0), int(y1), 2) for x in range(int(x0), int(x1), 2)):
+            continue
+        best, area = (x0, x1), (x1 - x0) * (y1 - y0)
+    if best is None:
+        return []
+    n = max(TARGET_MIN, round(area / 32))
+    return [best[0] + (best[1] - best[0]) * (i + 0.5) / n for i in range(n)]
+
+
 def features(frame: bytes, prev: bytes | None, team: bool = True, below=None) -> dict:
     """What `reflex` needs from a frame (and the one before): the grey change, the red tint, the enemy samples' columns; #133: the
     teammates' columns too (all of the view: one point-blank fills it from top to bottom), left out of the red: magenta is no wound.
@@ -214,10 +233,11 @@ class Brain:
 
     def __init__(self, profile: str, pattern: str = "a", fps: float = 5, rng: random.Random | None = None, team: bool = True,
                  skill: str = "hard"):
-        if profile not in ("pattern", "random", "reflex", "tactical", "team"):
+        if profile not in ("pattern", "random", *LOOKS):
             raise ValueError(f"unknown profile {profile}")
         self.react, self.sigma, self.hunts = SKILLS[skill]   # #190
         self.sight, self.error = [], 0.0       # the last looks, with a foe in sight or not; the aim's error now
+        self.eyes, self.seen_things = None, []   # #134: the detector, and what it saw last
         self.guide, self.at = None, None   # #189: the way to somewhere (routes.Guide), and where it stands: (x, y, the heading)
         self.has_team = team   # a side in a team match: without one client.sh binds no calls, and F9 and F10 are the game's own (its menus)
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
@@ -238,11 +258,11 @@ class Brain:
         """`seen`: perception's latest reading (#130), for `tactical`; None when there is none yet."""
         self.tick += 1
         self.tap = None   # #188: (key, seconds) of a turn shorter than the time to the next look
-        if self.profile == "pattern" or (self.profile in ("reflex", "tactical", "team") and frame is None):   # no frames: the old pattern
+        if self.profile == "pattern" or (self.profile in LOOKS and frame is None):   # no frames: the old pattern
             keys = self.pattern() - ({FIRE} if self.profile == "team" else set())   # blind among teammates: never firing
         elif self.profile == "random":
             keys = self.random()
-        elif self.profile == "tactical":
+        elif self.profile in ("tactical", "detector"):
             keys = self.tactical(frame, seen)
         elif self.profile == "team":
             keys = self.team(frame, seen)
@@ -383,7 +403,11 @@ class Brain:
         return self.guide.grid.over(x, y, deg - math.degrees(math.atan(off)), (row - VIEW_H / 2) / (W / 2) / math.hypot(1, off))
 
     def features(self, frame: bytes) -> dict:
-        return features(frame, self.prev, self.has_team, self.below if self.guide is not None and self.at is not None else None)
+        f = features(frame, self.prev, self.has_team, self.below if self.guide is not None and self.at is not None else None)
+        if self.eyes is not None:   # #134: whoever it sees, in whatever colour
+            self.seen_things = self.eyes.look(frame)
+            f["cols"] = detected(self.seen_things, frame, self.has_team)
+        return f
 
     def aim(self, cols: list) -> set:
         """#188: the turn that brings the foe to the middle column: a tap when it is short, the key held to the next look when not."""
@@ -780,7 +804,7 @@ def act(old: set, new: set, short: tuple | None, display: str) -> set:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--profile", default="pattern", choices=["pattern", "random", "reflex", "tactical", "team"])
+    ap.add_argument("--profile", default="pattern", choices=["pattern", "random", *LOOKS])
     ap.add_argument("--pattern", default="a")
     ap.add_argument("--seconds", type=float, required=True)
     ap.add_argument("--fps", type=float, default=5)
@@ -799,14 +823,17 @@ def main(argv: list[str] | None = None) -> int:
     trace = open(a.trace, "w", buffering=1) if a.trace else None
     pictures = open(a.trace + ".rgb", "wb") if a.trace else None   # and the frame of each, 192 kB
     brain = Brain(a.profile, a.pattern, a.fps, team=bool(a.team), skill=a.skill)
+    if a.profile == "detector":   # its model or its runtime missing or changed: it stops here, never plays blind and calls it a detector
+        from detector import Detector
+        brain.eyes = Detector()
     grab = None
     screen = None
-    if a.profile in ("reflex", "tactical", "team") and a.screen_file:
+    if a.profile in LOOKS and a.screen_file:
         try:
             screen = Screen(a.screen_file)
         except (OSError, ValueError, struct.error) as e:
             print(f"brain: no screen file ({e}): it looks through ffmpeg, half a second late", file=sys.stderr, flush=True)
-    if a.profile in ("reflex", "tactical", "team") and screen is None:   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
+    if a.profile in LOOKS and screen is None:   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
                                  "-video_size", f"{W}x{H}", "-i", a.display, "-vf", f"fps={a.fps:g}",   # #183: and at most fps out
                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
@@ -816,7 +843,7 @@ def main(argv: list[str] | None = None) -> int:
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None or screen is not None else None
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
-    if a.profile in ("tactical", "team") and where.map is not None and routes is not None:
+    if a.profile in STATES and where.map is not None and routes is not None:
         brain.guide = routes.Guide(routes.Grid(where.map), brain.rng, share=sum(a.name.encode()) % 2 if a.team else None)   # robot-a and robot-b differ
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
@@ -869,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
     c = brain.count
     print(f"brain {a.profile}: {frames} frames ({skipped} dropped), {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
           + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
-             if a.profile in ("tactical", "team") else "")
+             if a.profile in STATES else "")
           + (f", {c['spared']} shots held for a teammate, {c['follows']} follows, {c['calls']} calls, {c['heard']} heard" if a.profile == "team" else "")
           + ("; " + ", ".join(f"{n} {k}" for k, n in brain.guide.count.items()) if brain.guide is not None else "")
           + (f"; {seen.summary()}" if seen is not None else "")

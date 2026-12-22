@@ -1,0 +1,242 @@
+{
+ "least": 0.4,
+ "seed": 134,
+ "width": 28,
+ "share": 0.5,
+ "epochs": 16,
+ "pictures": 27904,
+ "parameters": 166777,
+ "held": {
+  "MAP15-5": {
+   "pictures": 2431,
+   "0.2": {
+    "enemy": {
+     "things": 1015,
+     "precision": 0.363,
+     "recall": 0.772,
+     "in_reach": 0.856
+    },
+    "body": {
+     "things": 3069,
+     "precision": 0.599,
+     "recall": 0.796
+    },
+    "weapon": {
+     "things": 982,
+     "precision": 0.477,
+     "recall": 0.721
+    },
+    "item": {
+     "things": 810,
+     "precision": 0.574,
+     "recall": 0.809
+    },
+    "door": {
+     "things": 267,
+     "precision": 0.452,
+     "recall": 0.622
+    }
+   },
+   "0.3": {
+    "enemy": {
+     "things": 1015,
+     "precision": 0.561,
+     "recall": 0.704,
+     "in_reach": 0.797
+    },
+    "body": {
+     "things": 3069,
+     "precision": 0.775,
+     "recall": 0.74
+    },
+    "weapon": {
+     "things": 982,
+     "precision": 0.709,
+     "recall": 0.661
+    },
+    "item": {
+     "things": 810,
+     "precision": 0.804,
+     "recall": 0.768
+    },
+    "door": {
+     "things": 267,
+     "precision": 0.699,
+     "recall": 0.573
+    }
+   },
+   "0.4": {
+    "enemy": {
+     "things": 1015,
+     "precision": 0.731,
+     "recall": 0.648,
+     "in_reach": 0.738
+    },
+    "body": {
+     "things": 3069,
+     "precision": 0.88,
+     "recall": 0.664
+    },
+    "weapon": {
+     "things": 982,
+     "precision": 0.862,
+     "recall": 0.561
+    },
+    "item": {
+     "things": 810,
+     "precision": 0.913,
+     "recall": 0.702
+    },
+    "door": {
+     "things": 267,
+     "precision": 0.865,
+     "recall": 0.506
+    }
+   },
+   "0.5": {
+    "enemy": {
+     "things": 1015,
+     "precision": 0.853,
+     "recall": 0.566,
+     "in_reach": 0.651
+    },
+    "body": {
+     "things": 3069,
+     "precision": 0.944,
+     "recall": 0.54
+    },
+    "weapon": {
+     "things": 982,
+     "precision": 0.94,
+     "recall": 0.449
+    },
+    "item": {
+     "things": 810,
+     "precision": 0.968,
+     "recall": 0.567
+    },
+    "door": {
+     "things": 267,
+     "precision": 0.973,
+     "recall": 0.412
+    }
+   }
+  },
+  "MAP07-1": {
+   "pictures": 1819,
+   "0.2": {
+    "enemy": {
+     "things": 371,
+     "precision": 0.26,
+     "recall": 0.693,
+     "in_reach": 0.859
+    },
+    "body": {
+     "things": 354,
+     "precision": 0.382,
+     "recall": 0.379
+    },
+    "weapon": {
+     "things": 1581,
+     "precision": 0.321,
+     "recall": 0.644
+    },
+    "item": {
+     "things": 1048,
+     "precision": 0.249,
+     "recall": 0.599
+    },
+    "door": {
+     "things": 129,
+     "precision": 0.105,
+     "recall": 0.496
+    }
+   },
+   "0.3": {
+    "enemy": {
+     "things": 371,
+     "precision": 0.418,
+     "recall": 0.655,
+     "in_reach": 0.844
+    },
+    "body": {
+     "things": 354,
+     "precision": 0.644,
+     "recall": 0.347
+    },
+    "weapon": {
+     "things": 1581,
+     "precision": 0.532,
+     "recall": 0.584
+    },
+    "item": {
+     "things": 1048,
+     "precision": 0.366,
+     "recall": 0.499
+    },
+    "door": {
+     "things": 129,
+     "precision": 0.274,
+     "recall": 0.426
+    }
+   },
+   "0.4": {
+    "enemy": {
+     "things": 371,
+     "precision": 0.608,
+     "recall": 0.593,
+     "in_reach": 0.786
+    },
+    "body": {
+     "things": 354,
+     "precision": 0.868,
+     "recall": 0.316
+    },
+    "weapon": {
+     "things": 1581,
+     "precision": 0.732,
+     "recall": 0.51
+    },
+    "item": {
+     "things": 1048,
+     "precision": 0.525,
+     "recall": 0.414
+    },
+    "door": {
+     "things": 129,
+     "precision": 0.545,
+     "recall": 0.326
+    }
+   },
+   "0.5": {
+    "enemy": {
+     "things": 371,
+     "precision": 0.769,
+     "recall": 0.501,
+     "in_reach": 0.687
+    },
+    "body": {
+     "things": 354,
+     "precision": 0.97,
+     "recall": 0.271
+    },
+    "weapon": {
+     "things": 1581,
+     "precision": 0.886,
+     "recall": 0.397
+    },
+    "item": {
+     "things": 1048,
+     "precision": 0.648,
+     "recall": 0.271
+    },
+    "door": {
+     "things": 129,
+     "precision": 0.794,
+     "recall": 0.209
+    }
+   }
+  }
+ },
+ "sha256": "7a5e58f0dfc69555473a7f7d2d899993f1628c7ab8a2b45d188bf6a950fb7b2e"
+}

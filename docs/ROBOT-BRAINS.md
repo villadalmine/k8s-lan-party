@@ -228,6 +228,33 @@ robot-a on `normal` and robot-b on `hard` (`poc/brains.yaml`; the host changes e
 **Limits.** Robots against robots, one on one, on one map. Nobody has yet measured them against people, so whether `normal` is a fair rival for a
 person is a guess.
 
+## Level 4: a small detector on CPU (#134)
+
+- **What it does.** The profile `detector` is `tactical` with other eyes. A small neural network looks at the robot's screen and says what is on
+  it and where: a player, a body, a weapon, an item, a door, each with its box. The robot aims at the biggest player in sight.
+- **Why.** `tactical` finds a foe because its own game paints every foe magenta. That is a colour rule: it needs the paint. The detector knows a
+  player by its shape, in whatever colour they play, and tells a body from somebody standing.
+- **Idea.** A convolutional network of about 167,000 parameters. For each cell of 4 x 4 pixels it gives a score a kind and the distances to the box's
+  sides; a thing is the cell that scores higher than its neighbours (the way of CenterNet).
+- **Analogy.** The colour rule is finding your friend by their red jacket. The detector knows their figure.
+- **For real.** Counting boxes on a belt or people at a door with a small model next to the camera: no GPU, no picture leaves the machine.
+
+**Labels nobody drew.** A robot's own client records its match (Odamex's demo file). The demo is played twice, tic by tic: once as it was, and once
+with a copy of the WAD where each kind of thing has one flat colour. The second picture says to the pixel what is in the first, hidden parts left
+out. Two pictures are paired only when their walls match; what lies between two matches is paired too, because a flash (a wound, a
+pickup) changes the light of one of them. This is only for training: a robot that plays gets its own screen and nothing else.
+
+```bash
+poc/doom/detector/dataset.sh ~/detector-data            # matches, demos, pairs: podman and about two hours
+python3 poc/doom/detector/train.py ~/detector-data/pairs poc/doom/detector/detector.onnx --sample poc/doom/testdata/detector-held.xz
+```
+
+The second needs `torch`, `numpy` and `onnx`; the pods need none of them, only Debian's `python3-onnxruntime`. New matches are never the same
+matches, so a new data set gives a similar model, not the same file. The one in the repository has a card beside it (`detector.json`): its SHA-256, checked before it is
+loaded, and what it was measured on. If either is missing or differs, the robot's brain stops with the reason and does not play blind.
+
+@MEASURED@
+
 ## The next levels
 
 | Level | Profile | Milestone |

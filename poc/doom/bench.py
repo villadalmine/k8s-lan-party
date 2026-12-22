@@ -30,8 +30,8 @@ sys.path.insert(0, str(HERE.parent))
 import brains  # noqa: E402
 
 FPS = 5
-SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "routes.py", "joined.py")
-LOOKS = ("reflex", "tactical", "team")   # the brains that read the screen: the others count no frames, and cannot starve for them
+SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "routes.py", "joined.py", "detector/detector.py", "detector/detector.onnx", "detector/detector.json")
+LOOKS = ("reflex", "tactical", "team", "detector")   # the brains that read the screen: the others count no frames, and cannot starve for them
 LEFT = re.compile(r"^(?:\[[0-9:]+\] )?(robot-[ab])\d* disconnected\. \((-?\d+) FRAGS, (\d+) DEATHS\)$", re.M)
 # the two-sided 95 % values of Student's t for n - 1 degrees of freedom; past the table, the normal's
 T95 = (12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13, 2.12, 2.11, 2.10, 2.09, 2.09,
@@ -71,7 +71,7 @@ class Match:
 
     def start(self, name: str, net: list[str], env: dict, *cmd: str, scripts: Path = HERE) -> None:
         mounts = [x for s in SCRIPTS if (scripts / s).is_file()   # an older checkout has fewer
-                  for x in ("-v", f"{scripts / s}:/usr/local/bin/{s}:ro")]
+                  for x in ("-v", f"{scripts / s}:/usr/local/bin/{Path(s).name}:ro")]
         self.do("run", "-d", "--name", name, *net, "--security-opt", "label=disable", *mounts,
                 *(x for k, v in env.items() for x in ("-e", f"{k}={v}")), self.image, *cmd)
 
