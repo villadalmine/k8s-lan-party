@@ -42,6 +42,7 @@ It prints one summary line at the end: the profile, the frames read and what it 
 """
 import argparse
 import json
+import math
 import os
 import random
 import re
@@ -85,6 +86,9 @@ FOLLOW = 50              # ticks (10 s) of following a teammate, then as many of
 CLOSE = 120              # #132: this many enemy samples (4 x 4 pixels each; a far marine is ~15, one point-blank several hundred): a rocket's blast reaches back
 LOW_HEALTH = 30          # under this, tactical flees
 MEMORY = 10              # ticks (2 s at 5 fps) an enemy just lost is searched for where it was last seen
+TURN_SLOW = 8.8          # degrees (#188): Doom turns 1.76 degrees a tic for the first five, then 7.03; measured in Odamex 12.3.0 with idmypos
+TAP_MAX = 0.18           # s: a longer turn is a key held to the next look
+AIMED = 6                # pixels (2 degrees): nearer the middle column than this there is nothing to correct
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
 DRIVE_FRESH = 1.5
@@ -102,6 +106,14 @@ def enemy(r: int, g: int, b: int) -> bool:
 def friend(r: int, g: int, b: int) -> bool:
     """#133: a teammate's colour: the magenta client.sh asks Odamex to draw them in; nothing on the map is near it."""
     return r >= 60 and b >= 60 and r > g + 45 and b > g + 45
+
+
+def tap(pixels: float) -> float:
+    """#188: how long to hold a turn key so the view turns to what is `pixels` off the middle column (the view is 90 degrees wide).
+    A key held for a whole look (200 ms) turns 23 to 30 degrees: past any target. Measured: 47 ms 3.5 degrees, 137 ms 8.8, 177 ms 15.8,
+    217 ms 23 to 30, 316 ms 51."""
+    deg = math.degrees(math.atan(abs(pixels) / (W / 2)))
+    return deg * 0.0156 if deg <= TURN_SLOW else 0.137 + (deg - TURN_SLOW) * 0.0042
 
 
 def features(frame: bytes, prev: bytes | None) -> dict:
@@ -149,6 +161,7 @@ class Brain:
     def decide(self, frame: bytes | None, seen: dict | None = None) -> set:
         """`seen`: perception's latest reading (#130), for `tactical`; None when there is none yet."""
         self.tick += 1
+        self.tap = None   # #188: (key, seconds) of a turn shorter than the time to the next look
         if self.profile == "pattern" or (self.profile in ("reflex", "tactical", "team") and frame is None):   # no frames: the old pattern
             keys = self.pattern() - ({FIRE} if self.profile == "team" else set())   # blind among teammates: never firing
         elif self.profile == "random":
@@ -249,8 +262,12 @@ class Brain:
         if self.state == "fight":
             self.count["aims"] += 1
             cx = sum(f["cols"]) / len(f["cols"])
-            turn = set() if abs(cx - W / 2) <= CENTRE else {LEFT if cx < W / 2 else RIGHT}
-            return turn | self.fire(len(f["cols"]))
+            if abs(cx - W / 2) <= AIMED:
+                return self.fire(len(f["cols"]))
+            turn, secs = LEFT if cx < W / 2 else RIGHT, tap(cx - W / 2)
+            if secs <= TAP_MAX:
+                self.tap = turn, secs
+            return {turn} | self.fire(len(f["cols"]))
         if self.state == "search":
             self.count["searches"] += 1
             return {self.seen_side}
@@ -617,6 +634,10 @@ def main(argv: list[str] | None = None) -> int:
                 new, ticks_driven = held, ticks_driven + 1
             press(keys, new, a.display)
             keys = new
+            if held is None and brain.tap and brain.tap[0] in new:   # a short turn: let go of it before the next look
+                time.sleep(max(0.0, brain.tap[1] - 0.016))   # xdotool itself takes about 16 ms
+                press(keys, keys - {brain.tap[0]}, a.display)
+                keys = keys - {brain.tap[0]}
     finally:
         press(keys, set(), a.display)
         if grab is not None:

@@ -3,6 +3,7 @@
 
   poc/doom/bench.py tactical reflex                       # 12 matches of 180 s, as many at once as the cores allow
   poc/doom/bench.py tactical reflex --matches 20 --seconds 300 --json runs.json
+  poc/doom/bench.py tactical tactical --against ../old/poc/doom   # this version of a brain against an older checkout's
 
 Needs podman or docker and the Doom image (poc/doom/build.sh); no cluster. Each match is a server and two robots in containers that share one
 network, with THIS checkout's scripts mounted over the image's, so a change is measured before an image is built. The numbers are the
@@ -58,8 +59,9 @@ def judge(log: str, robot: str, said: str, seconds: float) -> dict | None:
 
 
 class Match:
-    def __init__(self, engine: str, image: str, seconds: int, run=subprocess.run):
+    def __init__(self, engine: str, image: str, seconds: int, run=subprocess.run, against: Path | None = None):
         self.engine, self.image, self.seconds, self.run = engine, image, seconds, run
+        self.against = against or HERE   # where the second brain's scripts are: another checkout's poc/doom
 
     def do(self, *args: str, timeout: float = 60) -> str:
         r = self.run([self.engine, *args], capture_output=True, text=True, timeout=timeout)
@@ -67,8 +69,8 @@ class Match:
             raise RuntimeError(f"{self.engine} {args[0]}: {(r.stderr or '').strip()[-300:]}")
         return (r.stdout or "") + (r.stderr or "")
 
-    def start(self, name: str, net: list[str], env: dict, *cmd: str) -> None:
-        mounts = [x for s in SCRIPTS for x in ("-v", f"{HERE / s}:/usr/local/bin/{s}:ro")]
+    def start(self, name: str, net: list[str], env: dict, *cmd: str, scripts: Path = HERE) -> None:
+        mounts = [x for s in SCRIPTS for x in ("-v", f"{scripts / s}:/usr/local/bin/{s}:ro")]
         self.do("run", "-d", "--name", name, *net, "--security-opt", "label=disable", *mounts,
                 *(x for k, v in env.items() for x in ("-e", f"{k}={v}")), self.image, *cmd)
 
@@ -84,7 +86,7 @@ class Match:
             for i, (robot, profile) in enumerate(sides.items()):
                 names.append(f"{srv}-{robot}")
                 self.start(names[-1], ["--network", f"container:{srv}"], {"BRAIN": profile, "PATTERN": robot[-1], "DISPLAY_NUM": 91 + i},
-                           "client.sh", "127.0.0.1", "10666", str(self.seconds), robot)
+                           "client.sh", "127.0.0.1", "10666", str(self.seconds), robot, scripts=HERE if (i == 0) == (n % 2 == 0) else self.against)
             for c in names[1:]:
                 self.do("wait", c, timeout=self.seconds + 120)
             time.sleep(1)
@@ -99,9 +101,11 @@ class Match:
         return out
 
 
-def table(first: str, second: str, matches: list[dict]) -> tuple[list[str], dict]:
+def table(first: str, second: str, matches: list[dict], versions: bool = False) -> tuple[list[str], dict]:
     """The lines to print and the numbers: only matches both robots played with enough frames count."""
     good, lost = [], []
+    if versions:   # the same brain, maybe, from two checkouts
+        first, second = f"{first} here", f"{second} there"
     for m in matches:
         a, b = m.get("robot-a"), m.get("robot-b")
         if a and b and all(m[r]["frames"] >= 0.9 for r, brain in m["sides"].items() if brain in LOOKS):
@@ -109,12 +113,12 @@ def table(first: str, second: str, matches: list[dict]) -> tuple[list[str], dict
         else:
             lost.append(f"match {m['match']}: " + (m.get("error") or ("a robot did not play to the end" if not (a and b) else
                         f"starved ({a['frames']:.0%} and {b['frames']:.0%} of the frames)")))
-    lines = [f"{'':<12} {'SCORE':>13} {'KILLS':>6} {'DEATHS':>7} {'OWN ROCKETS':>12} {'AIMS':>6} {'SECTORS':>8} {'CPU ms/s':>9}"]
+    lines = [f"{'':<15} {'SCORE':>13} {'KILLS':>6} {'DEATHS':>7} {'OWN ROCKETS':>12} {'AIMS':>6} {'SECTORS':>8} {'CPU ms/s':>9}"]
     for i, name in enumerate((first, second)):
         rows = [g[i] for g in good]
         mean = lambda k: statistics.fmean(r[k] for r in rows) if rows else 0.0  # noqa: E731
         s, half = spread([r["score"] for r in rows])
-        lines.append(f"{name:<12} {f'{s:.1f} +- {half:.1f}':>13} {mean('kills'):>6.1f} {mean('deaths'):>7.1f} {mean('own_rockets'):>12.1f} "
+        lines.append(f"{name:<15} {f'{s:.1f} +- {half:.1f}':>13} {mean('kills'):>6.1f} {mean('deaths'):>7.1f} {mean('own_rockets'):>12.1f} "
                      f"{mean('aims'):>6.0f} {mean('sectors'):>8.1f} {mean('cpu_ms'):>9.0f}")
     diff, half = spread([a["score"] - b["score"] for a, b in good])
     verdict = "no difference shown: more matches, or they play alike" if not abs(diff) > half else f"{first if diff > 0 else second} plays better"
@@ -133,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seconds", type=int, default=180)
     ap.add_argument("--parallel", type=int, default=max(1, (os.cpu_count() or 2) // 3), help="matches at once (default: a third of the cores)")
     ap.add_argument("--image", default="", help="default: what poc/doom/build.sh --name says")
+    ap.add_argument("--against", type=Path, default=None, help="the second brain's scripts: another checkout's poc/doom (this version against that one)")
     ap.add_argument("--json", default="", help="also write every match here")
     a = ap.parse_args(argv)
     engine = shutil.which("podman") or shutil.which("docker")
@@ -143,11 +148,14 @@ def main(argv: list[str] | None = None) -> int:
     if subprocess.run([engine, "image", "inspect", image], capture_output=True).returncode != 0:
         print(f"bench: no image {image or '?'} here (poc/doom/build.sh makes it; --image names another)", file=sys.stderr)
         return 2
-    m = Match(engine, image, a.seconds)
+    if a.against and not all((a.against / s).is_file() for s in SCRIPTS):
+        print(f"bench: {a.against} has not all of {', '.join(SCRIPTS)}", file=sys.stderr)
+        return 2
+    m = Match(engine, image, a.seconds, against=a.against and a.against.resolve())
     print(f"bench: {a.first} against {a.second}, {a.matches} matches of {a.seconds} s, {a.parallel} at once, {image}", flush=True)
     with ThreadPoolExecutor(a.parallel) as pool:
         done = list(pool.map(lambda n: m.play(n, a.first, a.second), range(a.matches)))
-    lines, data = table(a.first, a.second, done)
+    lines, data = table(a.first, a.second, done, a.against is not None)
     print("\n".join(lines))
     if a.json:
         Path(a.json).write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
