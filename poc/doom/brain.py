@@ -76,6 +76,7 @@ CENTRE = 24              # a target this close (in pixels) to the middle column 
 
 FIRE, FWD, LEFT, RIGHT, STRAFE, USE = "ctrl", "Up", "Left", "Right", "alt", "space"   # Odamex's default binds (c_bind.cpp)
 BACK = "Down"
+DODGE = ("a", "d")        # #188: a step to each side that leaves the turn keys alone, a second each, while it fights
 SLOT = {"pistol": "2", "shotgun": "3", "chaingun": "4", "rockets": "5"}   # the weapon keys (Odamex's default binds 1-7)
 CALLS = {"enemy here": "F9", "need help": "F10"}   # #133: what a robot says on the team chat, and the key client.sh binds each to
 CALL_EVERY = 25          # ticks (5 s) between two calls of one robot
@@ -288,13 +289,7 @@ class Brain:
             return {STRAFE, self.side} | self.fire(len(f["cols"]))
         if self.state == "fight":
             self.count["aims"] += 1
-            cx = sum(f["cols"]) / len(f["cols"])
-            if abs(cx - W / 2) <= AIMED:
-                return self.fire(len(f["cols"]))
-            turn, secs = LEFT if cx < W / 2 else RIGHT, tap(cx - W / 2)
-            if secs <= TAP_MAX:
-                self.tap = turn, secs
-            return {turn} | self.fire(len(f["cols"]))
+            return self.aim(f["cols"]) | self.fire(len(f["cols"])) | {DODGE[self.tick // 5 % 2]}
         if self.state == "search":
             self.count["searches"] += 1
             return {self.seen_side}
@@ -306,6 +301,28 @@ class Brain:
             self.mode, self.left, self.side = "turn", 1, self.rng.choice([LEFT, RIGHT])
             return {self.side}
         return {FWD}
+
+    def aim(self, cols: list) -> set:
+        """#188: the turn that brings the foe to the middle column: a tap when it is short, the key held to the next look when not."""
+        cx = sum(cols) / len(cols)
+        if abs(cx - W / 2) <= AIMED:
+            return set()
+        turn, secs = LEFT if cx < W / 2 else RIGHT, tap(cx - W / 2)
+        if secs <= TAP_MAX:
+            self.tap = turn, secs
+        return {turn}
+
+    def again(self, frame: bytes) -> set | None:
+        """#188: a second look between two decisions, only while it fights: the aim corrected, everything else as decided. None: nothing to
+        correct (no fight, a strafe or a turn under way, the foe out of sight)."""
+        if self.profile != "tactical" or self.state != "fight" or self.mode or not self.keys & {FIRE, LEFT, RIGHT}:
+            return None
+        cols = features(frame, None, self.has_team)["cols"]
+        if len(cols) < TARGET_MIN:
+            return None
+        self.tap = None
+        self.keys = self.keys - {LEFT, RIGHT} | self.aim(cols)
+        return self.keys
 
     # --- team (#133) ----------------------------------------------------------------------------------------------------
     def hear(self, calls: list) -> None:
@@ -633,6 +650,19 @@ def press(old: set, new: set, display: str) -> None:
         subprocess.run(["xdotool", *args], env={"DISPLAY": display}, check=False)
 
 
+def act(old: set, new: set, short: tuple | None, display: str) -> set:
+    """Press what the decision says; #188: a short turn (key, seconds) is let go of before the next look. Returns the keys still held."""
+    if short and short[0] in new and short[0] in old:   # held from a long turn: up and down again, or the tap would go on from full speed
+        press(old, old - {short[0]}, display)
+        old = old - {short[0]}
+    press(old, new, display)
+    if short and short[0] in new:
+        time.sleep(max(0.0, short[1] - 0.016))   # xdotool itself takes about 16 ms
+        press(new, new - {short[0]}, display)
+        new = new - {short[0]}
+    return new
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--profile", default="pattern", choices=["pattern", "random", "reflex", "tactical", "team"])
@@ -666,7 +696,7 @@ def main(argv: list[str] | None = None) -> int:
                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
-    looked = 0.0
+    looked, ticks_driven_now = 0.0, False
     pace, skipped, link = Pace(a.fps), 0, Link()
     seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None or screen is not None else None
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
@@ -674,7 +704,16 @@ def main(argv: list[str] | None = None) -> int:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
             if screen is not None:
-                time.sleep(max(0.0, 1 / a.fps - (time.monotonic() - looked)))   # one look every 1/fps s, however long the last one took
+                half = looked + 0.5 / a.fps - time.monotonic()
+                if half > 0 and brain.state == "fight" and not ticks_driven_now:   # #188: the aim again, halfway to the next decision
+                    time.sleep(half)
+                    try:
+                        better = brain.again(screen.frame())
+                    except OSError:
+                        better = None
+                    if better is not None:
+                        keys = act(keys, better, brain.tap, a.display)
+                time.sleep(max(0.0, looked + 1 / a.fps - time.monotonic()))   # one decision every 1/fps s, however long the last one took
                 looked = time.monotonic()
                 try:
                     frame = screen.frame()
@@ -709,16 +748,15 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps({"t": round(time.time(), 3), "at": game.where, "state": brain.state, "n": len(cols),
                                   "cx": round(sum(cols) / len(cols)) if cols else None, "keys": sorted(new), "tap": brain.tap,
                                   "weapon": (seen.last or {}).get("weapon") if seen is not None else None}), file=trace)
-            press(keys, new, a.display)
-            keys = new
-            if held is None and brain.tap and brain.tap[0] in new:   # a short turn: let go of it before the next look
-                time.sleep(max(0.0, brain.tap[1] - 0.016))   # xdotool itself takes about 16 ms
-                press(keys, keys - {brain.tap[0]}, a.display)
-                keys = keys - {brain.tap[0]}
+            ticks_driven_now = held is not None
+            keys = act(keys, new, None if held is not None else brain.tap, a.display)
     finally:
         press(keys, set(), a.display)
         if grab is not None:
             grab.kill()
+        for f in (trace, pictures):
+            if f is not None:
+                f.close()
     c = brain.count
     print(f"brain {a.profile}: {frames} frames ({skipped} dropped), {c['walls']} walls, {c['aims']} aims, {c['hits']} hits, {ticks_driven} ticks driven"
           + (f", {c['held']} rockets held, {c['switches']} weapon switches, {c['flees']} flees, {c['searches']} searches"
