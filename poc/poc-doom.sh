@@ -798,13 +798,17 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
     house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " &&
     HouseK exec doom-watch-house-b -- grep -q "Following player 'robot-b'" /tmp/.odamex/odamex.log || return 1
+  house_b_moves() { "$MESH" host house frame b >"$OUTD/houseb1.jpg" 2>/dev/null && sleep 2 && "$MESH" host house frame b >"$OUTD/houseb2.jpg" 2>/dev/null &&
+    ! cmp -s "$OUTD/houseb1.jpg" "$OUTD/houseb2.jpg"; }   # following is not enough to say: at an upgrade one of two said so and stayed on a fixed spot
+  wait_for 60 house_b_moves || { echo "robot-b's spectator never moves"; return 1; }
   # #120: robot-a leaves and joins again (as it does every 10 minutes); the spectator follows it again, its frames keep changing
   # Removing the pod does not take robot-a out of the game at once: the server holds a silent client for 65 s (odasrv 12.3.0), and a
   # robot that connects meanwhile is renamed robot-a2. So the new robot starts once the server said robot-a timed out.
-  local joins conns; joins=$(house_log | grep -c "robot-a joined the game"); conns=$(house_log | grep -c "watch-host has connected")
+  sleep 10   # a spectator connects again when its robot first joins: let that end before counting
+  local joins conns again; again=$(HouseK logs doom-watch-house 2>/dev/null | grep -c "connecting again to follow"); joins=$(house_log | grep -c "robot-a joined the game"); conns=$(house_log | grep -c "watch-host has connected")
   gone() { house_log | grep -q "robot-a timed out\|robot-a disconnected"; }
   rejoined() { [ "$(house_log | grep -c "robot-a joined the game")" -gt "$joins" ]; }
-  refollowed() { HouseK logs doom-watch-house 2>/dev/null | grep -q "robot-a joined again; connecting again to follow" &&
+  refollowed() { [ "$(HouseK logs doom-watch-house 2>/dev/null | grep -c "robot-a joined the game; connecting again to follow")" -gt "$again" ] &&
     [ "$(house_log | grep -c "watch-host has connected")" -gt "$conns" ]; }
   HouseK delete pod doom-bot-a --wait=true --timeout=90s >/dev/null && wait_for 120 gone && "$MESH" host house start >/dev/null &&
     wait_for 180 rejoined && ! house_log | grep -q "robot-a2" && wait_for 90 refollowed && sleep 5 && "$MESH" host house frame >"$OUTD/house3.jpg" && sleep 2 &&
