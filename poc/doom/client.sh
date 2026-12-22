@@ -11,17 +11,19 @@ fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=":${DISPLAY_NUM:-99}" SDL_AUDIODRIVER=dummy HOME=/tmp   # another number when clients share a network (doom/bench.py)
-mkdir -p "$OUT"; rm -f "$OUT"/* /tmp/where.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
+mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
 IP=$(getent ahostsv4 "$HOSTNAME_ARG" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOSTNAME_ARG"
 echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
-Xvfb "$DISPLAY" -screen 0 320x200x24 -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
+mkdir -p "$OUT/fb"   # #188: Xvfb keeps its picture in a file there, read by the brain as it is now
+Xvfb "$DISPLAY" -screen 0 320x200x24 -fbdir "$OUT/fb" -nolisten tcp >"$OUT/xvfb.log" 2>&1 & XVFB=$!
 sleep 2
 cd /opt/odamex || exit 4
 # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
 # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
 # TEAM=blue|red (#133, a team match): its side; teammates drawn in magenta and foes in the default green (each player's own choice in
 # Odamex, what brain.py tells apart), and the robot's calls on the team chat, a key each (brain.py: CALLS)
-TEAMARGS=()
+# with no teams every foe is drawn in magenta (#188), a colour nothing on the map has: green is the medikits' and armours' too
+TEAMARGS=(+r_forceenemycolor 1 +r_enemycolor "ff 00 ff")
 case "${TEAM:-}" in
   "") ;;
   blue|red) TEAMARGS=(+cl_team "$TEAM" +r_forceteamcolor 1 +r_teamcolor "ff 00 ff" +r_forceenemycolor 1 +r_enemycolor "40 cf 00"
@@ -55,7 +57,7 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --display "$DISPLAY" --seconds "$SECS")"
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done

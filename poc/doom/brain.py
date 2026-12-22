@@ -46,6 +46,7 @@ import math
 import os
 import random
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -88,6 +89,7 @@ LOW_HEALTH = 30          # under this, tactical flees
 MEMORY = 10              # ticks (2 s at 5 fps) an enemy just lost is searched for where it was last seen
 TURN_SLOW = 8.8          # degrees (#188): Doom turns 1.76 degrees a tic for the first five, then 7.03; measured in Odamex 12.3.0 with idmypos
 TAP_MAX = 0.18           # s: a longer turn is a key held to the next look
+GAP = 16                 # pixels without the foes' colour between two of them
 AIMED = 6                # pixels (2 degrees): nearer the middle column than this there is nothing to correct
 DRIVE_MAP = {"up": {FWD}, "down": {"Down"}, "left": {LEFT}, "right": {RIGHT}, "fire": {FIRE}, "use": {USE},
              "strafe-left": {STRAFE, LEFT}, "strafe-right": {STRAFE, RIGHT}}   # #122: the page's key names, and nothing else
@@ -99,12 +101,14 @@ PATTERNS = {"a": (RIGHT, 2.5, 0.8), "b": (LEFT, 2.0, 1.2), "c": (RIGHT, 1.5, 1.5
 
 
 def enemy(r: int, g: int, b: int) -> bool:
-    """A player's colour: Odamex's default marine green, bright and far from the map's greys and browns."""
+    """A foe's colour in a team match: Odamex's default marine green. It is the colour of the medikits and armours too, and a robot aims at
+    those (#188): with no teammates to tell apart, foes are drawn in magenta instead (`marked`)."""
     return g >= 90 and g > r + 45 and g > b + 45
 
 
-def friend(r: int, g: int, b: int) -> bool:
-    """#133: a teammate's colour: the magenta client.sh asks Odamex to draw them in; nothing on the map is near it."""
+def marked(r: int, g: int, b: int) -> bool:
+    """The magenta client.sh asks Odamex to draw teammates in (#133), or every foe where there are no teams (#188). The game draws with Doom's
+    256 colours: magenta is one of them and nothing on the map is near it (cyan is not, and comes out green)."""
     return r >= 60 and b >= 60 and r > g + 45 and b > g + 45
 
 
@@ -116,28 +120,51 @@ def tap(pixels: float) -> float:
     return deg * 0.0156 if deg <= TURN_SLOW else 0.137 + (deg - TURN_SLOW) * 0.0042
 
 
-def features(frame: bytes, prev: bytes | None) -> dict:
+def standing(samples: list) -> list:
+    """#188: of the samples (x, y) in the foes' colour, the columns of the foe to aim at: the biggest one on its feet. Samples further apart
+    than GAP are two of them (the middle of two foes is nobody). A body on the floor keeps its colour: it is wider than tall and all of it
+    under the horizon; a robot fired at one for half a minute."""
+    groups: list[list] = []
+    for s in sorted(samples):
+        if groups and s[0] - groups[-1][-1][0] <= GAP:
+            groups[-1].append(s)
+        else:
+            groups.append([s])
+    up = []
+    for g in groups:
+        rows = [y for _, y in g]
+        if min(rows) >= VIEW_H / 2 and g[-1][0] - g[0][0] > max(rows) - min(rows):
+            continue
+        up.append([x for x, _ in g])
+    return max(up, key=len, default=[])
+
+
+def features(frame: bytes, prev: bytes | None, team: bool = True) -> dict:
     """What `reflex` needs from a frame (and the one before): the grey change, the red tint, the enemy samples' columns; #133: the
-    teammates' columns too (all of the view: one point-blank fills it from top to bottom), left out of the red: magenta is no wound."""
-    diff = n = 0
+    teammates' columns too (all of the view: one point-blank fills it from top to bottom), left out of the red: magenta is no wound.
+    #188: with no `team`, whoever is magenta is a foe, and green is a medikit."""
+    diff = n = seen = 0
     red = 0
-    cols, friends = [], []
+    foes, friends = [], []
     for y in range(0, VIEW_H, STEP):
         row = y * W
         for x in range(0, W, STEP):
             i = (row + x) * 3
             r, g, b = frame[i], frame[i + 1], frame[i + 2]
-            if BAND[0] <= y < BAND[1] and enemy(r, g, b):
-                cols.append(x)
-            if friend(r, g, b):
-                friends.append(x)
+            magenta = marked(r, g, b)
+            if BAND[0] <= y < BAND[1] and (enemy(r, g, b) if team else magenta):
+                foes.append((x, y))
+            if magenta:
+                seen += 1
+                if team:
+                    friends.append(x)
             else:
                 red += r - g
             if prev is not None and not (WEAPON[0] <= x < WEAPON[1] and y >= WEAPON[2]):
                 diff += abs((r + g + b) - (prev[i] + prev[i + 1] + prev[i + 2])) / 3
                 n += 1
     samples = (VIEW_H // STEP) * (W // STEP)
-    return {"diff": diff / n if n else None, "red": red / max(1, samples - len(friends)), "cols": cols, "friends": friends}
+    return {"diff": diff / n if n else None, "red": red / max(1, samples - seen), "cols": [x for x, _ in foes] if team else standing(foes), "friends": friends}
 
 
 class Brain:
@@ -188,7 +215,7 @@ class Brain:
         return set(self.held)
 
     def reflex(self, frame: bytes) -> set:
-        f = features(frame, self.prev)
+        f = features(frame, self.prev, self.has_team)
         self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
         if f["red"] >= DEAD_RED:                 # dead: press Use, the only key that respawns (Odamex 12.3.0 P_DeathThink, BT_USE),
             self.mode = ""                        # again and again (a held key is one press), before the server's own 3 s
@@ -219,7 +246,7 @@ class Brain:
 
     # --- tactical (#132) ------------------------------------------------------------------------------------------------
     def tactical(self, frame: bytes, seen: dict | None, f: dict | None = None) -> set:
-        f = f or features(frame, self.prev)
+        f = f or features(frame, self.prev, self.has_team)
         self.prev, red0, self.prev_red = frame, self.prev_red, f["red"]
         self.p = seen
         if f["red"] >= DEAD_RED or (seen and seen.get("dead")):
@@ -293,7 +320,7 @@ class Brain:
         return self.tick - self.ahead_at < WARY
 
     def team(self, frame: bytes, seen: dict | None) -> set:
-        f = features(frame, self.prev)
+        f = features(frame, self.prev, self.has_team)
         self.friends = f["friends"]   # one sample is enough to hold fire: a teammate far away is a pixel; also in the first look after a respawn
         keys = self.tactical(frame, seen, f)
         if self.state == "dead":
@@ -481,6 +508,30 @@ def driven(path: str, now: float | None = None) -> set | None:
     return keys
 
 
+class Screen:
+    """#188: the robot's screen as it is now: the file Xvfb keeps its picture in (-fbdir, an XWD: a header, a colour map, the pixels in
+    4 bytes). Through ffmpeg a frame was 0.4 to 0.6 s old when the brain decided on it: it fired where a foe had been."""
+
+    def __init__(self, path: str):
+        self.path, self.at = path, 0
+        with open(path, "rb") as f:
+            head = struct.unpack(">25I", f.read(100))
+        size, width, height, bits, stride, colours = head[0], head[4], head[5], head[11], head[12], head[19]
+        if (width, height, bits, stride) != (W, H, 32, W * 4) or head[7] != 0:   # least significant byte first: blue, green, red, nothing
+            raise ValueError(f"{path}: {width}x{height}, {bits} bits")
+        self.at = size + 12 * colours
+
+    def frame(self) -> bytes:
+        with open(self.path, "rb") as f:
+            f.seek(self.at)
+            raw = f.read(W * H * 4)
+        if len(raw) < W * H * 4:
+            raise OSError(f"{self.path}: cut short")
+        out = bytearray(FRAME)
+        out[0::3], out[1::3], out[2::3] = raw[2::4], raw[1::4], raw[0::4]
+        return bytes(out)
+
+
 class GameLog:
     """What this robot's own game printed since the last look. #133: the team chat (`robot-b: enemy here`): Odamex sends it to the team
     alone; only the words of CALLS count, whoever on the team says them, never this robot's own. #177: where its player is."""
@@ -594,24 +645,44 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--perception-file", default="/tmp/perception.json")
     ap.add_argument("--name", default="")   # #133: its own name as the server gave it, so its own calls are not a teammate's
     ap.add_argument("--team", default="")   # #133: its side, client.sh's TEAM; none: no calls
+    ap.add_argument("--screen-file", default="")   # #188: Xvfb's own picture
     ap.add_argument("--where-file", default="/tmp/where.json")   # #177
     ap.add_argument("--game-log", default="/tmp/.odamex/odamex.log")
+    ap.add_argument("--trace", default="")   # #188: a line of JSON per decision, to study a match against the other robot's own trace
     a = ap.parse_args(argv)
+    trace = open(a.trace, "w", buffering=1) if a.trace else None
+    pictures = open(a.trace + ".rgb", "wb") if a.trace else None   # and the frame of each, 192 kB
     brain = Brain(a.profile, a.pattern, a.fps, team=bool(a.team))
     grab = None
-    if a.profile in ("reflex", "tactical", "team"):   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
+    screen = None
+    if a.profile in ("reflex", "tactical", "team") and a.screen_file:
+        try:
+            screen = Screen(a.screen_file)
+        except (OSError, ValueError, struct.error) as e:
+            print(f"brain: no screen file ({e}): it looks through ffmpeg, half a second late", file=sys.stderr, flush=True)
+    if a.profile in ("reflex", "tactical", "team") and screen is None:   # one ffmpeg for the whole session: raw frames on its stdout, a frame every 1/fps s
         grab = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-draw_mouse", "0", "-f", "x11grab", "-framerate", str(a.fps),
                                  "-video_size", f"{W}x{H}", "-i", a.display, "-vf", f"fps={a.fps:g}",   # #183: and at most fps out
                                  "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                 stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     end, frames, keys, ticks_driven = time.monotonic() + a.seconds, 0, set(), 0
+    looked = 0.0
     pace, skipped, link = Pace(a.fps), 0, Link()
-    seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None else None
+    seen = Seen(a.wad, a.perception_file, max(1, round(a.fps))) if grab is not None or screen is not None else None
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
             frame = None
-            if grab is not None:
+            if screen is not None:
+                time.sleep(max(0.0, 1 / a.fps - (time.monotonic() - looked)))   # one look every 1/fps s, however long the last one took
+                looked = time.monotonic()
+                try:
+                    frame = screen.frame()
+                    frames += 1
+                    seen.frame(frame, brain.count)
+                except OSError:                   # the screen is gone: the rest of the session is the pattern
+                    screen = None
+            elif grab is not None:
                 frame = grab.stdout.read(FRAME)
                 if len(frame) < FRAME:            # the grabber stopped: the rest of the session is the pattern
                     frame, grab = None, None
@@ -632,6 +703,12 @@ def main(argv: list[str] | None = None) -> int:
             held = driven(a.drive_file)
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
                 new, ticks_driven = held, ticks_driven + 1
+            if trace is not None:
+                pictures.write(frame if frame is not None else bytes(FRAME))
+                cols = (features(frame, None, brain.has_team)["cols"] if frame is not None else [])
+                print(json.dumps({"t": round(time.time(), 3), "at": game.where, "state": brain.state, "n": len(cols),
+                                  "cx": round(sum(cols) / len(cols)) if cols else None, "keys": sorted(new), "tap": brain.tap,
+                                  "weapon": (seen.last or {}).get("weapon") if seen is not None else None}), file=trace)
             press(keys, new, a.display)
             keys = new
             if held is None and brain.tap and brain.tap[0] in new:   # a short turn: let go of it before the next look
