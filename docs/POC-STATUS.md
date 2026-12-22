@@ -363,18 +363,6 @@ On `4bc229e` (the code head; later PR commits only update join documentation), t
 
 On srv-t7910, `REGRESSION_RUNTIME=docker-vm INCUS_PROJECT=emesh-player100b ONLY="poc-join poc-vm" make regression` on commit `4bc229e` finished `ALLDONE:0`. `poc-join` passed in Docker inside the disposable VM (17 checks) and in Incus (17); `poc-vm` passed in Incus (36 checks). The generated feature table marks `join: PASS` (including its `poc-vm` proofs V01 and V04). The player status view is intentionally limited to local Nebula and namespace API connectivity; the player identity does not read a cluster-scoped Node or claim its Kubernetes Ready condition.
 
-## Spectator stream spike (#101; 2026-11-16)
-
-Superseded by the next section (2026-11-17): `poc-doom` DM01-DM27 PASS on `71aba03`. The text below is the state on 2026-11-16. The existing Doom proof remained `DM01-DM20: PASS` from its earlier Dell run. The current `feat/console-watch` branch adds the authenticated
-watcher endpoint and DM21-DM23; those cluster checks are **pending** a fresh Dell regression. Locally, the complete `make test` suite passes
-401 tests, including six stream/pod tests. The player-console watch API and UI are now wired to start/stop a watcher in the player's own
-namespace and proxy frames from its Pod IP. Static checks (`py_compile`, `node --check`, `bash -n`, `git diff --check`) pass. The live Doom
-spectator, the browser view and the updated `poc-doom` regression have not yet been run; the prior DM01-DM20 result does not prove this change.
-
-PR #112 review found that a watcher could outlive a closed party and disappear from the player's Games view, leaving no Stop control. The player view
-now keeps an inactive watcher row available for cleanup, and the frame proxy returns 404 once the party is no longer active. The focused player
-tests pass 12/12; final cluster regression and browser verification remain pending.
-
 ## Watching on the lab: what the Dell runs found, and the host's watcher (#101, D6; 2026-11-17)
 
 - **Full regression on `dddf9d0`** (`REGRESSION_RUNTIME=docker-vm`, project `emesh-watch101`): every suite through `poc-player` PASS; `poc-doom`
@@ -423,3 +411,13 @@ tests pass 12/12; final cluster regression and browser verification remain pendi
   timing only (fixed: both wait). Through the real consoles on the week demo: Play joined in 6 s; 10 frames a second through the player
   console once it kept the pod's address 3 s (1 a second before); key round trip ~38 ms through the console. **A is playable: noVNC (B)
   is not needed.**
+
+## Since v0.7: each release's own runs
+
+The live page, the panel, driving a robot, renewal and the robots' brains were proven release by release: the suites each change asks for, on the
+commit that was merged. The pull request of each has the full evidence, its gaps included; the full table above is older and is not updated by them.
+
+| Release | Suites run on its last code | `poc-doom` |
+| :--- | :--- | :--- |
+| v0.14.0-poc | `poc-host`, `poc-join`, `poc-revoke`, `poc-admission`, `poc-admission-auto`, `poc-console`, `poc-party`, `poc-page`, `poc-lighthouse`, `poc-nat`: PASS; `poc-golden` and `poc-player` not run ([#193](https://github.com/villadalmine/k8s-lan-party/pull/193)) | 51 of 51 |
+| v0.15.0-poc | the same ten suites: PASS (`poc-console` in its second run: K01 got no answer where it asks for a refusal, while the lab's host stalled); `poc-golden` and `poc-player` not run ([#197](https://github.com/villadalmine/k8s-lan-party/pull/197)) | 52 of 52 |

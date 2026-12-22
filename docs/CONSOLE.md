@@ -399,8 +399,8 @@ The console's own web token is not in this list because it never reaches the eng
 ## Threats and their tests
 
 In the style of docs/ADMISSION.md ("B2: threats and their tests"): each threat, what stops it, and the test that will fail if it does not.
-`C..` will be classes of `poc/test_console.py` (`make test`, no network); `K..` steps of a new suite `make poc-console` (Incus VMs, #88). The
-issue that builds each test is in brackets.
+`C..` are classes of `poc/test_console.py` (`make test`, no network); `K..` steps of the suite `make poc-console` (Incus VMs, #88). The
+issue that built each test is in brackets.
 
 | # | Threat | What stops it | Test |
 | :--- | :--- | :--- | :--- |

@@ -1,6 +1,6 @@
 # The live page: watch a match on the public site, and join to play
 
-Status: **proposed, decisions taken by default** (RFC of [#113](https://github.com/villadalmine/k8s-lan-party/issues/113), milestone v0.7.0).
+Status: **built and on the air since v0.7.0** (RFC of [#113](https://github.com/villadalmine/k8s-lan-party/issues/113), milestone v0.7.0).
 The owner asked on 2026-11-25 for a page on the project's public domain that shows a match live, with an option to jump in and play, and on
 2026-11-26 for the work to go on until v0.7 is done. Each decision below (L1-L8) takes the recommended option of #113; a row changes only if
 the owner says so. It builds on the public page ([PUBLIC-PAGE.md](PUBLIC-PAGE.md)) and on the consoles of v0.6.0
@@ -144,8 +144,8 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 
 | Brain | What it does |
 | :--- | :--- |
-| `reflex` (the default) | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
-| `tactical` (#132) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
+| `reflex` | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
+| `tactical` (#132; the default since v0.15: robot-a on `normal`, robot-b on `hard`) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
 | `team` (#133) | `tactical` in a team match: it tells a teammate from a foe by colour, never fires at or through one, follows a teammate for a while and then splits the map, and calls "enemy here" or "need help" on the game's own team chat |
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
@@ -177,7 +177,7 @@ of Python, and its frames are read from its virtual screen's own memory file (#1
 tactical adds rockets held, weapon switches, flees and searches). Its latest status bar reading is `/tmp/perception.json` in the pod.
 A session does not end under its driver (#186): its time up, it goes on until no key came for a minute (the page ends an idle drive then
 too), 11 minutes more at most, and only while the game's server still sends (a server gone: it joins again on time); before, the driver saw the robot leave the match and join again, about 12 s. Lab: DM49.
-Not yet: chasing items, moving by the map (#131's graph).
+It goes for items and finds its way by the map (#189, `routes.py`): docs/ROBOT-BRAINS.md, "A real rival".
 Tests: `poc/test_brain.py` (recorded frames: a corridor, a wall, alive then dead; an enemy in sight is a synthetic frame, the recordings
 have none); lab `poc-doom` DM40 (both brains run as asked and robot-a reads its screen; over 5 minutes each robot's CPU and throttling, and the
 frags from the server's obituaries: data for docs/CAPACITY.md, never a condition, as robots may or may not meet).
@@ -320,8 +320,8 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
    `house_quota_*` of pool.yaml, by default 3000m, 2560 MiB, 5 GiB of ephemeral storage, 10 pods (#120: a spectator per robot and per player in the house); `house start` applies it to a house made
    before) and the offer in every party reconcile; unit tests LV06, LV09, LV10.
    Odamex's `+spy` follows a player on connecting, not when that player leaves and comes back, and the robots reconnect every 10 minutes:
-   from #120 the spectator connects again each time its player comes back, a join after it disconnected or timed out (a first join is
-   not a return: `+spy` already follows it), trying again after a pause if the server still holds the old connection; the virtual screen
+   from #120 the spectator connects again each time its player joins, the first time too (`+spy` should follow a first join, and at the
+   upgrade to v0.14 one spectator of two did not), trying again after a pause if the server still holds the old connection; the virtual screen
    and the frame stream stay up (`poc/test_watch_client.py`, and poc-doom DM34 removes robot-a's pod and sees the camera follow it again).
    Before, the week demo's camera followed `robot-a` once and then stood on one spot for days.
    **Upgrading the house** (a new version changes the image's name; `house start` only makes what is missing and names the pods of an

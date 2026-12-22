@@ -2,7 +2,10 @@
 
 **Collaborative Kubernetes labs, like a LAN party: host a game, invite your friends, and everyone runs their study labs on the same virtual network.**
 
-`MVP · phase 1: join` &nbsp;·&nbsp; public but early and not announced yet: no support promised &nbsp;·&nbsp; Apache-2.0 (placeholder, see [DESIGN](docs/DESIGN.md#11-open-decisions))
+`proof of concept` &nbsp;·&nbsp; public and early: no support promised &nbsp;·&nbsp; Apache-2.0 (placeholder, see [DESIGN](docs/DESIGN.md#11-open-decisions))
+
+**See it now:** [the live match](https://play.cybercirujas.club/live), where robots play Doom inside the cluster and you can drive one from the
+browser · [what's new, with recordings](https://play.cybercirujas.club/whats-new) · [ask for a place](https://play.cybercirujas.club)
 
 This is a way to **learn together**, not a compute marketplace and not a token. One person (the **host**) opens a lab cluster,
 friends **join with one bundle and one command**, and everyone runs the labs from
@@ -36,32 +39,50 @@ See [GOLDEN-RULES.md](docs/GOLDEN-RULES.md).
 
 ## What you can use today
 
-Honest status: this is a **proof of concept, not announced, no support promised**. Golden rule 1 applies to everything below: what runs on
+Honest status: this is a **proof of concept, no support promised**. Golden rule 1 applies to everything below: what runs on
 someone else's machine can be seen by its owner.
 
-- **Learn what you are seeing:** [LEARN.md](docs/LEARN.md) says, for each feature, the platform engineering concept, an analogy, where it is used for real and the tests that prove it.
+- **Watch and play, nothing to install:** [the live page](https://play.cybercirujas.club/live) shows the host's Doom match, one view per robot and
+  per player who agreed to be seen. A visitor can take over a robot for a while ([LIVE-PAGE.md](docs/LIVE-PAGE.md)).
 - **Host your own game and invite friends:** [HOST-YOUR-OWN.md](docs/HOST-YOUR-OWN.md); join one: [JOIN.md](docs/JOIN.md).
+- **LAN party mode:** two players who both agree reach each other's game, on one port and nothing else; a Doom deathmatch runs on it
+  ([JOIN.md](docs/JOIN.md), `make poc-party`, `make poc-doom`).
+- **A console for the host and one for the player:** one API, with the command line and a local web page in front ([CONSOLE.md](docs/CONSOLE.md),
+  [CONSOLE-MODES.md](docs/CONSOLE-MODES.md)); a read-only panel of counts for everybody else ([PANEL.md](docs/PANEL.md)).
+- **A place for strangers, one at a time:** the optional public page takes requests and hands out sealed bundles ([PUBLIC-PAGE.md](docs/PUBLIC-PAGE.md)).
 - **A tested recipe per platform** ([TRY-IT.md](docs/TRY-IT.md)): [Incus VMs](docs/TRY-IT.md#1-incus-vms-a-linux-host),
   [Docker](docs/TRY-IT.md#2-docker-k3s-in-privileged-containers) and [kind](docs/TRY-IT.md#3-kind-the-pod-network-only),
   [WSL2 as a player](docs/TRY-IT.md#4-wsl2-on-windows-as-a-player), [a cloud VM](docs/TRY-IT.md#5-a-cloud-vm-lighthouse-or-player);
   the whole game on AWS with Terraform: [DEMO-AWS.md](docs/DEMO-AWS.md) (`examples/aws`).
-- **Network, BGP optional, AI gateway:** [NETWORKING.md](docs/NETWORKING.md).
-- **Laboratory only:** the public demo pool and request page, the AI gateway, BGP against a real router (only a test router was used).
+- **Learn what you are seeing:** [LEARN.md](docs/LEARN.md) says, for each feature, the platform engineering concept, an analogy, where it is used for real and the tests that prove it.
+- **Laboratory only:** the AI gateway, BGP against a real router (only a test router was used) ([NETWORKING.md](docs/NETWORKING.md)).
+
+## The robots
+
+The house's robots are the project's second subject: how a program that only sees a screen learns to play, one measured step at a time
+([ROBOT-BRAINS.md](docs/ROBOT-BRAINS.md)). Each one is an ordinary pod, and its brain gets what a player gets: the screen, the map and what the game tells its player.
+
+| Release | What the robots gained |
+| :--- | :--- |
+| v0.10 | a first brain that looks at its own screen; a visitor can drive one from the browser |
+| v0.12 | a brain chosen by the host with one command; the map read as a graph |
+| v0.13 | they read their own status bar; tactics as a state machine; driving without lag |
+| v0.14 | they tell friends from foes, talk on the team chat and know where they stand |
+| v0.15 | a real rival: aim, items by the map, three difficulties, and a benchmark that decides what stays |
+
+The host picks one with `mesh host bot-profile robot-a tactical normal`. A change to a brain stays only if the benchmark shows it plays better,
+or shows it no worse and it fixes something seen.
 
 ## Known open items
 
 Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proofs and gaps: [POC-STATUS.md](docs/POC-STATUS.md). No dates are promised.
 
-- [#12](https://github.com/villadalmine/k8s-lan-party/issues/12) real cosign keyless signing from a fork: needs a second account that signs.
-- [#29](https://github.com/villadalmine/k8s-lan-party/issues/29) a joined node can claim any Cilium identity for the traffic it sends (tunnel mode trusts it): mutual auth does not protect against a node's owner. Its token can no longer forge another node's endpoints or relabel identities (DESIGN.md 3.3).
 - [#58](https://github.com/villadalmine/k8s-lan-party/issues/58) a joined node can pre-claim a free mesh IP as its CiliumNode's InternalIP (DESIGN.md 3.3, residual 5).
 - [#57](https://github.com/villadalmine/k8s-lan-party/issues/57) between two joined nodes that are not the control plane, host traffic rides Cilium's WireGuard, so the narrowed Nebula firewall does not filter ports there (the kubelet included).
-- [#26](https://github.com/villadalmine/k8s-lan-party/issues/26) and [#16](https://github.com/villadalmine/k8s-lan-party/issues/16) the public request page and the open demo are not open yet.
-- [#9](https://github.com/villadalmine/k8s-lan-party/issues/9) and [#11](https://github.com/villadalmine/k8s-lan-party/issues/11) per-player namespaces and the 1 h pool with limits: in review (PR #30), not merged at the time of writing.
-- [#36](https://github.com/villadalmine/k8s-lan-party/issues/36) (`down.sh` left a participant container in the Docker flow), fixed in #56: `down.sh` removes every container on the game's network and step H11 of `make poc-host` checks that none is left.
-- Gateway and BGP on own nodes ([#13](https://github.com/villadalmine/k8s-lan-party/issues/13), closed): built and tested against a test router with `make poc-bgp`; applying BGP to a real router is each host's decision.
-- Umbrellas for low findings: [#20](https://github.com/villadalmine/k8s-lan-party/issues/20) (PoC and scripts), [#3](https://github.com/villadalmine/k8s-lan-party/issues/3) (docs).
-- `make poc-golden` lists checks marked `DEP #N`, never counted as passes: rules 3 and 7 are being turned into real checks; rule 2 waits for #9 (PR #30).
+- A joined node can claim any Cilium identity for the traffic it sends (tunnel mode trusts it): mutual auth does not protect against a node's owner (DESIGN.md 3.3).
+- [#43](https://github.com/villadalmine/k8s-lan-party/issues/43) host operations: certificates renew in place (v0.11); CA rotation and upgrades are still by hand.
+- Joining by a signed pull request is built and tested against a local test CA; nobody has done it yet with a real Sigstore identity.
+- Low findings are kept in [#20](https://github.com/villadalmine/k8s-lan-party/issues/20) (PoC and scripts) and [#3](https://github.com/villadalmine/k8s-lan-party/issues/3) (docs).
 
 ## Documentation, in reading order
 
@@ -74,10 +95,14 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 6. [docs/POC-STATUS.md](docs/POC-STATUS.md): what is proven and in which environment, the phase-1 gap table, what is still relaxed.
 7. [docs/DEMO-AWS.md](docs/DEMO-AWS.md): the whole game on AWS with Terraform (lighthouse, host, an amd64 and an arm64 player, a hard lifetime,
    a teardown that checks nothing is left billing): accessible to anyone with a cloud account, not the most sovereign (AWS owns that hardware).
-8. [docs/DEMO.md](docs/DEMO.md): the public demo: what is applied today (a lighthouse on a public server, a persistent control plane) and what is not (the automatic pool, the page, the opening).
-9. [docs/ADMISSION.md](docs/ADMISSION.md): how other people get a place: manual approval with a waiting list and limits, the automatic tick with its panic switch, events and metrics, and the public request page with its threat model (built); the opening (design).
+8. [docs/DEMO.md](docs/DEMO.md): the public demo: what is public, what never is, and how it was put together.
+9. [docs/ADMISSION.md](docs/ADMISSION.md): how other people get a place: manual approval with a waiting list and limits, the automatic tick with its panic switch, events and metrics, and the public request page with its threat model.
 10. [docs/PUBLIC-PAGE.md](docs/PUBLIC-PAGE.md): the public page, **optional** (only for a pool open to strangers): do you need it, how to run it on your server, the JSON API for browsers, scripts and agents.
-11. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
+11. [docs/LIVE-PAGE.md](docs/LIVE-PAGE.md): the live page: what is shown and what never is, how frames leave the host, joining the house's match, driving a robot.
+12. [docs/CONSOLE.md](docs/CONSOLE.md) and [docs/CONSOLE-MODES.md](docs/CONSOLE-MODES.md): the console's API, its roles, and the host's and the player's pages. [docs/PANEL.md](docs/PANEL.md): the public counts.
+13. [docs/ROBOT-BRAINS.md](docs/ROBOT-BRAINS.md): the robots' brains, level by level, and the benchmark.
+14. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
+15. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 
 ## Three ways in
 
@@ -160,7 +185,7 @@ page where strangers ask by themselves is optional: [docs/PUBLIC-PAGE.md](docs/P
 
 Today `mesh host` runs the host side in Docker or in Incus VMs on your machine (`export RUNTIME=incus` for VMs); a lighthouse on a public
 server is `poc/lighthouse-vps.sh` ([HOST-YOUR-OWN: a public lighthouse](docs/HOST-YOUR-OWN.md#a-public-lighthouse-on-a-separate-server), tested by
-`make poc-lighthouse` and applied on the maintainer's own server). Phase 1 is not complete: nobody can join a public pool yet. The full, tested walk-through (CAs, invite, join, placement,
+`make poc-lighthouse` and applied on the maintainer's own server). The full, tested walk-through (CAs, invite, join, placement,
 revoke) is [docs/HOST-YOUR-OWN.md](docs/HOST-YOUR-OWN.md); the one-command revocation is `./poc/mesh host revoke <name>`. No machine of your own: the
 same guide on AWS, step by step, is [docs/DEMO-AWS.md](docs/DEMO-AWS.md). `make poc-golden` checks a running game against every golden rule.
 
@@ -184,11 +209,19 @@ More rows (and which ones each step tests) are in the [error matrix](docs/DESIGN
 
 ## Roadmap
 
-1. **It joins**, 2. **Cilium and WireGuard**, 4. **trust levels and placement by Kyverno**, 6. **mutual auth by policy**: proven in the PoC.
-7. **Signed-PR regulars**: built and tested as a PoC ([participants/README.md](participants/README.md)); a first real participant is still to come.
-Still to do: 3. per-namespace access, 5. the free 1 h pool (admission with manual approval, the automatic tick and the public request page are built,
-[ADMISSION.md](docs/ADMISSION.md); the pool's quotas and the opening are not).
-8. **Public servers** (*coming soon*), after the private game works. Details: [DESIGN.md](docs/DESIGN.md#12-build-order-steps-one-layer-at-a-time).
+**Built and tested:** the join, Cilium with WireGuard, placement by trust, mutual auth by policy, a namespace and a kubeconfig per player, the pool with its
+waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry.
+Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
+
+**Next**, one release each, in this order and with no dates ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)):
+
+1. **v0.16** a small detector on CPU: a neural network that finds enemies, weapons and items on the robot's screen.
+2. **v0.17** a robot that learns: a small model on CPU decides where to go and when to fight, once the robots have been measured against a person.
+3. **v0.18** robots on real hardware: a player's robots on their own CPU, RAM or GPU, a video world model as an experiment, and the same benchmark on each.
+4. **v0.19** an LLM that plans a few times a minute, local or through OpenRouter, with a budget.
+5. **v0.20** the host's panel with actions.
+
+Not scheduled: public servers, and the platform's open questions (the backlog milestone).
 
 ## How it differs from other projects
 
