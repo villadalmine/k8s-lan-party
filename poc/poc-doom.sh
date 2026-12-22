@@ -798,9 +798,10 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
   wait_for 60 sh -c "\"$MESH\" host house frame b >\"$OUTD/houseb.jpg\" 2>/dev/null" && ! cmp -s "$OUTD/houseb.jpg" "$OUTD/house2.jpg" &&
     house_log | grep -q "watch-host-b has connected" && ! house_log | grep -q "watch-host2 \|watch-host-b2 " &&
     HouseK exec doom-watch-house-b -- grep -q "Following player 'robot-b'" /tmp/.odamex/odamex.log || return 1
-  house_b_moves() { "$MESH" host house frame b >"$OUTD/houseb1.jpg" 2>/dev/null && sleep 2 && "$MESH" host house frame b >"$OUTD/houseb2.jpg" 2>/dev/null &&
-    ! cmp -s "$OUTD/houseb1.jpg" "$OUTD/houseb2.jpg"; }   # following is not enough to say: at an upgrade one of two said so and stayed on a fixed spot
-  wait_for 60 house_b_moves || { echo "robot-b's spectator never moves"; return 1; }
+  # its player's status bar is on its screen: Odamex saying "Following player" is not enough, nor a view that changes. At an upgrade one of
+  # two said so and stayed on a fixed spot, where a lamp blinks
+  follows() { HouseK exec "$1" -- python3 /usr/local/bin/perception.py frame --display :99 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["statusbar"] else 1)' 2>/dev/null; }
+  for p in doom-watch-house doom-watch-house-b; do wait_for 90 follows "$p" || { echo "$p follows nobody: a fixed spot"; return 1; }; done
   # #120: robot-a leaves and joins again (as it does every 10 minutes); the spectator follows it again, its frames keep changing
   # Removing the pod does not take robot-a out of the game at once: the server holds a silent client for 65 s (odasrv 12.3.0), and a
   # robot that connects meanwhile is renamed robot-a2. So the new robot starts once the server said robot-a timed out.
@@ -814,7 +815,7 @@ house_up() { # LV08: house is the host's like watch-host (own node, never the co
     wait_for 180 rejoined && ! house_log | grep -q "robot-a2" && wait_for 90 refollowed && sleep 5 && "$MESH" host house frame >"$OUTD/house3.jpg" && sleep 2 &&
     "$MESH" host house frame >"$OUTD/house4.jpg" && ! cmp -s "$OUTD/house3.jpg" "$OUTD/house4.jpg" &&
     [ "$(HouseK get pod doom-watch-house -o jsonpath='{.status.containerStatuses[0].restartCount}')" = 0 ] &&
-    echo "robot-a joined again: the spectator connected again and follows it, without a restart; its frames change" || return 1
+    wait_for 60 follows doom-watch-house && echo "robot-a joined again: the spectator connected again and follows it, without a restart; its frames change" || return 1
   show host "mesh host house status" "$MESH" host house status; }
 LIVE_PORT=18094; LIVE="http://127.0.0.1:$LIVE_PORT"; LIVE_PID=""
 live_cleanup() { "$MESH" host live on >/dev/null 2>&1; [ -z "${AUTO_PID:-}" ] || { kill "$AUTO_PID" 2>/dev/null; wait "$AUTO_PID" 2>/dev/null; AUTO_PID=""; }; "$MESH" host live stop >/dev/null 2>&1; [ -z "$LIVE_PID" ] || { kill "$LIVE_PID" 2>/dev/null; wait "$LIVE_PID" 2>/dev/null; }; LIVE_PID=""; }
