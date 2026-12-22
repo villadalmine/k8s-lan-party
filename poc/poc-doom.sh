@@ -707,9 +707,11 @@ reads = counts.get("reads", 0)
 aims, searches, walls = mind.get("aims", 0), mind.get("searches", 0), mind.get("walls", 0)
 plays = aims + searches   # #183: it plays (meets the other robot), not only stays alive
 print(f"tactical plays: {aims} aims, {searches} searches, {walls} walls")
-goals, reached = mind.get("goals", 0), mind.get("reached", 0)   # #189: it goes for things by the map, and gets there
-print(f"tactical goes for things by the map: {goals} goals, {reached} reached, {mind.get('"'"'chases'"'"', 0)} chases, stuck {mind.get('"'"'stuck'"'"', 0)} times")
-sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached * 2 >= goals else 1)' "$POC" "$o" "$na" "$nb"); rc=$?
+# #189: it goes for things by the map, and gets there more often than it is stuck. Not a share of its goals: one left for a foe in sight
+# is the better move (a run with 10 frags to 2 dropped most of its 35 goals in 32 chases, and got to 11)
+goals, reached, stuck = mind.get("goals", 0), mind.get("reached", 0), mind.get("stuck", 0)
+print(f"tactical goes for things by the map: {goals} goals, {reached} reached, {mind.get('"'"'chases'"'"', 0)} chases, stuck {stuck} times")
+sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached > stuck else 1)' "$POC" "$o" "$na" "$nb"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
 difficulty() { # #190: the host makes robot-b easier with one verb: only robot-b starts again, its brain says easy, and mesh host bots says so
   say host "a rival that always wins is no fun: the host sets robot-b to easy (it reacts later and aims worse; its health and damage are everybody's)"
