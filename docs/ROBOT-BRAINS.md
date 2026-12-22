@@ -140,8 +140,7 @@ now decides at most 5 times a second by the clock and drops the extra frames; DM
 each robot knows its own place (#177) but does not tell it. **Against `tactical` it did not win more** (8 matches of robots, 13 minutes, before
 the last fixes: 9 frags to 10): what it brings so far is not hurting its own side.
 
-**Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; moving to items by the map (#131's
-graph), now that it knows where it is (#177).
+**Not yet.** A behaviour tree and GOAP (F.E.A.R.'s planner) as other deciders on the same inputs: #178; a call that says where.
 
 ## The benchmark: which brain plays better (#187)
 
@@ -169,6 +168,40 @@ robot and does not hit it. That is the bar for the next steps: aim (#188), items
 
 **Limits.** Robots against robots, one on one, on one map: not how they play against a person. Four pairs were tried, so one interval in twenty
 may mislead.
+
+## A real rival: aim, items, difficulty (#188, #189, #190)
+
+**Aim (#188).** Matches traced look by look showed why a brain that saw its foe did not hit it. Three causes, none of them the one expected (turns too coarse):
+
+- **It was late.** The picture came through ffmpeg 0.4 to 0.6 s old: the robot fired where the foe had been. The brain now reads the file its
+  virtual screen keeps its picture in (Xvfb's `-fbdir`): the aim's error went from up to 140° to 1-2°.
+- **It aimed at first-aid kits.** Foes were green, and so are some items. Without teams each robot now draws its foes in magenta, a colour
+  nothing else on the map has, as any player can. In a team match magenta is the teammate, so that confusion stays there (#134).
+- **It fired at the dead.** A shape wider than it is tall, under the horizon, is a body.
+
+*Analogy:* a goalkeeper watching the match on a delayed broadcast dives well, always late. *For real:* measure the age of the data before
+improving what decides on it (sensor latency in robots, stale metrics in an autoscaler).
+
+**Items (#189).** `poc/doom/routes.py` turns the map every player has into a floor of 32-unit cells a player fits in, and finds ways over it. The
+robot picks what is worth most for how far it is: a better weapon, health when hurt, armour; with nothing to need, a round of the places where
+players appear. Walked over, a thing is forgotten for 40 s. Stuck, it presses Use, then takes another way. A foe that went out of
+sight is followed for up to 4 s. In a team, each prefers every second item. *For real:* a warehouse robot: a map, a task list by value and
+distance, and a plan for when the aisle is blocked.
+
+**Difficulty (#190).** `easy`, `normal`, `hard` (not said: hard), for the brains that aim: `mesh host bot-profile robot-a tactical easy`.
+
+| | Reacts after a foe is in sight | Aim's error (one sigma) | Goes after a foe it lost |
+| :- | :- | :- | :- |
+| `easy` | 4 more looks (0.8 s) | 12° | no |
+| `normal` | 1 more look (0.2 s) | 5° | yes |
+| `hard` | at once | none added | yes |
+
+Never health or damage: every robot plays by the rules of everybody.
+
+**Tried and left out.** A second look halfway between two decisions (−0.5 ± 0.9 a match) and a sidestep while fighting (with the second look,
++0.1 ± 0.6): no difference shown in 12 matches each, so the code is not here.
+
+<!-- RESULTS -->
 
 ## The next levels
 
