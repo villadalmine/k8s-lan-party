@@ -183,7 +183,7 @@ whose owner can see it (golden rule 1). Your pods reach each other and the clust
 
 | Code | Row of the error matrix (DESIGN.md 14.1) | What you see | Fix |
 | :--- | :--- | :--- | :--- |
-| 10 | 6, Nebula is down | `edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached` | `sudo edge-mesh join <bundle-dir> --accept-golden-rule` |
+| 10 | 6, Nebula is down | `edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached` | `sudo edge-mesh join <bundle-dir> --accept-golden-rule`; not if your certificate was renewed since you joined: see [a machine that was restarted](TROUBLESHOOTING.md#a-machine-that-had-joined-was-restarted-and-its-node-stays-notready) |
 | 11 | 7, another CA (a wrong bundle, or a man in the middle) | kubectl's `x509: ...` and `edge-mesh: the API's certificate is not the one your bundle pins (x509)` | download your bundle again |
 | 12 | 8, the token ended (401) | `edge-mesh: 401 Unauthorized: your access ended with your lease (or the host ended it)` | ask for a new place |
 | 13 | 9, outside your namespace (403) | kubectl's `... cannot <verb> resource ...` and `edge-mesh: forbidden (403): you may only work in your namespace play-<name>` | use your namespace |

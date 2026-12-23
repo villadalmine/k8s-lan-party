@@ -71,8 +71,10 @@ The house's robots are the project's second subject: how a program that only see
 | v0.15 | a real rival: aim, items by the map, three difficulties, and a benchmark that decides what stays |
 | v0.16 | eyes that learned: a small neural network on CPU finds players, weapons, items and doors on the screen |
 | v0.17 | the robots talk on the game's chat, with a language model the host chooses, and answer a player who greets them |
+| v0.18 | what a player's own hardware changes for the robots, measured: a joined machine declares its NVIDIA card, and the model that talks was timed on four kinds of hardware |
 
-The host picks one with `mesh host bot-profile robot-a tactical normal`. A change to a brain stays only if the benchmark shows it plays better,
+The host picks one with `mesh host bot-profile robot-a tactical normal`, lets them talk with a model of their choice ([how](docs/ROBOT-BRAINS.md#the-robots-talk-201)), and may let
+one insult its rivals with `mesh host talk gore robot-b` (nobody does until then). A change to a brain stays only if the benchmark shows it plays better,
 or shows it no worse and it fixes something seen.
 
 ## Known open items
@@ -83,13 +85,14 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 - [#57](https://github.com/villadalmine/k8s-lan-party/issues/57) between two joined nodes that are not the control plane, host traffic rides Cilium's WireGuard, so the narrowed Nebula firewall does not filter ports there (the kubelet included).
 - A joined node can claim any Cilium identity for the traffic it sends (tunnel mode trusts it): mutual auth does not protect against a node's owner (DESIGN.md 3.3).
 - [#43](https://github.com/villadalmine/k8s-lan-party/issues/43) host operations: certificates renew in place (v0.11); CA rotation and upgrades are still by hand.
+- [#204](https://github.com/villadalmine/k8s-lan-party/issues/204) a machine that joined does not come back by itself after a reboot ([TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)).
 - Joining by a signed pull request is built and tested against a local test CA; nobody has done it yet with a real Sigstore identity.
 - Low findings are kept in [#20](https://github.com/villadalmine/k8s-lan-party/issues/20) (PoC and scripts) and [#3](https://github.com/villadalmine/k8s-lan-party/issues/3) (docs).
 
 ## Documentation, in reading order
 
 1. This README: what it is and the quickest try.
-2. [docs/DESIGN.md](docs/DESIGN.md): the design, the layers and the threat model ([GOLDEN-RULES.md](docs/GOLDEN-RULES.md) has the ten rules on one page).
+2. [docs/DESIGN.md](docs/DESIGN.md): the design, the layers, who is trusted with what, and the weaknesses measured (each public part lists its threats and their tests in its own page) ([GOLDEN-RULES.md](docs/GOLDEN-RULES.md) has the ten rules on one page).
 3. [docs/HOST-YOUR-OWN.md](docs/HOST-YOUR-OWN.md): run your own lighthouse and control plane, create the CAs, invite friends or open a pool, place workloads by trust, revoke.
    Needs [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md): hosts, sizes, kernels, pinned versions, ports.
 4. [docs/JOIN.md](docs/JOIN.md): join with one bundle and one command, then verify.
@@ -101,8 +104,9 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 9. [docs/ADMISSION.md](docs/ADMISSION.md): how other people get a place: manual approval with a waiting list and limits, the automatic tick with its panic switch, events and metrics, and the public request page with its threat model.
 10. [docs/PUBLIC-PAGE.md](docs/PUBLIC-PAGE.md): the public page, **optional** (only for a pool open to strangers): do you need it, how to run it on your server, the JSON API for browsers, scripts and agents.
 11. [docs/LIVE-PAGE.md](docs/LIVE-PAGE.md): the live page: what is shown and what never is, how frames leave the host, joining the house's match, driving a robot.
-12. [docs/CONSOLE.md](docs/CONSOLE.md) and [docs/CONSOLE-MODES.md](docs/CONSOLE-MODES.md): the console's API, its roles, and the host's and the player's pages. [docs/PANEL.md](docs/PANEL.md): the public counts.
-13. [docs/ROBOT-BRAINS.md](docs/ROBOT-BRAINS.md): the robots' brains, level by level, and the benchmark.
+12. [docs/CONSOLE.md](docs/CONSOLE.md) and [docs/CONSOLE-MODES.md](docs/CONSOLE-MODES.md): the console's API, its roles, and the host's and the player's pages. [docs/CONSOLE-BOTS.md](docs/CONSOLE-BOTS.md): the same API from your own bot. [docs/PANEL.md](docs/PANEL.md): the public counts.
+13. [docs/ROBOT-BRAINS.md](docs/ROBOT-BRAINS.md): the robots' brains, level by level, how they talk, and the benchmark. [docs/CAPACITY.md](docs/CAPACITY.md): what each
+    part of a match costs in CPU and memory.
 14. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
 15. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 
@@ -136,6 +140,7 @@ PASS J09    study lab cka/1.1: break leaves the lab broken
 PASS J10    study lab cka/1.1: verify says NOT solved yet, as it must
 PASS J11    study lab cka/1.1: after the reference fix, verify says solved
 PASS J12    the lab pod ran on a joined outside node, not on the control plane
+PASS J18    a machine declares its GPU on its own node, the host reads it, and it goes with the card
 PASS J13    narrowed Nebula firewall: ICMP and 6443 pass, an unlisted TCP port between hosts is refused
 PASS J14    the host lists the players, which burns the used join token: a second machine presenting it is refused
 PASS J15    an expired Nebula certificate is rejected
@@ -215,11 +220,10 @@ More rows (and which ones each step tests) are in the [error matrix](docs/DESIGN
 waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry.
 Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
-**Next**, one release each, in this order and with no dates ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)):
+**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.19**, the match as a Kubernetes resource: Agones, first a spike that
+says whether it belongs here.
 
-1. **v0.18** robots on real hardware: a player's robots on their own CPU, RAM or GPU, a video world model as an experiment, and the same benchmark on each.
-2. **v0.19** an LLM that plans a few times a minute, local or through OpenRouter, with a budget.
-3. **v0.20** the host's panel with actions.
+Later: robots that plan a few times a minute with a language model, local or through OpenRouter, with a budget; the host's panel with actions.
 
 Not scheduled: public servers, and the platform's open questions (the backlog milestone).
 

@@ -1,0 +1,110 @@
+{
+ "version": "v0.18.0-poc",
+ "date": "2026-12-23",
+ "title": "what a player's own hardware is worth to the robots, measured",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.18.0-poc",
+ "summary": "v0.18.0-poc asks what a graphics card changes for the house's robots, and measures it. For their eyes and their moves: nothing yet, they run on a processor. For the model that puts words in their mouths: a line takes 4.9 seconds on a small board and 0.4 on a rented card. A machine that joins now says which NVIDIA card it has, and the host sees it. Two ideas were tried and left out, a video model and a planner, because they did not play or see better. The release before, v0.17.0-poc, gave the robots a voice; every release has its own page below. What follows is a real poc-doom run of the same day, before the last changes to what the robots say and to how a card is declared; the final code passed the same 54 steps.",
+ "issues": [
+  139,
+  142,
+  140,
+  136,
+  178,
+  141
+ ],
+ "story": {
+  "player": {
+   "title": "The players: your card is yours",
+   "steps": [
+    "If your machine has an NVIDIA card, joining declares its model, its memory and how many there are on your own node, for the host to read. Nothing else about the machine is added.",
+    "It gives nobody the use of your card. After changing it: sudo edge-mesh hardware."
+   ]
+  },
+  "host": {
+   "title": "The host: who brought what",
+   "steps": [
+    "mesh host hardware lists each machine's processor, memory and declared card. It is the player's word, never a permission.",
+    "The public panel may show how many machines have a card: no model and no name.",
+    "The screens below are the whole match. No machine in it has a card, and no robot is in gore."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "The players' screens",
+   "caption": "a real poc-doom run, on commit faaab77, recorded the way make showcase-doom does in Incus VMs."
+  },
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's screen",
+   "caption": "the same run from the host's machine."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "carmack's screen during the match",
+   "alt": "A first-person view of a small FreeDM deathmatch map with a super shotgun in hand: dark grey brick halls and a yellow wall, no frags on the counter, with Doom's ammo, health and armour below.",
+   "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "The same words on four machines",
+   "what": "One model, the same 20 lines, one at a time. The median line took 4.9 s on a small ARM board's NPU, 1.2 s on a Quadro M4000 from 2015, 0.8 s on a Tesla P4 and 0.4 s on a rented Tesla T4 (#142). Faster was not truer: by our reading, each card got one or two lines wrong.",
+   "why": "Buying a card is a decision about how long you wait. Measure that before you buy.",
+   "command": "LLAMA=/path/to/llama-server poc/talk-bench.sh <model.gguf>",
+   "issues": [
+    142
+   ]
+  },
+  {
+   "name": "A card rented by the minute, and given back",
+   "what": "A script says the most it can cost, creates a spot machine on Google Cloud, measures, deletes it and checks that nothing is left. If the computer that asked for it goes away, Google deletes the machine at the limit (#140). Our two rentals were about 6 minutes each: a few cents.",
+   "why": "The expensive part of the cloud is what you forgot to turn off.",
+   "command": "examples/gcp/rent-gpu.sh plan",
+   "issues": [
+    140
+   ]
+  },
+  {
+   "name": "A machine says what it has",
+   "what": "edge-mesh join finds an NVIDIA card and writes it as labels on the player's own node, with the node's own credential; mesh host hardware reads them (#139). In our lab a stand-in answers for the card: no real one has joined a game yet.",
+   "why": "Kubernetes places work by labels. A label the owner writes is a hint, so it must never decide what somebody may do.",
+   "command": "mesh host hardware",
+   "issues": [
+    139
+   ]
+  },
+  {
+   "name": "A video model that saw no more",
+   "what": "V-JEPA 2 learned from millions of videos. Asked whether a foe comes within 2 seconds, it did as well as a picture model 15 times smaller, was worse at knowing a place again, and took 0.76 s a look on a Tesla P4 where the small one takes 0.011. It is not in the game (#136).",
+   "why": "Give the simple rival the same information before you believe the big one won: against a single picture, it seemed to.",
+   "command": "docs/ROBOT-BRAINS.md, Level 5",
+   "issues": [
+    136
+   ]
+  },
+  {
+   "name": "A planner that played no better",
+   "what": "GOAP, the technique of F.E.A.R., picks a goal and searches for the cheapest steps to it. In 45 simulated matches it made 0.33 points less than the rules, give or take 0.75: no difference shown, so it stays out (#178).",
+   "why": "A cleverer way to decide does not help when there is little to choose from.",
+   "command": "docs/ROBOT-BRAINS.md, Another way to decide",
+   "issues": [
+    178
+   ]
+  },
+  {
+   "name": "Gore, robot by robot",
+   "what": "In the measurements one robot insulted a player and another said it was no bot, though its text calls it a robot. Now the host decides: a robot in gore insults its rivals for how they play and takes itself for a person; the others do not insult. Nobody is in gore until the host says so. Both are short lists of words, so another rude line may pass (#142). It is not in this recording.",
+   "why": "A character is a setting. Put it in the hands of whoever knows who is playing.",
+   "command": "mesh host talk gore robot-b",
+   "issues": [
+    142
+   ]
+  }
+ ]
+}
