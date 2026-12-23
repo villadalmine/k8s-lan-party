@@ -83,8 +83,8 @@ features:
       real_world: "Branch offices, rented GPUs and hybrid home and cloud nodes that join a cluster even behind NAT."
       seen_in: "v0.2.0-poc: an AWS machine follows JOIN.md, joins and is Ready in 2 min 30 s."
     proven_by:
-      - {suite: poc-join, runtime: docker, steps: [J01-J07, J15-J16]}
-      - {suite: poc-join, runtime: incus, steps: [J01-J07, J15-J16]}
+      - {suite: poc-join, runtime: docker, steps: [J01-J07, J15-J16, J18]}
+      - {suite: poc-join, runtime: incus, steps: [J01-J07, J15-J16, J18]}
       - {suite: poc-vm, steps: [V01, V04]}
     paths: [poc/edge-mesh, poc/hardware.py, poc/up.sh, poc/vm/up.sh, poc/vm/lib-vm.sh, poc/lib.sh, poc/issue.sh, poc/stack.env, poc/pool-lease.sh]
     components: [Nebula, k3s, edge-mesh]
