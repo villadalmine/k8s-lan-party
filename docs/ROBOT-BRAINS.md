@@ -292,6 +292,37 @@ real game. Random moves do as well as learned ones: what decides a fight here is
 **Limits.** 67,600 decisions are few: published bots learned from millions. The simulator gives about half the frags of the real game. A network that also
 aimed, or learned from a person's recorded play, was not tried: the issue has the recipe to repeat this and go on.
 
+## Level 5: a video model, measured and left out (#136)
+
+- **The question.** V-JEPA 2 (Meta, 2025) learned from millions of videos to guess what comes next. Does its view of the last 3 seconds tell a robot more
+  than a small model that knows only pictures?
+- **How.** Eight films of 4 minutes (two maps, two matches on each, both players), 5 pictures a second, from ViZDoom with `tactical` on both sides. One
+  match teaches, the other asks. No model was trained on the game: only a linear rule over what each one gives.
+- **The rivals.** DINOv2-small, a picture model 15 times smaller; the pixels alone; and a plain rule, "how long ago was a foe in sight".
+- **Analogy.** Asking two people who watched the same three seconds whether somebody is about to come round the corner.
+
+| | the same place in another match, MAP15 / MAP07 | a foe within 2 s (AUC: 0.5 is chance), MAP15 / MAP07 |
+| :- | -: | -: |
+| pixels | 50 % / 35 % | 0.49 / 0.55 |
+| a plain rule: how long ago | | 0.89 / 0.55 |
+| DINOv2-small, one picture | **71 % / 52 %** | 0.78 / 0.53 |
+| DINOv2-small, the same 16 pictures | | 0.93 / 0.60 |
+| V-JEPA 2 ViT-L, 16 pictures | 55 % / 37 % | 0.93 / 0.57 |
+
+| one look | V-JEPA 2 ViT-L (326 M parameters) | DINOv2-small (22 M) |
+| :- | -: | -: |
+| Tesla P4 | 0.76 s | 0.011 s |
+| Quadro M4000 | 1.22 s | 0.017 s |
+| CPU, 8 threads of a busy machine | 5.2 s | 0.063 s |
+
+**No gain shown, so it is not in the game.** Against a single picture it looked better (0.93 to 0.78); given the same three seconds, the small model does as
+well, and a rule of one line comes close. A robot decides five times a second: even on the GPU, V-JEPA 2 looks a little more than once.
+
+**What it says about GPUs.** None of the robots' eyes needs one: the detector takes 7 ms of CPU. What a GPU may speed up is the language model that talks.
+
+**Limits.** Two maps and 370 questions; the intervals of the second map are wide (0.47 to 0.65). Only the ViT-L size, without tuning it to the game. Planning
+toward a goal picture, its other use, was not tried. On these old cards 16-bit numbers are a trap: the same model took 4.2 s instead of 0.76.
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
@@ -337,5 +368,5 @@ how a fight went. A model can still say something silly or untrue without a numb
 | - | the robots talk on the game's chat, in character | v0.17 (#201) |
 | 5 | a small policy that learns to move: tried, no gain, left out | v0.17 (#135) |
 | - | measured against a person | when a person can play the matches (#198) |
-| 4-5 | GPU nodes and the benchmark; V-JEPA 2 as a spike | v0.18 |
+| 4-5 | GPU nodes and the benchmark | v0.18 |
 | 6 | an LLM that plans a few times a minute | v0.19 |

@@ -59,6 +59,6 @@ Capacity.
 ## Still to measure
 
 - The house's whole CPU with four views (two robots, two players) on a 2-vCPU host machine: the week demo once a player joins it.
-- Robot brains (#128): the next profiles' CPU per robot (V-JEPA 2 on CPU and RAM) and what a GPU node changes (#139,
+- Robot brains (#128): what a GPU node changes (#139,
   #142); `pattern` and `reflex` are measured above. A robot driven from the browser (#122) costs its brain's plus a `kubectl exec` from the
   streamer each time the held keys change or every half second while held: to measure.
