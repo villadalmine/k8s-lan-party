@@ -340,7 +340,14 @@ class Puller:
         pan = self.panel()
         if pan is not None:
             body["panel"] = pan
-        res = self.call("/api/v1/puller/report", body)
+        try:
+            res = self.call("/api/v1/puller/report", body)
+        except Fail as e:   # a page older than this host refuses a panel with a field it does not know: the visitors do not wait for its upgrade
+            if pan is None or "answered 400" not in str(e):
+                raise
+            del body["panel"]
+            print("puller: the page refused the panel; upgrade the page (page-server.sh install). Sent without it", file=sys.stderr)
+            res = self.call("/api/v1/puller/report", body)
         for iid, s in after.items():
             self.mine["intakes"][iid]["state"] = s
             if s == "done":   # the visitor's keys are not needed any more

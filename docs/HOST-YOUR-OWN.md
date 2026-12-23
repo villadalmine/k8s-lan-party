@@ -245,6 +245,7 @@ namespace, and the tick expels a lease whose node stays missing, NotReady or wit
 
 ```bash
 ./mesh host players
+./mesh host hardware        # each machine's CPU, memory and declared NVIDIA GPU: the player's word, never a permission
 ./mesh host revoke alice    # the one command
 ./mesh host kick alice      # the same, plus cordon, drain and removing the machine you simulated
 ```

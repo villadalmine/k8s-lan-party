@@ -94,7 +94,7 @@ class Snapshot(unittest.TestCase):
     def test_every_field_from_a_real_read(self):
         f = panel.snapshot(self.r)
         self.assertEqual(f, {
-            "nodes_total": 3, "nodes_ready": 2, "player_nodes": 2,
+            "nodes_total": 3, "nodes_ready": 2, "player_nodes": 2, "gpu_nodes": 0,
             "cpu_total_millicores": 4000 + 1500, "memory_total_mib": 8192 + 2048,   # the Ready nodes only
             "cpu_used_millicores": 3000, "memory_used_mib": 4096,
             "pods_running": 5, "player_pods_running": 2, "games_running": 2,

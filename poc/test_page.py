@@ -738,6 +738,25 @@ time.sleep(60)
             p.run()
         self.assertEqual(report.read_bytes(), previous)
 
+    def test_an_older_page_gets_the_report_without_the_panel_it_refuses(self):
+        p = pullermod.Puller(Namespace(state=str(self.state), now=T0, max_per_run=10, max_per_hour=30, max_waiting=20, token_file="", url="https://page.example",
+                                       mesh=str(self.tmp / "mesh"), nebula_cert=str(self.tmp / "nebula-cert"), cacert=None))
+        sent = []
+        def older(path, body=None):
+            if path.endswith("intake"):
+                return {"intakes": []}
+            if path.endswith("report"):
+                sent.append(sorted(body))
+                if "panel" in body:
+                    raise pullermod.Fail("the page answered 400 on /api/v1/puller/report")
+            return {"open": True, "applied": 0}
+        p.call, p.panel = older, lambda: {"nodes_total": 3}
+        said = io.StringIO()
+        with __import__("contextlib").redirect_stdout(io.StringIO()), __import__("contextlib").redirect_stderr(said):
+            self.assertEqual(p.run(), 0)
+        self.assertEqual(sent, [["closed", "panel", "status", "updates"], ["closed", "status", "updates"]])
+        self.assertIn("upgrade the page", said.getvalue())
+
     def test_panic_reports_closed_and_pulls_nothing(self):
         self.set_status(panic=True)
         self.offered = [self.intake(1)]

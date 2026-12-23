@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SH = shutil.which("sh")
+SH = "/bin/sh" if os.path.exists("/bin/sh") else shutil.which("sh")   # not one an app puts first in PATH
 KUBECONFIG = "apiVersion: v1\nkind: Config\ncontexts:\n- name: alice\n  context:\n    cluster: edge-mesh\n    namespace: play-alice\n"
 RBAC = ('Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:play-alice:user" cannot list resource "pods" '
         'in API group "" in the namespace "play-bob"')
@@ -139,7 +139,7 @@ class HouseNickname(unittest.TestCase):
 
     def test_list_leave_and_usage_still_work_in_every_posix_shell(self):
         """PR #146 review: under dash a `shift` past the arguments ended the script, silently, for `party list` and `party leave`."""
-        for sh in sorted({SH, *(x for x in (shutil.which("dash"), shutil.which("bash")) if x)}):
+        for sh in sorted({SH, *(x for x in (shutil.which("dash", path="/usr/bin:/bin"), shutil.which("bash", path="/usr/bin:/bin")) if x)}):
             with self.subTest(sh=sh):
                 code, out, _ = self.party("list", sh=sh)
                 self.assertEqual(code, 0, out)

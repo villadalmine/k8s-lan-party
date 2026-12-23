@@ -100,6 +100,7 @@ flowchart LR
   end
   subgraph Files
     p_poc_edge_mesh["poc/edge-mesh"]
+    p_poc_hardware_py["poc/hardware.py"]
     p_poc_up_sh["poc/up.sh"]
     p_poc_vm_up_sh["poc/vm/up.sh"]
     p_poc_vm_lib_vm_sh["poc/vm/lib-vm.sh"]
@@ -145,6 +146,7 @@ flowchart LR
     p_poc_brains_yaml["poc/brains.yaml"]
     p_poc_talk_py["poc/talk.py"]
     p_poc_talk_yaml["poc/talk.yaml"]
+    p_poc_talk_bench_sh["poc/talk-bench.sh"]
     p_poc_doom_wadmap_py["poc/doom/wadmap.py"]
     p_poc_doom_perception_py["poc/doom/perception.py"]
     p_poc_doom_detector__["poc/doom/detector/*"]
@@ -193,12 +195,13 @@ flowchart LR
     p_examples_aws___tftpl["examples/aws/*.tftpl"]
     p_examples_aws_leftovers_sh["examples/aws/leftovers.sh"]
   end
-  s_poc_join -->|"J01-J07, J15-J16"| f_join
+  s_poc_join -->|"J01-J07, J15-J16, J18"| f_join
   s_poc_vm -->|"V01, V04"| f_join
   f_join --> c_Nebula
   f_join --> c_k3s
   f_join --> c_edge_mesh
   f_join -.-> p_poc_edge_mesh
+  f_join -.-> p_poc_hardware_py
   f_join -.-> p_poc_up_sh
   f_join -.-> p_poc_vm_up_sh
   f_join -.-> p_poc_vm_lib_vm_sh
@@ -335,6 +338,7 @@ flowchart LR
   f_live_page -.-> p_poc_brains_yaml
   f_live_page -.-> p_poc_talk_py
   f_live_page -.-> p_poc_talk_yaml
+  f_live_page -.-> p_poc_talk_bench_sh
   f_live_page -.-> p_poc_doom_wadmap_py
   f_live_page -.-> p_poc_doom_perception_py
   f_live_page -.-> p_poc_doom_detector__

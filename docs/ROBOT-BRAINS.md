@@ -292,6 +292,57 @@ real game. Random moves do as well as learned ones: what decides a fight here is
 **Limits.** 67,600 decisions are few: published bots learned from millions. The simulator gives about half the frags of the real game. A network that also
 aimed, or learned from a person's recorded play, was not tried: the issue has the recipe to repeat this and go on.
 
+## Another way to decide: a planner, tried and left out (#178)
+
+- **The question.** `tactical` picks a state by fixed rules (flee, fight, search, explore). Would a planner, which picks a goal and looks for the cheapest
+  steps to it, play better? The idea is GOAP, from the game F.E.A.R. (2005).
+- **How.** Two goals: stay alive when under 50 of health, and frag. Five actions with what they need, what they change and what they cost: shoot, shoot while
+  stepping sideways, go after a lost foe, go for health, go for a weapon. A* finds the steps at every look, and the robot does the first one. The aim, the
+  trigger and the map are `tactical`'s own.
+- **Analogy.** A cook who decides every few seconds from what is in the kitchen, against one who follows the recipe.
+
+**45 matches of 120 s in the simulator: 3.89 points against `tactical`'s 4.22, a difference of -0.33 ± 0.75.** No gain shown, so it is not in the game, and it
+was not taken to the real one. 3 more matches did not start and are not counted.
+
+**Limits.** The costs were set once by hand and not tuned. With them the planner seldom chose something else than `tactical` would: it left a fight or a search
+for health in 5 % of its looks and for a weapon in 2 %, and it hardly ever stepped sideways (0.1 %). Other costs could make another player.
+
+**The behaviour tree was not written.** With the same states and the same rules it decides the same: another way to write the code, not another player.
+
+**What did win matches** so far: knowing the map and its items (v0.15) and seeing better (v0.16). Three other ways to move or choose in a fight (this one, the
+policy that learned, random moves) showed no difference.
+
+## Level 5: a video model, measured and left out (#136)
+
+- **The question.** V-JEPA 2 (Meta, 2025) learned from millions of videos to guess what comes next. Does its view of the last 3 seconds tell a robot more
+  than a small model that knows only pictures?
+- **How.** Eight films of 4 minutes (two maps, two matches on each, both players), 5 pictures a second, from ViZDoom with `tactical` on both sides. One
+  match teaches, the other asks. No model was trained on the game: only a linear rule over what each one gives.
+- **The rivals.** DINOv2-small, a picture model 15 times smaller; the pixels alone; and a plain rule, "how long ago was a foe in sight".
+- **Analogy.** Asking two people who watched the same three seconds whether somebody is about to come round the corner.
+
+| | the same place in another match, MAP15 / MAP07 | a foe within 2 s (AUC: 0.5 is chance), MAP15 / MAP07 |
+| :- | -: | -: |
+| pixels | 50 % / 35 % | 0.49 / 0.55 |
+| a plain rule: how long ago | | 0.89 / 0.55 |
+| DINOv2-small, one picture | **71 % / 52 %** | 0.78 / 0.53 |
+| DINOv2-small, the same 16 pictures | | 0.93 / 0.60 |
+| V-JEPA 2 ViT-L, 16 pictures | 55 % / 37 % | 0.93 / 0.57 |
+
+| one look | V-JEPA 2 ViT-L (326 M parameters) | DINOv2-small (22 M) |
+| :- | -: | -: |
+| Tesla P4 | 0.76 s | 0.011 s |
+| Quadro M4000 | 1.22 s | 0.017 s |
+| CPU, 8 threads of a busy machine | 5.2 s | 0.063 s |
+
+**No gain shown, so it is not in the game.** Against a single picture it looked better (0.93 to 0.78); given the same three seconds, the small model does as
+well, and a rule of one line comes close. A robot decides five times a second: even on the GPU, V-JEPA 2 looks a little more than once.
+
+**What it says about GPUs.** None of the robots' eyes needs one: the detector takes 7 ms of CPU. What a GPU may speed up is the language model that talks.
+
+**Limits.** Two maps and 370 questions; the intervals of the second map are wide (0.47 to 0.65). Only the ViT-L size, without tuning it to the game. Planning
+toward a goal picture, its other use, was not tried. On these old cards 16-bit numbers are a trap: the same model took 4.2 s instead of 0.76.
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
@@ -306,12 +357,15 @@ aimed, or learned from a person's recorded play, was not tried: the issue has th
 ./mesh host talk on --url https://<your model's address>/v1 --model <name> --key-file ~/.talk-key   # the key's file: chmod 600
 ./mesh host talk try --runs 2     # no game: made-up events; the seconds each line takes, and what is refused
 ./mesh host talk run              # in the foreground (or your own systemd unit), while the house's match runs
+./mesh host talk gore robot-b     # robot-b insults, and takes itself for a person; `gore none`: nobody (as it comes)
 ./mesh host talk off              # silent; `run` ends by itself
 ```
 
 **What it may do.** Write a line, nothing else: the model gives no order to a robot. What a player types reaches it as something said, and the line that
 comes back is letters, digits and plain marks before it gets to the server's console. A line with a number that is not among the facts, or with a link, is
 not said (it knows the number words of Spanish and English, the two languages it takes). The key and the address stay in the game's state on the host: not in a pod, the page or a log, which has counts only.
+**Gore, robot by robot.** `mesh host talk gore robot-b` lets that robot insult its rivals for how they play and tells it that it is a person; the other does not insult. `talk off` ends it too. It counts from
+the next line, with the match on. Words against what somebody is (their origin, sex, health) are refused in gore too, by a short list. Everybody in the match reads that chat, and whoever watches `/live` may read it on the screens it shows: tell your players, and mind who watches.
 **What players type to a robot goes to that model.** With one on your own network it stays there; with a provider it goes to them: tell your players.
 
 **A small, slow model is enough, if nobody waits for it.** One request at a time and no queue: while one is answered only the newest event waits, and a
@@ -322,8 +376,45 @@ small server went on writing an answer nobody wanted, and the next one waited 20
 by our reading. Given the score as numbers, the same model had told it wrong in 5 of 10 lines (seven kills became "seven deaths"), so it now gets it in
 words: winning, losing, even. The 20 were 10 situations asked twice, and the answers were the same both times: a small sample.
 
+### The same lines on other hardware (#142)
+
+The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One command per machine:
+`LLAMA=/path/to/llama-server poc/talk-bench.sh <model.gguf> [<device>|cpu]`.
+
+| Where | Weights | A line, median | Longest | Said | Against its facts, by our reading |
+| :- | :- | -: | -: | -: | -: |
+| NPU of a small ARM board (RK3588) | 8 bits | 4.9 s | 5.7 s | 20 of 20 | 0 |
+| Quadro M4000 (2015, 8 GB) | 8 bits | 1.2 s | 1.6 s | 20 of 20 | 2: "I win" while losing; "I am not a bot" |
+| Tesla P4 (2016, 8 GB) | 8 bits | 0.8 s | 1.1 s | 20 of 20 | 1: "still winning" in an even match |
+| Tesla T4 (2018, 16 GB), rented | 8 bits | 0.4 s | 0.6 s | 20 of 20 | 2: fell to its own bomb after a kill; "your own hand killed me" |
+| Tesla P4 | 4 bits | 0.8 s | 0.9 s | 19 of 20 | 1: denied its own death |
+
+- **To rent one by the minute** (Google Cloud): `examples/gcp/rent-gpu.sh plan` says the most it can cost; `run --yes-spend` creates it, measures and deletes it.
+- **What a GPU buys.** The answer comes 4 to 12 times sooner, so a player gets it while the moment lasts. It does not make it truer.
+- **Details made up** (a bomb, a grenade launcher) came with every GPU and are not counted: nothing in the text tells them from a figure of speech.
+- **A robot that insults somebody** (on the T4 one called a player stupid) is refused, unless the host put that robot in gore. The insults are a
+  short list of words: a rude line without them still passes.
+- **A robot may believe it is a person:** one said "no soy un bot". Nobody told it so: the text it gets says "a robot that plays". A language model
+  writes what a person would answer there. That is its character, and it is said, in gore or not: every line carries the name of the robot that says it.
+- **Not the same program everywhere:** llama.cpp with Vulkan on the M4000 and the P4, with CUDA on the T4, and the board's own server on the NPU.
+- **A plain CPU is not in the table:** the two computers at hand were busy with other work, and the number would have been wrong. `poc/talk-bench.sh <model.gguf> cpu` measures it.
+- **What the rental cost:** two of about 6 minutes, the first one lost to a fault in our script; at the spot price, a few cents. Nothing was left in the project.
+- **Twenty lines are a small sample**: one wrong line more or less does not rank two machines.
+
 **Limits.** On the screen the line comes from `[console]`, with the robot's name in it. The game's letters have no accents. It only reads who killed whom, not
 how a fight went. A model can still say something silly or untrue without a number in it: nothing checks that.
+
+### Could a player lend their GPU to another? (#141, a design; not built)
+
+- **Lend the answers, not the card.** The owner's machine runs the model behind an OpenAI-compatible address, and the friend's robot asks it. The friend's pods
+  never run on the owner's machine for this, so the golden rule ([DESIGN.md](DESIGN.md) section 4) stays as it is.
+- **Consent like a party:** the owner offers, the friend accepts, and a NetworkPolicy opens that one port for that pair only. Either one ends it at once.
+- **Limits at the address:** one request at a time for each guest, the owner's robots first, and what is late is dropped, as the talking robots do now.
+- **What each one sees.** The guest: only the address. The owner: everything the guest's robot asks, because it is their machine. The guest is told so before
+  accepting.
+- **Not chosen: other people's pods on the GPU's machine.** The Tesla P4 and T4 cannot be split in hardware (MIG); with time-slicing the pods share the memory with
+  no limit between them, and the owner would run a stranger's program next to their graphics driver.
+- **Why not now.** No brain in the game needs a GPU. Today a host already names one address for its robots (`mesh host talk on --url`), and it may be a friend's.
 
 ## The next levels
 
@@ -337,5 +428,5 @@ how a fight went. A model can still say something silly or untrue without a numb
 | - | the robots talk on the game's chat, in character | v0.17 (#201) |
 | 5 | a small policy that learns to move: tried, no gain, left out | v0.17 (#135) |
 | - | measured against a person | when a person can play the matches (#198) |
-| 4-5 | GPU nodes and the benchmark; V-JEPA 2 as a spike | v0.18 |
+| 4-5 | GPU nodes and the benchmark | v0.18 |
 | 6 | an LLM that plans a few times a minute | v0.19 |

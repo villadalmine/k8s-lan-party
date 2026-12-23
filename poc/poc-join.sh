@@ -76,6 +76,15 @@ wait_for 180 lab_pod_running || { echo "the lab pod is not Running after 180 s:"
 step J11 "study lab cka/1.1: after the reference fix, verify says solved" lab_solved
 step J12 "the lab pod ran on a joined outside node, not on the control plane" lab_on_outside
 
+gpu_said() { # #139: a machine declares its own NVIDIA GPU, the host reads it, and it goes when the card goes. No card here: a stand-in nvidia-smi
+  local has='import json,sys; print(next(n.get("gpu") or "none" for n in json.load(sys.stdin) if n["name"] == sys.argv[1]))'
+  dx n1 sh -c 'printf "#!/bin/sh\necho \"Tesla P4, 8192\"\n" >/usr/local/bin/nvidia-smi && chmod 755 /usr/local/bin/nvidia-smi && edge-mesh hardware' || return 1
+  "$POC/mesh" host hardware
+  [ "$("$POC/mesh" host hardware --json | python3 -c "$has" n1)" = Tesla-P4 ] && [ "$("$POC/mesh" host hardware --json | python3 -c "$has" n2)" = none ] || return 1
+  dx n1 sh -c 'rm /usr/local/bin/nvidia-smi && edge-mesh hardware' && [ "$("$POC/mesh" host hardware --json | python3 -c "$has" n1)" = none ]
+}
+step J18 "a machine declares its GPU on its own node, the host reads it, and it goes with the card" gpu_said
+
 step J13 "narrowed Nebula firewall: ICMP and 6443 pass, an unlisted TCP port between hosts is refused" fw_blocks
 
 tok_reuse() { # a k3s bootstrap token is NOT one-time: the host burns it once the node registered. Here the host only lists the players

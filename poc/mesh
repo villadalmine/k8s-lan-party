@@ -5,6 +5,7 @@
 #                                          and their namespace play-<name> with a kubeconfig valid for the ttl (at least 11m; poc/participant.py)
 #   mesh host players [--json --read-only]  who is in: node, Ready, certificate time left (and burns the join token of every registered node;
 #                                          --read-only burns nothing and leaves the node guard alone: the host console's read)
+#   mesh host hardware [--json]            what each machine has: CPU, memory, and the NVIDIA GPU its owner's join declared (poc/hardware.py)
 #   mesh host burn                         delete the join token of every registered player (a k3s token is not one-time) and refresh the node guard (prints burned N)
 #   mesh host renew <name> [--for 168h] [--push]   the node's same key signed again for a new end (#163): to play-<name> (the player runs
 #                                          `sudo edge-mesh renew`), or installed now on a machine the host reaches (--push); not a pool place
@@ -56,6 +57,7 @@
 #   mesh host talk on --url <U> --model <M> [--key-file F] [--extra '{}'] | off | status | try | run   the robots talk on the game's chat
 #                                          (#201, poc/talk.py): off until the host names a model (any OpenAI-compatible address); try = how
 #                                          that model does, without a game; run = in the foreground, listens to the house's match and answers
+#   mesh host talk gore robot-a|robot-b ... | none   which robots insult, told that they are people (nobody, until the host says so)
 #   mesh host live on|off                  the live switch (#119): off stops the streamer (the page says offline) and keeps it stopped, also
 #                                          under `live auto`; the house match and the demo keep running. on lets it stream again
 #   mesh host live auto --url <page> [--cacert F]   (foreground, the unit emesh-live-auto) on the air whenever the cluster is up
@@ -187,6 +189,10 @@ case "$1 ${2:-}" in
     [ "$age" -le 90 ] || echo "note: nothing rewrote the node guard in the last 90 s; while invites are open run './mesh host reap' (or 'burn') every minute from a timer (docs/HOST-YOUR-OWN.md)" >&2
     echo "bundle: $STATE/bundles/$name  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)"
     echo "namespace: play-$name  (the bundle's kubeconfig works there only, until $ttl from now)" ;;
+  "host hardware")   # #139: what each machine has: CPU, memory, and the GPU its owner declared
+    shift 2; args=(); for x in "$@"; do case "$x" in --read-only) ;; --json) args+=("$x") ;; *) usage ;; esac; done
+    nodes=$(k get nodes -o json) || exit 1
+    printf '%s' "$nodes" | python3 "$POC/hardware.py" ${args[@]+"${args[@]}"} ;;
   "host expiries")   # #162: what expires and when: the CAs, every node's mesh certificate, every lease; soonest first
     shift 2; args=(); for x in "$@"; do [ "$x" = --read-only ] || args+=("$x"); done   # it only reads: --read-only is accepted
     lf=$(mktemp); trap 'rm -f "$lf"' EXIT
@@ -490,7 +496,7 @@ case "$1 ${2:-}" in
     shift 2; [ "${1:-}" != --json ] || shift   # JSON is the only output; --if-published: the puller's (nothing read unless published)
     python3 "$POC/panel.py" --config "${PANEL_CONFIG:-$POC/panel.yaml}" --mesh "$POC/mesh" snapshot "$@" ;;
   "host talk")   # #201: the robots talk on the game's chat with the model the host chose; the address and its key stay in $STATE
-    sub="${3:-status}"; case "$sub" in on|off|status|try|run) ;; *) usage ;; esac; shift 3 2>/dev/null || shift $#
+    sub="${3:-status}"; case "$sub" in on|off|status|try|run|gore) ;; *) usage ;; esac; shift 3 2>/dev/null || shift $#
     exec python3 "$POC/talk.py" "$sub" --state "$STATE" --config "${TALK_CONFIG:-$POC/talk.yaml}" --kc "$POC/kc" "$@" ;;
   "host live")
     sub="${3:-status}"; shift 3 2>/dev/null || shift $#; LD="$STATE/house"; pidf="$LD/streamer.pid"; off="$STATE/live.off"   # the switch outlives house down

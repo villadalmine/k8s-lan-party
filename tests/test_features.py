@@ -77,7 +77,7 @@ class Table(unittest.TestCase):
             one = features.table(CAT, Path(t), "abc", "2026-11-03", "env")
             self.assertEqual(one, features.table(CAT, Path(t), "abc", "2026-11-03", "env"))
         rows = {line.split("|")[1].strip(): line for line in one.splitlines() if line.startswith("| `")}
-        self.assertIn("| incus | FAIL (1) | 16 PASS, 1 FAIL (J11) |", rows["`poc-join`"])
+        self.assertIn("| incus | FAIL (1) | 17 PASS, 1 FAIL (J11) |", rows["`poc-join`"])
         self.assertIn("| docker | SKIP(docker) |", rows["`poc-cilium`"])
         self.assertIn("| `study-lab` | FAIL |", one)           # J11 failed
         self.assertIn("| `nebula-firewall` | PARTIAL |", one)   # J13 passed, poc-cilium skipped, poc-vm not run
@@ -102,7 +102,7 @@ class Table(unittest.TestCase):
                 (Path(t) / f"poc-join@{rt}.status").write_text(f"{rt}\tRAN\n")
                 (Path(t) / f"poc-join@{rt}.out").write_text(out)
             one = features.table(CAT, Path(t), "abc", "2026-11-03")
-        self.assertIn("| `poc-join` | docker | PASS | 17 PASS |\n| `poc-join` | incus | PASS | 17 PASS |", one)
+        self.assertIn("| `poc-join` | docker | PASS | 18 PASS |\n| `poc-join` | incus | PASS | 18 PASS |", one)
         self.assertIn("| `study-lab` | PASS | `poc-join` (docker) J09-J12: PASS; `poc-join` (incus) J09-J12: PASS |", one)
 
     def test_each_runtime_answers_with_its_own_skip(self):

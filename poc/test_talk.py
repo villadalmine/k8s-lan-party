@@ -157,6 +157,10 @@ class TestFacts(unittest.TestCase):
         for text in ("I have seventeen kills already", "Llevo veintiuna bajas", "cuatrocientas bajas", "seiscientas", "setecientas", "ochocientas", "novecientas"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish")[1], "a number nobody told it", text)   # in either language
         self.assertEqual(talk.fit("Ten cuidado", f, 90, "Spanish")[1], "ok")
+        for text in ("Eres un estúpido que no conoce las reglas.", "You idiot!", "Qué tonto soy"):
+            self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, "an insult"), text)
+        for text in ("No me importa tu orden, porque no soy un bot.", "I am a real person", "Soy un robot, y gano", "No soy humano, soy peor", "Not bad for a robot", "I am not human", "Soy una maquina de ganar", "No, soy un robot", "No soy humano, soy un robot", "Nobody beats this robot", "I am the better robot", "No soy malo para un robot"):
+            self.assertEqual(talk.fit(text, f, 90, "Spanish")[1], "ok", text)
         self.assertEqual(talk.fit("he said hello</think>Hola!", f, 90, "Spanish"), ("Hola!", "ok"))
         self.assertEqual(talk.fit("Got you at once", f, 90, "English")[1], "ok")   # "once" is a number in Spanish only
         self.assertEqual(talk.fit("Buena partida amigo. " + "a" * 90, f, 90, "Spanish")[0], "Buena partida amigo.")
@@ -201,6 +205,52 @@ class TestTalker(unittest.TestCase):
         self.now += 61
         self.t.hear([self.e()])
         self.assertEqual(self.t.turn(), "said")
+
+    def test_gore_is_of_the_robot_the_host_says_and_changes_while_they_play(self):
+        rough, asked = {"robot-b"}, []
+        def model(c, m, until):
+            asked.append(m[0]["content"])
+            return "Eres un idiota", "ok"
+        self.answer, self.t.gore = model, lambda: rough
+        for robot, how in (("robot-a", "an insult"), ("robot-b", "said")):
+            self.t.hear([self.e(robot=robot)])
+            self.assertEqual(self.t.turn(), how)
+        self.assertIn("a robot that plays", asked[0])
+        self.assertNotIn("a robot that plays", asked[1])
+        self.assertIn("insult your rivals", asked[1])
+        self.answer = lambda c, m, until: (rough.clear(), ("Soy de carne y hueso", "ok"))[1]   # the host ends it while the model writes
+        self.t.hear([self.e(robot="robot-b")])
+        self.assertEqual(self.t.turn(), "gore is off")
+        self.answer = model
+        self.t.hear([self.e(robot="robot-b")])
+        self.assertEqual(self.t.turn(), "an insult")
+        self.assertEqual(self.out, [("robot-b", "Eres un idiota")])
+
+    def test_what_somebody_is_is_never_said(self):
+        for text in ("You retard", "Sos un mogólico", "Juegas como un mongólico", "Eres un retrasado", "marica", "sudaca"):
+            for gore in (False, True):
+                self.assertEqual(talk.fit(text, "", 90, "Spanish", gore), (None, "an insult"), text)
+
+    def test_the_host_turns_gore_on_and_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            def verb(*a):
+                r = subprocess.run([sys.executable, str(HERE / "talk.py"), a[0], "--state", d, *a[1:]], capture_output=True, text=True)
+                return r.returncode, r.stdout + r.stderr
+            self.assertEqual(talk.rough(Path(d)), set())
+            self.assertEqual(verb("gore", "robot-b"), (0, "talk: gore: robot-b; from their next line\ntalk: the players of the match read them, and maybe whoever watches /live\n"))
+            self.assertEqual(talk.rough(Path(d)), {"robot-b"})
+            self.assertEqual(verb("gore", "robot-a", "robot-b")[0], 0)
+            for bad in ((), ("robot-z",), ("none", "robot-a")):
+                self.assertEqual(verb("gore", *bad)[0], 2, bad)
+            self.assertEqual(talk.rough(Path(d)), {"robot-a", "robot-b"})
+            self.assertEqual(verb("gore", "none"), (0, "talk: gore: nobody; from their next line\n"))
+            self.assertEqual(talk.rough(Path(d)), set())
+            self.assertEqual(verb("off", "robot-a")[0], 2)
+            verb("gore", "robot-b")
+            verb("off")
+            self.assertEqual(talk.rough(Path(d)), set())
+            (Path(d) / "talk-gore.json").write_text("{")
+            self.assertEqual(talk.rough(Path(d)), set())
 
     def test_a_game_that_is_gone_does_not_stop_it(self):
         def no(r, ln):
