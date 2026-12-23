@@ -12,7 +12,7 @@ I=$(./doom/build.sh --name)
 "$E" image inspect "$I" >/dev/null 2>&1 || { echo "the game's image is not here: build it once with poc/doom/build.sh ($I)" >&2; exit 2; }
 N=seat-try-$$; LOG=(); [[ "$E" != *podman ]] || LOG=(--log-driver k8s-file)
 NOW=(); [[ "$E" != *podman ]] || NOW=(-t 0)     # podman waits 10 s for each otherwise
-trap '"$E" rm -f "${NOW[@]}" "$N-rival" "$N-me" "$N" >/dev/null 2>&1 || true' EXIT
+trap '"$E" rm -f "${NOW[@]}" "$N-rival" "$N-me" >/dev/null 2>&1; "$E" rm -f "${NOW[@]}" "$N" >/dev/null 2>&1 || true' EXIT
 "$E" run -d --name "$N" "${LOG[@]}" -e GAME=dm "$I" server.sh >/dev/null; sleep 2
 "$E" run -d --name "$N-rival" --network "container:$N" "${LOG[@]}" -e BRAIN=tactical -e "SKILL=${RIVAL#*:}" -e DISPLAY_NUM=91 "$I" client.sh 127.0.0.1 10666 $((MIN * 60)) rival >/dev/null
 "$E" run -d --name "$N-me" --network "container:$N" "${LOG[@]}" -e BRAIN=tactical -e SEAT=1 -e DISPLAY_NUM=92 "$I" client.sh 127.0.0.1 10666 $((MIN * 60)) agent >/dev/null
