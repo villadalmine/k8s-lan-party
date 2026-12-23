@@ -383,12 +383,16 @@ The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One co
 | NPU of a small ARM board (RK3588) | 8 bits | 4.9 s | 5.7 s | 20 of 20 | 0 |
 | Quadro M4000 (2015, 8 GB) | 8 bits | 1.2 s | 1.6 s | 20 of 20 | 2: "I win" while losing; "I am not a bot" |
 | Tesla P4 (2016, 8 GB) | 8 bits | 0.8 s | 1.1 s | 20 of 20 | 1: "still winning" in an even match |
+| Tesla T4 (2018, 16 GB), rented | 8 bits | 0.4 s | 0.6 s | 20 of 20 | 2: fell to its own bomb after a kill; "your own hand killed me" |
 | Tesla P4 | 4 bits | 0.8 s | 0.9 s | 19 of 20 | 1: denied its own death |
 
 - **To rent one by the minute** (Google Cloud): `examples/gcp/rent-gpu.sh plan` says the most it can cost; `run --yes-spend` creates it, measures and deletes it.
-- **What a GPU buys.** The answer comes about six times sooner, so a player gets it while the moment lasts. It does not make it truer.
+- **What a GPU buys.** The answer comes 4 to 12 times sooner, so a player gets it while the moment lasts. It does not make it truer.
 - **Details made up** (a bomb, a grenade launcher) came with every GPU and are not counted: nothing in the text tells them from a figure of speech.
-- **A robot that says it is no robot** is now refused, as an invented number is: the people who play know who they play with.
+- **A robot that says it is no robot**, or insults somebody (on the T4 one called a player stupid), is now refused, as an invented number is. The insults are a
+  short list of words: a rude line without them still passes.
+- **Not the same program everywhere:** llama.cpp with Vulkan on the M4000 and the P4, with CUDA on the T4, and the board's own server on the NPU.
+- **What the rental cost:** two of about 6 minutes, the first one lost to a fault in our script; at the spot price, a few cents. Nothing was left in the project.
 - **Twenty lines are a small sample**: one wrong line more or less does not rank two machines.
 
 **Limits.** On the screen the line comes from `[console]`, with the robot's name in it. The game's letters have no accents. It only reads who killed whom, not

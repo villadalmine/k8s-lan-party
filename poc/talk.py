@@ -204,6 +204,9 @@ def answer(text: str) -> str:
 HUMAN = re.compile(r"\b(?:no soy|no somos|not|aren't|isn't)\s+(?:(?:un|una|unos|ningun|ninguna|a|an|any)\s+)?(?:bots?|robots?|maquinas?|machines?|ia|ai)\b"
                    r"|\b(?:(?<!no )soy|i am|i'm|im)\s+(?:(?:un|una|a|an)\s+)?(?:ser\s+)?(?:human[oa]?|persona|person)\b", re.I)
 
+# Its character says it never insults, and a model did ("eres un estupido", to a player). A short list of the plain ones: not a judge of tone.
+INSULT = re.compile(r"\b(?:estupid[oa]s?|idiotas?|imbecil(?:es)?|tarad[oa]s?|pelotud[oa]s?|bolud[oa]s?|inutil(?:es)?|tont[oa]s?|stupid|idiots?|morons?|dumb|losers?|retards?)\b", re.I)
+
 
 def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None, str]:
     """The line as it is said, or None and why not."""
@@ -221,6 +224,8 @@ def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None,
         return None, "a link"
     if HUMAN.search(t):
         return None, "it says it is no robot"
+    if INSULT.search(t):
+        return None, "an insult"
     known = set(re.findall(r"\d+", facts))
     said = set(re.findall(r"\d+", t)) | {n for w in re.findall(r"[a-z]+", t.lower()) if (n := number(w, language.lower()))}
     if said - known:
