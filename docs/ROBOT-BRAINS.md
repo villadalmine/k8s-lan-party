@@ -394,6 +394,18 @@ The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One co
 **Limits.** On the screen the line comes from `[console]`, with the robot's name in it. The game's letters have no accents. It only reads who killed whom, not
 how a fight went. A model can still say something silly or untrue without a number in it: nothing checks that.
 
+### Could a player lend their GPU to another? (#141, a design; not built)
+
+- **Lend the answers, not the card.** The owner's machine runs the model behind an OpenAI-compatible address, and the friend's robot asks it. The friend's pods
+  never run on the owner's machine for this, so the golden rule ([DESIGN.md](DESIGN.md) section 4) stays as it is.
+- **Consent like a party:** the owner offers, the friend accepts, and a NetworkPolicy opens that one port for that pair only. Either one ends it at once.
+- **Limits at the address:** one request at a time for each guest, the owner's robots first, and what is late is dropped, as the talking robots do now.
+- **What each one sees.** The guest: only the address. The owner: everything the guest's robot asks, because it is their machine. The guest is told so before
+  accepting.
+- **Not chosen: other people's pods on the GPU's machine.** The Tesla P4 and T4 cannot be split in hardware (MIG); with time-slicing the pods share the memory with
+  no limit between them, and the owner would run a stranger's program next to their graphics driver.
+- **Why not now.** No brain in the game needs a GPU. Today a host already names one address for its robots (`mesh host talk on --url`), and it may be a friend's.
+
 ## The next levels
 
 | Level | Profile | Milestone |

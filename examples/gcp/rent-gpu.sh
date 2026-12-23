@@ -13,8 +13,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 PROJECT=${PROJECT:-$(gcloud config get-value project 2>/dev/null)} ZONE=${ZONE:-europe-west4-a} GPU=${GPU:-nvidia-tesla-t4} MACHINE=${MACHINE:-n1-standard-4}
 MINUTES=${MINUTES:-40} HOURLY=${HOURLY:-0.50} NAME=k8slp-gpu LABEL=k8s-lan-party=gpu-bench OUT=${OUT:-$PWD/gpu-bench}
 IMAGE=common-cu129-ubuntu-2404-nvidia-580-v20261215
-LLAMA_URL=https://github.com/ggml-org/llama.cpp/releases/download/b13649/llama-b13649-bin-ubuntu-vulkan-x64.tar.gz
-LLAMA_SHA=5a67cb2a91366ca88588556c617c9e20e8c60df2fcd021057c97c5df0f54e4c4
+LLAMA=https://github.com/ggml-org/llama.cpp/releases/download/b13649   # its CUDA build: the image has the driver, not all of Vulkan
+LLAMA_SHA=5bba26154333cf120bcd2072881c62a5c0945a2d3f88308124df5adff1a09595 CUDA_SHA=46fbc70d27921b76d29a6c12e0fb21b30b323ea37c0f1df104d8dae72cf06578
 MODEL_URL=https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q8_0.gguf
 MODEL_SHA=10cc391b403021dd11c614679d2fd92f611c3681d29e29651b717316965d61e1
 [[ $MINUTES =~ ^[0-9]+$ ]] && ((MINUTES >= 10 && MINUTES <= 120)) || { echo "MINUTES: 10 to 120" >&2; exit 2; }
@@ -35,19 +35,19 @@ down() {
   left; }
 startup() { cat <<S
 #!/bin/bash
-exec >/dev/ttyS0 2>&1
-trap 'echo "K8SLP end"; sleep 20; poweroff' EXIT
+exec 2>&1   # Google's agent copies it to the serial port; writing there directly is cut when its login prompt starts
+trap 'set +e; echo "K8SLP end"; sleep 25; poweroff' EXIT
 set -eu; mkdir -p /b && cd /b
 meta() { curl -sf -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/attributes/\$1"; }
 for f in talk.py talk.yaml brains.py brains.yaml talk-bench.sh; do meta "f-\${f//./-}" >"\$f"; done
-curl -sSfL -o m.gguf "$MODEL_URL" & curl -sSfL -o l.tgz "$LLAMA_URL"; wait
-echo "$MODEL_SHA  m.gguf" | sha256sum -c; echo "$LLAMA_SHA  l.tgz" | sha256sum -c
-mkdir -p l && tar xzf l.tgz -C l --strip-components=1
+curl -sSfL -o m.gguf "$MODEL_URL" & curl -sSfL -o l.tgz "$LLAMA/llama-b13649-bin-ubuntu-cuda-12.8-x64.tar.gz" & curl -sSfL -o c.tgz "$LLAMA/cudart-llama-b13649-bin-ubuntu-cuda-12.8-x64.tar.gz"; wait
+echo "$MODEL_SHA  m.gguf" | sha256sum -c; echo "$LLAMA_SHA  l.tgz" | sha256sum -c; echo "$CUDA_SHA  c.tgz" | sha256sum -c
+mkdir -p l; for f in l c; do tar xzf \$f.tgz -C l; done; find l -mindepth 2 ! -type d | while read -r f; do ln -sf "/b/\$f" /b/l/ 2>/dev/null || true; done
 for i in \$(seq 60); do nvidia-smi -L && break; sleep 5; done
-export DEBIAN_FRONTEND=noninteractive; apt-get -qq update; apt-get -qq install -y libvulkan1 python3-yaml >/dev/null
+export DEBIAN_FRONTEND=noninteractive; apt-get -qq update; apt-get -qq install -y python3-yaml >/dev/null
 echo "K8SLP gpu \$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader)"
-export LLAMA=/b/l/llama-server LD_LIBRARY_PATH=/b/l
-OUT=/b/gpu bash talk-bench.sh m.gguf Vulkan0 | sed 's/^/K8SLP /'
+export LLAMA=\$(find /b/l -type f -name llama-server | head -1) LD_LIBRARY_PATH=/b/l
+OUT=/b/gpu bash talk-bench.sh m.gguf | sed 's/^/K8SLP /'
 grep "eval time" /b/gpu/server.log | tail -2 | sed 's/^/K8SLP /'
 echo "K8SLP json \$(gzip -c /b/gpu/lines.json | base64 -w0)"
 S
