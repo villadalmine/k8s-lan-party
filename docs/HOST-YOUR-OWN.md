@@ -464,6 +464,9 @@ state directory** (`EMESH_STATE`, default `poc/.state`; `tests/test_poc_state_di
 `EMESH_STATE=$HOME/mygame-state INCUS_PROJECT=mygame VMNET=mygamebr UNDERLAY_NET=10.79.0 RUNTIME=incus PERSIST=1 poc/mesh host init`, and the same
 `EMESH_STATE` (and project) on every later `mesh` or `lighthouse-vps.sh` command of that game. Simpler still: run that game from its own clone. Keep `features.networks` off: with it on, Incus only
 allows OVN networks in the project and the bridge cannot be created (the client waits for ever). The network is created in the shared set, so give it its own name and subnet.
+Then put a mark in it, `touch $HOME/mygame-state/keep`: no suite and no `down.sh` deletes a state that has one, not even started from a shell where its
+`EMESH_STATE` is still set. And keep a copy of the directory somewhere safe (0700: it holds the CA's keys). It happened to our own demo on 2026-12-23: a lab
+started from such a shell wiped its state; the game went on, and nobody could be admitted or renewed again.
 
 **Players behind a symmetric NAT: the relay.** A control plane behind your home NAT is reached by hole punching through the lighthouse, which
 works when your router keeps the source port. When it does not, or the player's does not either (symmetric NAT on both sides: some carrier NAT,

@@ -44,7 +44,7 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         try:
-            for w in ["Buena ", "partida!"] if Model.way == "ok" else ["x "] * 100:
+            for w in {"ok": ["Buena ", "partida!"], "think": ["<think>"] + ["hmm " * 100] * 15 + ["</think>", "Hola!"]}.get(Model.way, ["x "] * 100):
                 self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": w}}]}).encode() + b"\n\n")
                 self.wfile.flush()
                 if Model.way == "slow":
@@ -78,6 +78,10 @@ class TestAsk(unittest.TestCase):
         path, auth, body = Model.seen[0]
         self.assertEqual((path, auth, body["stream"], body["max_tokens"]), ("/v1/chat/completions", "Bearer sekret", True, 9))
         self.assertNotIn("sekret", json.dumps(body))
+
+    def test_a_model_that_thinks_first_is_heard_to_the_end(self):
+        text, how = self.ask("think")
+        self.assertEqual((talk.answer(text), how), ("Hola!", "ok"))
 
     def test_late_is_left_at_once_and_the_model_sees_it(self):
         Model.gone.clear()
@@ -141,6 +145,10 @@ class TestFacts(unittest.TestCase):
             self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, why), text)
         self.assertEqual(talk.fit("<think>\n12 bajas\n</think>\nHola!", f, 90, "Spanish"), ("Hola!", "ok"))
         self.assertEqual(talk.fit("Seventeen in a row", f, 90, "English")[1], "a number nobody told it")
+        for text in ("I have seventeen kills already", "Llevo veintiuna bajas", "cuatrocientas bajas", "seiscientas", "setecientas", "ochocientas", "novecientas"):
+            self.assertEqual(talk.fit(text, f, 90, "Spanish")[1], "a number nobody told it", text)   # in either language
+        self.assertEqual(talk.fit("Ten cuidado", f, 90, "Spanish")[1], "ok")
+        self.assertEqual(talk.fit("he said hello</think>Hola!", f, 90, "Spanish"), ("Hola!", "ok"))
         self.assertEqual(talk.fit("Got you at once", f, 90, "English")[1], "ok")   # "once" is a number in Spanish only
         self.assertEqual(talk.fit("Buena partida amigo. " + "a" * 90, f, 90, "Spanish")[0], "Buena partida amigo.")
         self.assertEqual(talk.fit("a" * 100, f, 90, "Spanish"), (None, "too long"))
@@ -253,7 +261,11 @@ class TestChoice(unittest.TestCase):
             s = self.cli("status", "--state", d).stdout
             self.assertIn("on, model m", s)
             self.assertNotIn("ai.example", s)
-            self.cli("off", "--state", d)
+            with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:   # a file it refuses does not keep them talking
+                f.write((HERE / "talk.yaml").read_text().replace("Spanish ", "Dutch "))
+                f.flush()
+                self.assertEqual(self.cli("on", "--state", d, "--config", f.name, "--url", "https://a.example/v1", "--model", "m").returncode, 2)
+                self.assertEqual(self.cli("off", "--state", d, "--config", f.name).returncode, 0)
             self.assertEqual(self.cli("status", "--state", d).stdout, "talk: off\n")
 
     def test_what_is_refused(self):

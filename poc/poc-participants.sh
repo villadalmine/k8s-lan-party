@@ -9,6 +9,7 @@
 # refuses connections (HTTPS_PROXY to a closed port).
 set -u
 export EMESH_STATE="${EMESH_STATE:-$(cd "$(dirname "$0")" && pwd)/.state/participants-poc}"
+[ ! -e "$EMESH_STATE/keep" ] || { echo "$EMESH_STATE is a game to keep: nothing was touched" >&2; exit 3; }   # as lib.sh
 rm -rf "$EMESH_STATE"
 . "$(dirname "$0")/lib.sh"
 : >"$LOG"

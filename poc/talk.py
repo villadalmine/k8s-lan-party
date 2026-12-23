@@ -47,13 +47,23 @@ NUMBER = {   # each language's words for a number (accents already off); "un", "
     "spanish": {**{w: str(n) for n, w in enumerate("cero . dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete "
                                                    "dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete "
                                                    "veintiocho veintinueve".split()) if w != "."},
-                **{w: str(10 * n) for n, w in enumerate("treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(), 3)}, "cien": "100", "veintiun": "21",
-                **dict.fromkeys("ciento cientos centenar centenares doscientos doscientas trescientos trescientas cuatrocientos quinientos quinientas seiscientos "
-                                "setecientos ochocientos novecientos mil miles millon millones docena docenas decena decenas".split(), MANY)},
+                **{w: str(10 * n) for n, w in enumerate("treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(), 3)}, "cien": "100", "veintiun": "21", "veintiuna": "21",
+                **dict.fromkeys("ciento cientos centenar centenares doscientos doscientas trescientos trescientas cuatrocientos cuatrocientas quinientos quinientas "
+                                "seiscientos seiscientas setecientos setecientas ochocientos ochocientas novecientos novecientas mil miles millon millones docena docenas decena decenas".split(), MANY)},
     "english": {**{w: str(n) for n, w in enumerate("zero . two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
                                                    "eighteen nineteen".split()) if w != "."},
                 **{w: str(10 * n) for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)},
                 **dict.fromkeys("hundred hundreds thousand thousands million millions dozen dozens".split(), MANY)}}
+NOT_THERE = {"spanish": {"ten"}, "english": {"once", "miles"}}   # a number in the other language, an everyday word in this one
+
+
+def number(word: str, language: str) -> str | None:
+    """What a word counts, in either language: a small model answers in the one it was spoken to."""
+    if word in NOT_THERE[language]:
+        return None
+    return next((words[word] for words in NUMBER.values() if word in words), None)
+
+
 KILL = re.compile(r"(?:(?:^| )(?P<a>\S+)'s |by (?P<b>\S+?)\.$)")
 
 
@@ -185,10 +195,15 @@ def plain(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 .,:!?()-]", " ", t)).strip()
 
 
+def answer(text: str) -> str:
+    """Without what a reasoning model wrote before it (some send only the closing mark)."""
+    return re.sub(r"^.*</think(?:ing)?>", "", text, flags=re.S)
+
+
 def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None, str]:
     """The line as it is said, or None and why not."""
-    text = re.sub(r"^\s*<think(?:ing)?>.*?</think(?:ing)?>", "", text, flags=re.S)
-    if re.search(r"</?think", text):
+    text = answer(text)
+    if "<think" in text:
         return None, "it was still thinking"
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
     t = plain(first)
@@ -200,7 +215,7 @@ def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None,
     if re.search(r"https?:|www\.", t, re.I):
         return None, "a link"
     known = set(re.findall(r"\d+", facts))
-    said = set(re.findall(r"\d+", t)) | {n for w in re.findall(r"[a-z]+", t.lower()) if (n := NUMBER[language.lower()].get(w))}
+    said = set(re.findall(r"\d+", t)) | {n for w in re.findall(r"[a-z]+", t.lower()) if (n := number(w, language.lower()))}
     if said - known:
         return None, "a number nobody told it"
     return t, "ok"
@@ -254,7 +269,7 @@ def _ask(c: dict, messages: list, until: float, clock) -> tuple[str, str]:
                 return out, "ok"
             choice = (json.loads(data).get("choices") or [{}])[0]
             out += (choice.get("delta") or {}).get("content") or ""
-            if len(out) > 400:
+            if len(out) > 20000 or ("<think" not in answer(out) and len(answer(out)) > 4000):   # thinking is not the line: `until` ends it
                 return out, "ok"
     finally:
         con.close()
@@ -405,7 +420,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs", type=int, default=1)
     a = ap.parse_args(argv)
     try:
-        cfg = load(Path(a.config))
+        if a.cmd in ("off", "status"):   # they need no talk.yaml: a file it refuses must not keep the robots talking
+            cfg = {}
+        else:
+            cfg = load(Path(a.config))
         if a.cmd == "check":
             print("talk.yaml: OK")
             return 0

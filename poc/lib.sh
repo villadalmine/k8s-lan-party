@@ -4,6 +4,9 @@ POC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # EMESH_STATE: the state directory (CA keys, bundles, blocklist, lighthouse.env). A second game on the same machine needs its own,
 # or the first `down.sh` of a PoC suite deletes its CA (docs/HOST-YOUR-OWN.md, "A second game").
 STATE="${EMESH_STATE:-$POC/.state}"
+# a game meant to last (`keep` in its state, poc/doom/week.sh) is not a suite's to delete: a lab started with its EMESH_STATE wiped a CA (2026-12-23)
+case "${0##*/}" in poc-*.sh|down.sh) [ ! -e "$STATE/keep" ] || {
+  echo "$STATE is a game to keep (its CA and its tokens): nothing was touched. Unset EMESH_STATE, or delete $STATE/keep if it may go" >&2; exit 3; } ;; esac
 CACHE="${EMESH_CACHE:-$POC/.cache}"   # pinned binaries (EMESH_CACHE: tests point it at stubs)
 LOG="$STATE/poc.log"
 # shellcheck disable=SC1091

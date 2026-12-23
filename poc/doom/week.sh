@@ -112,7 +112,7 @@ case "${1:-}" in
     secs=$((DAYS * 86400))
     UNTIL=DM27 POOL_LEASE="$secs" OWN_CERT_DURATION="$((DAYS * 24 + 24))h" CP_CERT_DURATION="$((DAYS * 24 + 48))h" LH_CERT_DURATION="$((DAYS * 24 + 48))h" "$POC/poc-doom.sh" || {
       echo "the match did not come up: poc/doom/week.sh down, and see $POC/.cache/poc-doom.log"; exit 1; }
-    mkdir -p "$RUN"; chmod 700 "$RUN"
+    mkdir -p "$RUN"; chmod 700 "$RUN"; : >"$EMESH_STATE/keep"   # from here no suite deletes it (lib.sh)
     robots_on
     start_bg console "$POC/mesh" host console --web "$WEB"
     player_console || echo "petersen's console did not start: poc/doom/week.sh play"
@@ -149,7 +149,7 @@ case "${1:-}" in
     for n in lh cp hostpc; do "$POC/mesh" host renew "$n" --for "$((d * 24))h" --push || { echo "renew: $n failed (docs/runbooks/renew.md)"; exit 1; }; done
     "$POC/mesh" host expiries | sed 's/^/  after:  /' ;;
   down)
-    robots_off; stop_bg console
+    robots_off; stop_bg console; rm -f "$EMESH_STATE/keep"
     "$POC/vm/down.sh"
     [ -n "$(incus list -c n -f csv 2>/dev/null)" ] || incus project delete "$INCUS_PROJECT" >/dev/null 2>&1
     echo "week match removed" ;;

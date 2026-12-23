@@ -3,6 +3,7 @@
 set -u
 POC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE="${EMESH_STATE:-$POC/.state}"   # the same rule as lib.sh
+[ ! -e "$STATE/keep" ] || { echo "$STATE is a game to keep: nothing was removed (delete $STATE/keep if it may go)" >&2; exit 3; }   # as lib.sh
 # the runtime the game was opened with (.state/game.env, lib.sh), unless RUNTIME is set: a forgotten RUNTIME must not take the Docker path
 # and delete the state of an Incus game whose VMs keep running
 [ -n "${RUNTIME:-}" ] || RUNTIME=$(sed -n 's/^GAME_RUNTIME=//p' "$STATE/game.env" 2>/dev/null | head -1)
