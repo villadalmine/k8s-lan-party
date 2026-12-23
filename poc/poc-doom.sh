@@ -416,13 +416,20 @@ play_keys() { # #102 (WB07, WB08, the spike's numbers): from her node her keys m
   c=$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"down":["Return"]}'); echo "Enter: $c"; [ "$c" = 400 ] || return 1
   c=$(play_post carmack "$PLAY_TOKEN" "$url/input" '{"down":["ArrowLeft"]}'); echo "from carmack's node: $c (000: no answer)"; [ "$c" = 000 ] || return 1
   watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/c.jpg" && sleep 1.5 && watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/d.jpg" || return 1   # no keys
-  watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/a.jpg" &&
-  [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"down":["ArrowLeft"]}')" = 204 ] && sleep 1.5 &&
-  [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"up":["ArrowLeft"]}')" = 204 ] && sleep 0.3 &&
-  watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/b.jpg" || return 1
   diff_of() { cat "$1" "$2" | K petersen exec -i doom-play-romero -- ffmpeg -hide_banner -f image2pipe -c:v mjpeg -i - \
     -vf "tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | sed -n 's/.*YAVG=\([0-9.]*\).*/\1/p' | tail -1; }
-  local idle moved; idle=$(diff_of "$d/c.jpg" "$d/d.jpg"); moved=$(diff_of "$d/a.jpg" "$d/b.jpg")
+  # what a turn changes depends on what is in front of her (one wall for another: 7.97 once, 16 to 24 as a rule): up to three turns, one must
+  # pass; keys that do nothing give about 0 in all three
+  local idle moved turn ok=1; idle=$(diff_of "$d/c.jpg" "$d/d.jpg")
+  for turn in 1 2 3; do
+    watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/a.jpg" &&
+    [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"down":["ArrowLeft"]}')" = 204 ] && sleep 1.5 &&
+    [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"up":["ArrowLeft"]}')" = 204 ] && sleep 0.3 &&
+    watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/b.jpg" || return 1
+    moved=$(diff_of "$d/a.jpg" "$d/b.jpg")
+    echo "mean luma difference: without keys $idle, after 1.5 s of ArrowLeft $moved (turn $turn)"
+    python3 -c 'import sys; i,m=float(sys.argv[1] or 0),float(sys.argv[2] or 0); sys.exit(0 if m >= 8 and m > 2*i else 1)' "$idle" "$moved" && { ok=0; break; }
+  done
   # the spike's numbers: the round trip of one key and of one frame, from her node to her pod (median of 10)
   printf '%s\n' "$PLAY_TOKEN" | incus exec emesh-petersen -- python3 -c 'import sys,time,statistics,urllib.request; t=sys.stdin.readline().strip(); u=sys.argv[1]
 h={"Authorization":"Bearer "+t,"Content-Type":"application/json"}
@@ -431,8 +438,7 @@ def ms(f):
 k=[ms(lambda: urllib.request.urlopen(urllib.request.Request(u+"/input",data=b"{\"down\":[\"1\"],\"up\":[\"1\"]}",method="POST",headers=h),timeout=5).read()) for _ in range(10)]
 f=[ms(lambda: urllib.request.urlopen(urllib.request.Request(u+"/frame",headers=h),timeout=5).read()) for _ in range(10)]
 print("spike: key round trip %.1f ms, frame round trip %.1f ms (median of 10, from her node); frames at 10 per second" % (statistics.median(k), statistics.median(f)))' "$url"
-  echo "mean luma difference: without keys $idle, after 1.5 s of ArrowLeft $moved"
-  python3 -c 'import sys; i,m=float(sys.argv[1] or 0),float(sys.argv[2] or 0); sys.exit(0 if m >= 8 and m > 2*i else 1)' "$idle" "$moved"; }
+  return $ok; }
 host_game() { # #102, host mode: game stop ends romero's server (typed confirmation on the web); game start brings it back, on his node
   out_has "game: romero's server stopped" show host "mesh host game stop romero" "$MESH" host game stop romero &&
   wait_for 60 sh -c "[ -z \"\$(\"$POC/kc\" get pod doom-server -n play-romero --ignore-not-found -o name)\" ]" &&
