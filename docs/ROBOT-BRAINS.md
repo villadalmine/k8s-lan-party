@@ -271,6 +271,27 @@ instead of 99 on the same computer: 6 ms a look, on one thread, five times a sec
 **Limits.** Only the player's box is used: the robot still goes for items by the map, not by sight. On a map it never saw it finds less. And as
 above, robots against robots.
 
+## Level 5: a policy that learns, tried and left out (#135)
+
+- **The question.** Would a small network that learns by playing move better in a fight than `tactical`'s rules? It chose one of nine moves (forward,
+  back, sideways, turns, still); the rules went on aiming, firing and going for items.
+- **How.** The house's own `brain.py` for two players in ViZDoom, on the house's map with the house's damage, many matches at once on a CPU. The
+  network learned by reinforcement (PPO): a point for a frag, a point less for a death.
+- **Analogy.** Learning to dodge by sparring thousands of rounds, with a coach who only says who won.
+
+| 48 matches of 120 s in the simulator, against `tactical` | Points a match |
+| :- | -: |
+| the network after 25 minutes of training (14,500 decisions) | -0.29 ± 0.70 |
+| the network after 90 minutes (67,600 decisions) | -0.10 ± 0.52 |
+| a random move in each fight | -0.12 ± 0.43 |
+| `tactical` itself, on both sides (what chance alone gives) | +0.56 ± 0.72 |
+
+**No difference shown, so it is not in the game** (D-2026-12-22-2: an idea that shows no gain is left out), and it was not taken to the benchmark in the
+real game. Random moves do as well as learned ones: what decides a fight here is who sees first and aims better, as the detector showed.
+
+**Limits.** 67,600 decisions are few: published bots learned from millions. The simulator gives about half the frags of the real game. A network that also
+aimed, or learned from a person's recorded play, was not tried: the issue has the recipe to repeat this and go on.
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
@@ -314,6 +335,7 @@ how a fight went. A model can still say something silly or untrue without a numb
 | 3 | a real rival: a benchmark, aim, going for items by the map, difficulty | v0.15 (#187-#190) |
 | 4 | a small detector on CPU | v0.16 (#134) |
 | - | the robots talk on the game's chat, in character | v0.17 (#201) |
-| 5 | measured against a person; a small policy that learns to decide, on CPU | v0.17 (#198, #135) |
+| 5 | a small policy that learns to move: tried, no gain, left out | v0.17 (#135) |
+| - | measured against a person | when a person can play the matches (#198) |
 | 4-5 | GPU nodes and the benchmark; V-JEPA 2 as a spike | v0.18 |
 | 6 | an LLM that plans a few times a minute | v0.19 |
