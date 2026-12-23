@@ -44,10 +44,11 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.end_headers()
         try:
-            for w in {"ok": ["Buena ", "partida!"], "think": ["<think>"] + ["hmm " * 100] * 15 + ["</think>", "Hola!"]}.get(Model.way, ["x "] * 100):
+            for w in {"ok": ["Buena ", "partida!"], "think": ["<think>"] + ["hmm " * 100] * 15 + ["</think>", "Hola!"],
+                      "bare": ["hmm\n" * 100, "</think>", "Hola!"], "long": ["Hola!\n"] + ["bla "] * 200, "both": ["hmm</think>", "\nHola!\n"] + ["bla "] * 200}.get(Model.way, ["x "] * 100):
                 self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": {"content": w}}]}).encode() + b"\n\n")
                 self.wfile.flush()
-                if Model.way == "slow":
+                if Model.way in ("slow", "long", "both"):
                     time.sleep(0.05)
             self.wfile.write(b"data: [DONE]\n\n")
         except OSError:
@@ -81,6 +82,14 @@ class TestAsk(unittest.TestCase):
 
     def test_a_model_that_thinks_first_is_heard_to_the_end(self):
         text, how = self.ask("think")
+        self.assertEqual((talk.answer(text), how), ("Hola!", "ok"))
+
+    def test_one_line_of_a_model_that_goes_on_is_enough(self):
+        for way, extra in (("long", {}), ("both", {"max_tokens": 1000})):   # 10 s of writing after the line
+            text, how = self.ask(way, 2, extra=extra)
+            self.assertEqual((talk.fit(text, "", 90, "Spanish")[0], how), ("Hola!", "ok"), way)
+        self.assertEqual(self.ask("long", 0.5, extra={"max_tokens": 1000}), ("", "late"))   # it could still be thinking: not said
+        text, how = self.ask("bare", extra={"max_tokens": 1000})
         self.assertEqual((talk.answer(text), how), ("Hola!", "ok"))
 
     def test_late_is_left_at_once_and_the_model_sees_it(self):

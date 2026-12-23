@@ -269,7 +269,11 @@ def _ask(c: dict, messages: list, until: float, clock) -> tuple[str, str]:
                 return out, "ok"
             choice = (json.loads(data).get("choices") or [{}])[0]
             out += (choice.get("delta") or {}).get("content") or ""
-            if len(out) > 20000 or ("<think" not in answer(out) and len(answer(out)) > 4000):   # thinking is not the line: `until` ends it
+            a = answer(out)
+            # one line is enough. Text without a mark may still be thinking (some models send only the closing one) if the host let it write that long:
+            # then it is read on, and `until` ends it; silence is better than its thoughts on the chat
+            sure = "<think" not in a and (a != out or body["max_tokens"] <= 100)
+            if len(out) > 20000 or (sure and ("\n" in a.lstrip() or len(a) > 400)) or ("<think" not in a and len(a) > 4000):
                 return out, "ok"
     finally:
         con.close()

@@ -5,8 +5,12 @@ POC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # or the first `down.sh` of a PoC suite deletes its CA (docs/HOST-YOUR-OWN.md, "A second game").
 STATE="${EMESH_STATE:-$POC/.state}"
 # a game meant to last (`keep` in its state, poc/doom/week.sh) is not a suite's to delete: a lab started with its EMESH_STATE wiped a CA (2026-12-23)
-case "${0##*/}" in poc-*.sh|down.sh) [ ! -e "$STATE/keep" ] || {
-  echo "$STATE is a game to keep (its CA and its tokens): nothing was touched. Unset EMESH_STATE, or delete $STATE/keep if it may go" >&2; exit 3; } ;; esac
+# Its machines are in its Incus project, which carries the mark too: with only EMESH_STATE unset, a suite would delete them. poc-golden.sh only checks
+case "${0##*/}" in poc-golden.sh) ;; poc-*.sh|down.sh)
+  clean="Start from a clean shell: EMESH_STATE, INCUS_PROJECT, VMNET and UNDERLAY_NET may all be that game's"
+  [ ! -e "$STATE/keep" ] || { echo "$STATE is a game to keep (its CA and its tokens): nothing was touched. $clean; or delete $STATE/keep if it may go" >&2; exit 3; }
+  [ -z "${INCUS_PROJECT:-}" ] || [ "$(timeout 20 incus project get "$INCUS_PROJECT" user.emesh-keep 2>/dev/null)" != true ] || {
+    echo "the Incus project $INCUS_PROJECT is a game to keep: nothing was touched. $clean; or incus project unset $INCUS_PROJECT user.emesh-keep if it may go" >&2; exit 3; } ;; esac
 CACHE="${EMESH_CACHE:-$POC/.cache}"   # pinned binaries (EMESH_CACHE: tests point it at stubs)
 LOG="$STATE/poc.log"
 # shellcheck disable=SC1091
