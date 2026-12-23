@@ -5,6 +5,7 @@
 #                                          and their namespace play-<name> with a kubeconfig valid for the ttl (at least 11m; poc/participant.py)
 #   mesh host players [--json --read-only]  who is in: node, Ready, certificate time left (and burns the join token of every registered node;
 #                                          --read-only burns nothing and leaves the node guard alone: the host console's read)
+#   mesh host hardware [--json]            what each machine has: CPU, memory, and the NVIDIA GPU its owner's join declared (poc/hardware.py)
 #   mesh host burn                         delete the join token of every registered player (a k3s token is not one-time) and refresh the node guard (prints burned N)
 #   mesh host renew <name> [--for 168h] [--push]   the node's same key signed again for a new end (#163): to play-<name> (the player runs
 #                                          `sudo edge-mesh renew`), or installed now on a machine the host reaches (--push); not a pool place

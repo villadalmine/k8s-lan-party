@@ -353,6 +353,23 @@ small server went on writing an answer nobody wanted, and the next one waited 20
 by our reading. Given the score as numbers, the same model had told it wrong in 5 of 10 lines (seven kills became "seven deaths"), so it now gets it in
 words: winning, losing, even. The 20 were 10 situations asked twice, and the answers were the same both times: a small sample.
 
+### The same lines on other hardware (#142)
+
+The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One command per machine:
+`LLAMA=/path/to/llama-server poc/talk-bench.sh <model.gguf> [<device>|cpu]`.
+
+| Where | Weights | A line, median | Longest | Said | Against its facts, by our reading |
+| :- | :- | -: | -: | -: | -: |
+| NPU of a small ARM board (RK3588) | 8 bits | 4.9 s | 5.7 s | 20 of 20 | 0 |
+| Quadro M4000 (2015, 8 GB) | 8 bits | 1.2 s | 1.6 s | 20 of 20 | 2: "I win" while losing; "I am not a bot" |
+| Tesla P4 (2016, 8 GB) | 8 bits | 0.8 s | 1.1 s | 20 of 20 | 1: "still winning" in an even match |
+| Tesla P4 | 4 bits | 0.8 s | 0.9 s | 19 of 20 | 1: denied its own death |
+
+- **What a GPU buys.** The answer comes about six times sooner, so a player gets it while the moment lasts. It does not make it truer.
+- **Details made up** (a bomb, a grenade launcher) came with every GPU and are not counted: nothing in the text tells them from a figure of speech.
+- **A robot that says it is no robot** is now refused, as an invented number is: the people who play know who they play with.
+- **Twenty lines are a small sample**: one wrong line more or less does not rank two machines.
+
 **Limits.** On the screen the line comes from `[console]`, with the robot's name in it. The game's letters have no accents. It only reads who killed whom, not
 how a fight went. A model can still say something silly or untrue without a number in it: nothing checks that.
 

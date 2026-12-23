@@ -76,6 +76,10 @@ node files remain in `/etc/nebula` and `/etc/edge-mesh`. The player starts the U
 its one-time loopback link. It also keeps the legacy root-owned
 `/etc/edge-mesh/kubeconfig` for `sudo edge-mesh kubectl`. The join prints `your namespace: play-<name>`.
 
+**Your GPU.** If the machine has an NVIDIA card and `nvidia-smi` works, the join declares it as labels on your own node: the model, its memory and how many.
+Nothing else about the machine is added. The host reads it; the public page may show only how many machines have one. It gives nobody the use of your card.
+After changing the card: `sudo edge-mesh hardware`.
+
 Exit codes you can meet:
 
 | Code | Meaning | Fix |

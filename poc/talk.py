@@ -200,6 +200,11 @@ def answer(text: str) -> str:
     return re.sub(r"^.*</think(?:ing)?>", "", text, flags=re.S)
 
 
+# A robot that tells a player it is no robot, or that it is a person (a model said it: "no soy un bot"), says nothing instead.
+HUMAN = re.compile(r"\b(?:no soy|no somos|not|aren't|isn't)\s+(?:(?:un|una|unos|ningun|ninguna|a|an|any)\s+)?(?:bots?|robots?|maquinas?|machines?|ia|ai)\b"
+                   r"|\b(?:(?<!no )soy|i am|i'm|im)\s+(?:(?:un|una|a|an)\s+)?(?:ser\s+)?(?:human[oa]?|persona|person)\b", re.I)
+
+
 def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None, str]:
     """The line as it is said, or None and why not."""
     text = answer(text)
@@ -214,6 +219,8 @@ def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None,
         return None, "empty" if not first.strip() else "too long"
     if re.search(r"https?:|www\.", t, re.I):
         return None, "a link"
+    if HUMAN.search(t):
+        return None, "it says it is no robot"
     known = set(re.findall(r"\d+", facts))
     said = set(re.findall(r"\d+", t)) | {n for w in re.findall(r"[a-z]+", t.lower()) if (n := number(w, language.lower()))}
     if said - known:
