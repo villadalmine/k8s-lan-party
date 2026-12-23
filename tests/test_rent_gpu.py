@@ -9,8 +9,8 @@ case "$*" in
   *"instances list"*) [ -z "${BROKEN:-}" ] || exit 1; [ ! -e "$d/vm" ] || echo "k8slp-gpu zone-a RUNNING" ;;
   *"disks list"*) ;;
   *"instances create"*) [ -z "${NOSTOCK:-}" ] || { echo "ZONE_RESOURCE_POOL_EXHAUSTED" >&2; exit 1; }; touch "$d/vm" ;;
-  *"instances delete"*) rm -f "$d/vm" ;;
-  *get-serial-port-output*) cat "$d/serial" ;;
+  *"instances delete"*) [ -z "${STUCK:-}" ] || exit 1; rm -f "$d/vm" ;;
+  *get-serial-port-output*) [ -z "${TAKEN:-}" ] || { rm -f "$d/vm"; exit 1; }; cat "$d/serial" ;;
 esac
 '''
 
@@ -58,6 +58,31 @@ class RentGpu(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse((self.d / "vm").exists())
         self.assertNotEqual(self.rent("run", "--yes-spend", NOSTOCK="1").returncode, 0)
+
+    def test_an_old_result_is_never_the_new_one(self):
+        self.assertEqual(self.rent("run", "--yes-spend").returncode, 0)
+        self.serial("K8SLP gpu Tesla P4\nK8SLP json " + base64.b64encode(gzip.compress(b'{"tries": 4}')).decode() + "\nK8SLP end\n")
+        self.assertIn("Tesla P4", self.rent("run", "--yes-spend").stdout)
+        self.assertEqual((self.d / "out/lines.json").read_text(), '{"tries": 4}')
+
+    def test_a_delete_that_fails_is_said(self):
+        r = self.rent("run", "--yes-spend", STUCK="1")
+        self.assertIn("LEFT: machines: k8slp-gpu", r.stdout)
+        self.assertIn("NOT ALL GIVEN BACK", r.stderr)
+        self.assertIn("disks list", self.calls().splitlines()[-1])
+
+    def test_a_machine_taken_back_ends_the_wait(self):
+        r = self.rent("run", "--yes-spend", TAKEN="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("stopped before it said its result", r.stderr)
+
+    def test_the_most_it_can_cost_is_of_that_machine(self):
+        r = self.rent("plan", GPU="nvidia-tesla-v100")
+        self.assertEqual((r.returncode, r.stdout), (2, ""))
+        self.assertIn("2.00 USD", self.rent("plan", GPU="nvidia-tesla-v100", HOURLY="3").stdout)
+
+    def test_the_machine_never_turns_itself_off(self):
+        self.assertNotIn("poweroff", SCRIPT.read_text())   # a stopped machine is out of Google's limit, and its disk costs money
 
     def test_left_never_guesses(self):
         self.assertEqual(self.rent("left").returncode, 0)

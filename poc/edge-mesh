@@ -86,7 +86,6 @@ case "$cmd" in
       sleep 1
     done
     echo "joined: $NODE_NAME (trust=$TRUST)"
-    "$0" hardware || true   # what it could not declare does not undo a join
     # the user's credential, apart from the node's: a token for the namespace play-<name> only, valid until the lease ends
     if [ -f "$bundle/kubeconfig" ]; then
       mkdir -p /etc/edge-mesh && (umask 077 && cp "$bundle/kubeconfig" /etc/edge-mesh/kubeconfig.new) && mv /etc/edge-mesh/kubeconfig.new /etc/edge-mesh/kubeconfig
@@ -98,21 +97,25 @@ case "$cmd" in
         echo "your namespace: play-$NODE_NAME; try: sudo edge-mesh kubectl get pods"
       fi
     fi
+    "$0" hardware || true   # last: what it could not declare does not undo a join
     ;;
   hardware)
     # #139: this machine says on its own node which GPU it has, so its owner's robots can use it: the model, its memory and how many. CPU and
     # memory are what the kubelet already says. Nothing else about the machine. Run it again when the GPU changes.
     kl="${EDGE_MESH_KUBELET_CONFIG:-/var/lib/rancher/k3s/agent/kubelet.kubeconfig}"
     [ -r "$kl" ] || { echo "edge-mesh hardware: run it as root on a machine that joined (no $kl)" >&2; exit 2; }
-    gpus=$(command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null) || gpus=""
-    gpus=$(printf '%s\n' "$gpus" | grep -E '^[^,]+, *[0-9]+ *$' || true)
+    smi=$(command -v nvidia-smi 2>/dev/null) || smi="${EDGE_MESH_WSL_SMI:-/usr/lib/wsl/lib/nvidia-smi}"   # WSL2 keeps it where sudo does not look
+    if command -v timeout >/dev/null 2>&1; then limit="timeout 15"; else limit=""; fi   # with a stuck driver it never comes back
+    gpus=$([ -x "$smi" ] && $limit "$smi" --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null) || gpus=""
+    gpus=$(printf '%s\n' "$gpus" | grep -E '^[^,]+, *([0-9]+|\[[A-Za-z /]+\]) *$' || true)   # [N/A]: a card that shares the machine's memory
     if [ -n "$gpus" ]; then   # several: the one with the most memory
       best=$(printf '%s\n' "$gpus" | sort -t, -k2 -n -r | head -n1); count=$(printf '%s\n' "$gpus" | wc -l | tr -d ' ')
       model=$(printf '%s' "${best%,*}" | tr -c 'A-Za-z0-9._-' '-' | sed 's/^[^A-Za-z0-9]*//' | cut -c1-63 | sed 's/[^A-Za-z0-9]*$//')
       mib=$(printf '%s' "${best##*,}" | tr -d ' ')
-      set -- "edge-mesh.io/gpu=$model" "edge-mesh.io/gpu-mib=$mib" "edge-mesh.io/gpu-count=$count"; said="GPU $model, $mib MiB"; [ "$count" = 1 ] || said="$count GPUs, the largest $model, $mib MiB"
+      case "$mib" in *[!0-9]*) size="edge-mesh.io/gpu-mib-"; mib="its memory not said" ;; *) size="edge-mesh.io/gpu-mib=$mib"; mib="$mib MiB" ;; esac
+      set -- "edge-mesh.io/gpu=$model" "$size" "edge-mesh.io/gpu-count=$count"; said="GPU $model, $mib"; [ "$count" = 1 ] || said="$count GPUs, the largest $model, $mib"
     else set -- edge-mesh.io/gpu- edge-mesh.io/gpu-mib- edge-mesh.io/gpu-count-; said="no NVIDIA GPU"; fi
-    if command -v kubectl >/dev/null 2>&1; then k=kubectl; else k="k3s kubectl"; fi
+    if command -v k3s >/dev/null 2>&1; then k="k3s kubectl"; else k=kubectl; fi   # k3s's own first: an old kubectl has no `auth whoami`
     me=$($k --kubeconfig "$kl" auth whoami -o 'jsonpath={.status.userInfo.username}' 2>/dev/null) || me=""   # the kubelet's own name: system:node:<name>
     case "$me" in system:node:?*) me=${me#system:node:} ;; *) echo "edge-mesh hardware: the host does not answer; run again: sudo edge-mesh hardware" >&2; exit 3 ;; esac
     $k --kubeconfig "$kl" label node "$me" --overwrite "$@" >/dev/null || { echo "edge-mesh hardware: the host did not take it; run again: sudo edge-mesh hardware" >&2; exit 3; }

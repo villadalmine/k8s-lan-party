@@ -50,9 +50,11 @@ class TestDeclare(unittest.TestCase):
         self.kl = self.d / "kubelet.kubeconfig"
         self.kl.write_text("x")
 
-    def declare(self, smi=None, who="system:node:alice", label_rc=0, kl=None):
-        tools = {"kubectl": f'case "$*" in *whoami*) printf %s "{who}" ;; *) shift 2; printf "%s\\n" "$@" >{self.d}/said; exit {label_rc} ;; esac'}
+    def declare(self, smi=None, who="system:node:alice", label_rc=0, kl=None, client="k3s", wsl=False):
+        tools = {client: ("shift\n" if client == "k3s" else "") + f'case "$*" in *whoami*) printf %s "{who}" ;; *) shift 2; printf "%s\\n" "$@" >{self.d}/said; exit {label_rc} ;; esac'}
         # always a stub: the machine that runs the tests may have an nvidia-smi of its own
+        if client == "k3s":
+            tools["kubectl"] = "echo 'unknown command whoami' >&2; exit 1"   # an old one, never asked
         tools["nvidia-smi"] = "exit 9" if smi is None else f"printf '%s' '{smi}'"
         shutil.rmtree(self.d / "bin", True)
         (self.d / "bin").mkdir()
@@ -60,8 +62,11 @@ class TestDeclare(unittest.TestCase):
             (self.d / "bin" / t).write_text(f"#!/bin/sh\n{body}\n")
             (self.d / "bin" / t).chmod(0o755)
         (self.d / "said").unlink(missing_ok=True)
+        if wsl:   # where sudo does not look
+            (self.d / "bin/nvidia-smi").rename(self.d / "wsl-smi")
         r = subprocess.run(["/bin/sh", str(HERE / "edge-mesh"), "hardware"], capture_output=True, text=True,
-                           env={"PATH": f"{self.d / 'bin'}:/usr/bin:/bin", "EDGE_MESH_KUBELET_CONFIG": str(kl or self.kl)})
+                           env={"PATH": f"{self.d / 'bin'}:/usr/bin:/bin", "EDGE_MESH_KUBELET_CONFIG": str(kl or self.kl),
+                                "EDGE_MESH_WSL_SMI": str(self.d / "wsl-smi")})
         said = (self.d / "said").read_text().splitlines() if (self.d / "said").exists() else []
         return r.returncode, r.stdout + r.stderr, said
 
@@ -69,6 +74,16 @@ class TestDeclare(unittest.TestCase):
         rc, out, said = self.declare("Tesla P4, 7680\n")
         self.assertEqual((rc, said), (0, ["label", "node", "alice", "--overwrite", "edge-mesh.io/gpu=Tesla-P4", "edge-mesh.io/gpu-mib=7680", "edge-mesh.io/gpu-count=1"]))
         self.assertIn("GPU Tesla-P4, 7680 MiB; the host sees this", out)
+
+    def test_with_kubectl_alone_and_in_wsl(self):
+        self.assertEqual(self.declare("Tesla P4, 7680\n", client="kubectl")[2][4], "edge-mesh.io/gpu=Tesla-P4")
+        if not shutil.which("nvidia-smi", path="/usr/bin:/bin"):
+            self.assertEqual(self.declare("Tesla P4, 7680\n", wsl=True)[2][4], "edge-mesh.io/gpu=Tesla-P4")
+
+    def test_a_card_that_shares_the_memory(self):
+        rc, out, said = self.declare("NVIDIA GB10, [N/A]\n")
+        self.assertEqual((rc, said[4:]), (0, ["edge-mesh.io/gpu=NVIDIA-GB10", "edge-mesh.io/gpu-mib-", "edge-mesh.io/gpu-count=1"]))
+        self.assertIn("its memory not said", out)
 
     def test_of_several_the_one_with_the_most_memory(self):
         _, out, said = self.declare("Quadro M4000, 8192\nTesla P4, 7680\n")

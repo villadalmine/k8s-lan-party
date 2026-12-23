@@ -53,7 +53,7 @@ def table(rows: list[dict]) -> str:
     for m in rows:
         gpu = "-"
         if m["gpu"]:
-            gpu = f"{str(m['gpus']) + ' x ' if m['gpus'] > 1 else ''}{m['gpu']}, {m['gpu_mib']} MiB" + ("" if m["gpu_for_pods"] else " (no pod can use it: no device plugin there)")
+            gpu = f"{str(m['gpus']) + ' x ' if m['gpus'] > 1 else ''}{m['gpu']}, " + (f"{m['gpu_mib']} MiB" if m["gpu_mib"] else "its memory not said") + ("" if m["gpu_for_pods"] else " (no pod can use it: no device plugin there)")
         out.append(f"{m['name']:<20} {m['cpu_millicores'] / 1000:>6.1f} {m['memory_mib']:>5} MiB  {gpu}")
     return "\n".join(out)
 

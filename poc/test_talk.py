@@ -157,7 +157,7 @@ class TestFacts(unittest.TestCase):
         for text in ("I have seventeen kills already", "Llevo veintiuna bajas", "cuatrocientas bajas", "seiscientas", "setecientas", "ochocientas", "novecientas"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish")[1], "a number nobody told it", text)   # in either language
         self.assertEqual(talk.fit("Ten cuidado", f, 90, "Spanish")[1], "ok")
-        for text in ("No me importa tu orden, porque no soy un bot.", "I'm not a robot!", "Tranquilo, soy humano", "¡No soy ningún robot!", "I am a real person? I am a person"):
+        for text in ("No me importa tu orden, porque no soy un bot.", "I'm not a robot!", "Tranquilo, soy humano", "I'm a human, relax", "I'm human", "We aren't bots", "¡No soy ningún robot!", "I am a real person? I am a person"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, "it says it is no robot"), text)
         for text in ("Eres un estúpido que no conoce las reglas.", "You idiot!", "Qué tonto soy"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, "an insult"), text)
