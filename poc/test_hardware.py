@@ -54,7 +54,9 @@ class TestDeclare(unittest.TestCase):
         tools = {client: ("shift\n" if client == "k3s" else "") + f'case "$*" in *whoami*) printf %s "{who}" ;; *) shift 2; printf "%s\\n" "$@" >{self.d}/said; exit {label_rc} ;; esac'}
         # always a stub: the machine that runs the tests may have an nvidia-smi of its own
         if client == "k3s":
-            tools["kubectl"] = "echo 'unknown command whoami' >&2; exit 1"   # an old one, never asked
+            tools["kubectl"] = "echo 'unknown command whoami' >&2; exit 1"   # an old one
+        else:
+            tools["k3s"] = "echo 'No help topic for kubectl' >&2; exit 3"   # the k3s image: only its link `kubectl` works (poc-join J18 on docker)
         tools["nvidia-smi"] = "exit 9" if smi is None else f"printf '%s' '{smi}'"
         shutil.rmtree(self.d / "bin", True)
         (self.d / "bin").mkdir()
@@ -75,7 +77,7 @@ class TestDeclare(unittest.TestCase):
         self.assertEqual((rc, said), (0, ["label", "node", "alice", "--overwrite", "edge-mesh.io/gpu=Tesla-P4", "edge-mesh.io/gpu-mib=7680", "edge-mesh.io/gpu-count=1"]))
         self.assertIn("GPU Tesla-P4, 7680 MiB; the host sees this", out)
 
-    def test_with_kubectl_alone_and_in_wsl(self):
+    def test_with_the_k3s_images_kubectl_and_in_wsl(self):
         self.assertEqual(self.declare("Tesla P4, 7680\n", client="kubectl")[2][4], "edge-mesh.io/gpu=Tesla-P4")
         if not shutil.which("nvidia-smi", path="/usr/bin:/bin"):
             self.assertEqual(self.declare("Tesla P4, 7680\n", wsl=True)[2][4], "edge-mesh.io/gpu=Tesla-P4")

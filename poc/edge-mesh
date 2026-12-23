@@ -115,8 +115,9 @@ case "$cmd" in
       case "$mib" in *[!0-9]*) size="edge-mesh.io/gpu-mib-"; mib="its memory not said" ;; *) size="edge-mesh.io/gpu-mib=$mib"; mib="$mib MiB" ;; esac
       set -- "edge-mesh.io/gpu=$model" "$size" "edge-mesh.io/gpu-count=$count"; said="GPU $model, $mib"; [ "$count" = 1 ] || said="$count GPUs, the largest $model, $mib"
     else set -- edge-mesh.io/gpu- edge-mesh.io/gpu-mib- edge-mesh.io/gpu-count-; said="no NVIDIA GPU"; fi
-    if command -v k3s >/dev/null 2>&1; then k="k3s kubectl"; else k=kubectl; fi   # k3s's own first: an old kubectl has no `auth whoami`
-    me=$($k --kubeconfig "$kl" auth whoami -o 'jsonpath={.status.userInfo.username}' 2>/dev/null) || me=""   # the kubelet's own name: system:node:<name>
+    me=""; for k in "k3s kubectl" kubectl; do   # the one that answers: the k3s image refuses `k3s kubectl`, and an old kubectl has no `auth whoami`
+      me=$($k --kubeconfig "$kl" auth whoami -o 'jsonpath={.status.userInfo.username}' 2>/dev/null) && [ -n "$me" ] && break; me=""   # the kubelet's own name: system:node:<name>
+    done
     case "$me" in system:node:?*) me=${me#system:node:} ;; *) echo "edge-mesh hardware: the host does not answer; run again: sudo edge-mesh hardware" >&2; exit 3 ;; esac
     $k --kubeconfig "$kl" label node "$me" --overwrite "$@" >/dev/null || { echo "edge-mesh hardware: the host did not take it; run again: sudo edge-mesh hardware" >&2; exit 3; }
     echo "hardware: $said; the host sees this, with the CPU and memory your machine offers" ;;
