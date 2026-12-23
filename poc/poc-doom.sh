@@ -749,10 +749,10 @@ sys.path.insert(0, sys.argv[1]); import brains
 mind = (json.loads(sys.argv[2] or "{}").get("brain")) or {}
 frags, deaths, own, *_ = brains.tally(sys.stdin.read(), sys.argv[3])
 a, b = (dict(zip(w[::2], map(int, w[1::2]))) for w in (sys.argv[4].split(), sys.argv[5].split()))
-secs, periods = int(sys.argv[6]), b["nr_periods"] - a["nr_periods"]
-cpu, held, aims = (b["usage_usec"] - a["usage_usec"]) / secs / 1000, b["nr_throttled"] - a["nr_throttled"], mind.get("aims", 0)
+secs = int(sys.argv[6])
+cpu, held, aims = (b["usage_usec"] - a["usage_usec"]) / secs / 1000, (b["throttled_usec"] - a["throttled_usec"]) / secs / 1e6, mind.get("aims", 0)
 print(f"robot-b on the detector, {secs} s, by the server: {frags} frags, {deaths} deaths, {own} rocket suicides; it aimed {aims} times")
-print(f"its pod: {cpu:.0f}m of CPU, throttled {100 * held / max(1, periods):.1f}% of the time")
+print(f"its pod: {cpu:.0f}m of CPU, throttled {100 * held:.1f}% of the time")
 sys.exit(0 if aims > 0 else 1)' "$POC" "$o" "$nb" "$c0" "$c1" $((T1 - T0))); rc=$?
   printf '%s\n' "$out" | told host "the detector in the match (data: a frag is never a condition)"; return $rc; }
 where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving

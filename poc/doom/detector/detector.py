@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 
 @contextmanager
 def hushed():
-    """Debian's ONNX Runtime writes 100 KB of "schema already registered" when it loads: not into a robot's log. An exception still tells."""
+    """Debian's ONNX Runtime writes 100 KB of "schema already registered" when it loads a model: not into a robot's log. An exception still tells."""
     sys.stderr.flush()
     keep, null = os.dup(2), os.open(os.devnull, os.O_WRONLY)
     try:
@@ -35,15 +35,15 @@ def hushed():
 class Detector:
     def __init__(self, model: Path = HERE / "detector.onnx", least: float | None = None):
         import numpy
-        with hushed():
-            import onnxruntime
+        import onnxruntime
         self.np = numpy
         data, card = model.read_bytes(), json.loads(model.with_suffix(".json").read_text())
         if hashlib.sha256(data).hexdigest() != card["sha256"]:
             raise ValueError(f"{model.name} is not the model its card names")
         o = onnxruntime.SessionOptions()
         o.intra_op_num_threads = o.inter_op_num_threads = 1
-        self.net = onnxruntime.InferenceSession(data, o, providers=["CPUExecutionProvider"])
+        with hushed():
+            self.net = onnxruntime.InferenceSession(data, o, providers=["CPUExecutionProvider"])
         self.least = card.get("least", 0.4) if least is None else least
 
     def look(self, frame: bytes) -> list:
