@@ -292,6 +292,26 @@ real game. Random moves do as well as learned ones: what decides a fight here is
 **Limits.** 67,600 decisions are few: published bots learned from millions. The simulator gives about half the frags of the real game. A network that also
 aimed, or learned from a person's recorded play, was not tried: the issue has the recipe to repeat this and go on.
 
+## Another way to decide: a planner, tried and left out (#178)
+
+- **The question.** `tactical` picks a state by fixed rules (flee, fight, search, explore). Would a planner, which picks a goal and looks for the cheapest
+  steps to it, play better? The idea is GOAP, from the game F.E.A.R. (2005).
+- **How.** Two goals: stay alive when under 50 of health, and frag. Five actions with what they need, what they change and what they cost: shoot, shoot while
+  stepping sideways, go after a lost foe, go for health, go for a weapon. A* finds the steps at every look, and the robot does the first one. The aim, the
+  trigger and the map are `tactical`'s own.
+- **Analogy.** A cook who decides every few seconds from what is in the kitchen, against one who follows the recipe.
+
+**45 matches of 120 s in the simulator: 3.89 points against `tactical`'s 4.22, a difference of -0.33 ± 0.75.** No gain shown, so it is not in the game, and it
+was not taken to the real one. 3 more matches did not start and are not counted.
+
+**Limits.** The costs were set once by hand and not tuned. With them the planner seldom chose something else than `tactical` would: it left a fight or a search
+for health in 5 % of its looks and for a weapon in 2 %, and it hardly ever stepped sideways (0.1 %). Other costs could make another player.
+
+**The behaviour tree was not written.** With the same states and the same rules it decides the same: another way to write the code, not another player.
+
+**What did win matches** so far: knowing the map and its items (v0.15) and seeing better (v0.16). Three other ways to move or choose in a fight (this one, the
+policy that learned, random moves) showed no difference.
+
 ## Level 5: a video model, measured and left out (#136)
 
 - **The question.** V-JEPA 2 (Meta, 2025) learned from millions of videos to guess what comes next. Does its view of the last 3 seconds tell a robot more
@@ -365,6 +385,7 @@ The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One co
 | Tesla P4 (2016, 8 GB) | 8 bits | 0.8 s | 1.1 s | 20 of 20 | 1: "still winning" in an even match |
 | Tesla P4 | 4 bits | 0.8 s | 0.9 s | 19 of 20 | 1: denied its own death |
 
+- **To rent one by the minute** (Google Cloud): `examples/gcp/rent-gpu.sh plan` says the most it can cost; `run --yes-spend` creates it, measures and deletes it.
 - **What a GPU buys.** The answer comes about six times sooner, so a player gets it while the moment lasts. It does not make it truer.
 - **Details made up** (a bomb, a grenade launcher) came with every GPU and are not counted: nothing in the text tells them from a figure of speech.
 - **A robot that says it is no robot** is now refused, as an invented number is: the people who play know who they play with.
