@@ -357,12 +357,15 @@ toward a goal picture, its other use, was not tried. On these old cards 16-bit n
 ./mesh host talk on --url https://<your model's address>/v1 --model <name> --key-file ~/.talk-key   # the key's file: chmod 600
 ./mesh host talk try --runs 2     # no game: made-up events; the seconds each line takes, and what is refused
 ./mesh host talk run              # in the foreground (or your own systemd unit), while the house's match runs
+./mesh host talk gore robot-b     # robot-b insults, and takes itself for a person; `gore none`: nobody (as it comes)
 ./mesh host talk off              # silent; `run` ends by itself
 ```
 
 **What it may do.** Write a line, nothing else: the model gives no order to a robot. What a player types reaches it as something said, and the line that
 comes back is letters, digits and plain marks before it gets to the server's console. A line with a number that is not among the facts, or with a link, is
 not said (it knows the number words of Spanish and English, the two languages it takes). The key and the address stay in the game's state on the host: not in a pod, the page or a log, which has counts only.
+**Gore, robot by robot.** `mesh host talk gore robot-b` lets that robot insult its rivals for how they play and take itself for a person; the other stays as it was. It counts from
+the next line, with the match on. Words against what somebody is (their origin, sex, health) are refused in gore too, by a short list. Everybody in the match reads that chat: tell them, and mind who plays.
 **What players type to a robot goes to that model.** With one on your own network it stays there; with a provider it goes to them: tell your players.
 
 **A small, slow model is enough, if nobody waits for it.** One request at a time and no queue: while one is answered only the newest event waits, and a
@@ -389,10 +392,10 @@ The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One co
 - **To rent one by the minute** (Google Cloud): `examples/gcp/rent-gpu.sh plan` says the most it can cost; `run --yes-spend` creates it, measures and deletes it.
 - **What a GPU buys.** The answer comes 4 to 12 times sooner, so a player gets it while the moment lasts. It does not make it truer.
 - **Details made up** (a bomb, a grenade launcher) came with every GPU and are not counted: nothing in the text tells them from a figure of speech.
-- **A robot that insults somebody** (on the T4 one called a player stupid) is now refused, as an invented number is. The insults are a
+- **A robot that insults somebody** (on the T4 one called a player stupid) is refused, unless the host put that robot in gore. The insults are a
   short list of words: a rude line without them still passes.
-- **A robot may believe it is a person:** one said "no soy un bot". That is its character, and it is said (the owner's decision, 2026-12-23): every line
-  carries the name of the robot that says it.
+- **A robot may believe it is a person:** one said "no soy un bot". Nobody told it so: the text it gets says "a robot that plays". A language model
+  writes what a person would answer there. That is its character, and it is said: every line carries the name of the robot that says it.
 - **Not the same program everywhere:** llama.cpp with Vulkan on the M4000 and the P4, with CUDA on the T4, and the board's own server on the NPU.
 - **A plain CPU is not in the table:** the two computers at hand were busy with other work, and the number would have been wrong. `poc/talk-bench.sh <model.gguf> cpu` measures it.
 - **What the rental cost:** two of about 6 minutes, the first one lost to a fault in our script; at the spot price, a few cents. Nothing was left in the project.
