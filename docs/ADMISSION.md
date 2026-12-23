@@ -201,7 +201,7 @@ reach the API). The certificate expires at the same hour anyway (`disconnect_inv
   reuse, so it lives as little as a hand delivery allows: the visitor installs the tools first ([JOIN.md](JOIN.md)) and asks for approval when
   ready (`TOKEN_TTL` may be shorter, `5m`, never longer: see "the life of a name" above).
 - Built since (issue #11, `make poc-pool`): the namespace with its quota and limits and the player's own kubeconfig (at the approval, by
-  `mesh host invite`), the idle kick (in the tick, B1) and the rate limit. Not built: the page (B2).
+  `mesh host invite`), the idle kick (in the tick, B1) and the rate limit; and the public page (B2, below).
 
 ### Proof
 
@@ -239,8 +239,8 @@ flowchart LR
 ### B1. The automatic tick (built and tested)
 
 **What is automatic now:** promotion from the list, the bundle into the outbox, the warning 5 minutes before the end, the expulsion at the end, the
-promotion of the next one, and an event for each of those (to a log and to a hook the host wires to its bot). **What is not yet:** taking requests from
-the public (B1 requests are still typed by the host or by the host's own bot: `mesh host request`) and handing the bundle to the visitor (the host
+promotion of the next one, and an event for each of those (to a log and to a hook the host wires to its bot). **What B1 alone does not do:** take requests from
+the public (its requests are still typed by the host or by the host's own bot: `mesh host request`) and hand the bundle to the visitor (the host
 delivers `outbox/<name>.tar.gz`). B1 alone needs no anti-bot layer: nobody outside can put a request in the list. B2 (below) adds both, with them.
 
 | Command | What it does | Exit codes |

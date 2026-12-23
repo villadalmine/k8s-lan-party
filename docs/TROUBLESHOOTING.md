@@ -242,6 +242,11 @@ it**. `poc/.state/poc.log` has the detail of the last run of any PoC script (`/t
 - **Cause:** a name is used once, even after `kick` or `revoke` (its certificate stays on the blocklist).
 - **Fix:** invite under a new name.
 
+### A machine that had joined was restarted, and its node stays `NotReady`
+- **Cause:** `edge-mesh join` starts Nebula and the k3s agent itself, not as services: nothing starts them at boot (issue #204, not fixed yet).
+- **Fix:** ask the host for a new invite, under a new name (a name is used once), and join with that bundle. Do not run `join` again with the old bundle if your certificate was
+  renewed since: it puts the first certificate back over the renewed one.
+
 ### `VM limit reached (MAX_VMS=4)`
 - **Cause:** the VM flow keeps at most 4 machines (lighthouse, control plane and two players on a small host).
 - **Fix:** `./mesh host kick <name>` frees one, or raise `MAX_VMS` if the host has the RAM.

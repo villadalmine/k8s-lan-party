@@ -289,6 +289,16 @@ without it every command works as before.
 
 ![The web console's status view](images/console-status.png)
 
+**The house's match, from the shell.** With the house started (`./mesh host house init`, `start`, `open`), these are the verbs for its robots; each is explained in
+[ROBOT-BRAINS.md](ROBOT-BRAINS.md):
+
+```bash
+./mesh host bots                                      # each robot: its brain, its level, its frags
+./mesh host bot-profile robot-a tactical normal       # another brain or difficulty
+./mesh host talk on --url https://<your model>/v1 --model <name> --key-file ~/.talk-key   # they talk (then: talk run)
+./mesh host talk gore robot-b                         # that one insults its rivals; none = nobody. /live may show it
+```
+
 ## 5. Trust levels and the golden rule (Kyverno)
 
 Placement by trust needs the nodes to carry the trust taint (the `TAINT=yes` of section 1: the join then registers the node with `trust=<level>:NoSchedule`).

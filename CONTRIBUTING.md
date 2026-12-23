@@ -9,7 +9,7 @@ design reviews, threat-model attacks on the paper, and the proof of concept (PoC
 
 | You want to... | Do this | Open first |
 |---|---|---|
-| **break the design** | an issue with the *Idea* or *Bug* form, or better a PR to `docs/THREAT-MODEL.md` | issue |
+| **break the design** | an issue with the *Idea* or *Bug* form, or better a PR to [docs/DESIGN.md](docs/DESIGN.md) (trust: section 4; weaknesses measured: 13.1) | issue |
 | **fix a doc, a script or a check** | a pull request, with a test when it is code | PR |
 | **change how the project works** (trust model, join flow, a core dependency, the licence) | a proposal | *Proposal (RFC)* issue |
 | **ask a question** | Discussions (Q&A) | - |
