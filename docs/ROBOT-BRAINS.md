@@ -271,6 +271,39 @@ instead of 99 on the same computer: 6 ms a look, on one thread, five times a sec
 **Limits.** Only the player's box is used: the robot still goes for items by the map, not by sight. On a map it never saw it finds less. And as
 above, robots against robots.
 
+## The robots talk (#201)
+
+- **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
+  (`robot-a hello`). Each has a character of its own, one sentence in `poc/talk.yaml`.
+- **Why.** A match against somebody who answers is more fun. It is not an intelligence for the fight: a language model takes seconds, a fight does not wait.
+- **Idea.** The host listens to its own game server's log, gives a language model the fact and the character, and says the answer through the server's
+  console. The model is any behind an OpenAI-compatible address, the host's choice. It is off until the host names one.
+- **Analogy.** A commentator who also plays: they talk about what they saw, and never touch the controls.
+- **For real.** An assistant that puts words to an event another system detected: the event is the fact, the model only writes.
+
+```bash
+./mesh host talk on --url https://<your model's address>/v1 --model <name> --key-file ~/.talk-key   # the key's file: chmod 600
+./mesh host talk try --runs 2     # no game: made-up events; the seconds each line takes, and what is refused
+./mesh host talk run              # in the foreground (or your own systemd unit), while the house's match runs
+./mesh host talk off              # silent; `run` ends by itself
+```
+
+**What it may do.** Write a line, nothing else: the model gives no order to a robot. What a player types reaches it as something said, and the line that
+comes back is letters, digits and plain marks before it gets to the server's console. A line with a number that is not among the facts, or with a link, is
+not said. The key and the address stay in the game's state on the host: not in a pod, the page or a log, which has counts only.
+**What players type to a robot goes to that model.** With one on your own network it stays there; with a provider it goes to them: tell your players.
+
+**A small, slow model is enough, if nobody waits for it.** One request at a time and no queue: while one is answered only the newest event waits, and a
+player goes before a kill. A line more than 10 seconds late is not said. The answer is read as a stream and dropped at that moment; without a stream, a
+small server went on writing an answer nobody wanted, and the next one waited 20 seconds instead of 2.
+
+**Measured** on a 2-billion-parameter model on the NPU of a small ARM board: 20 lines, about 5 seconds each (5.7 the longest), none contrary to its facts
+by our reading. Given the score as numbers, the same model had told it wrong in 5 of 10 lines (seven kills became "seven deaths"), so it now gets it in
+words: winning, losing, even. The 20 were 10 situations asked twice, and the answers were the same both times: a small sample.
+
+**Limits.** On the screen the line comes from `[console]`, with the robot's name in it. The game's letters have no accents. It only reads who killed whom, not
+how a fight went. A model can still say something silly or untrue without a number in it: nothing checks that.
+
 ## The next levels
 
 | Level | Profile | Milestone |
@@ -280,6 +313,7 @@ above, robots against robots.
 | 3 | friends and foes: team play, a shared blackboard | v0.14 (#133) |
 | 3 | a real rival: a benchmark, aim, going for items by the map, difficulty | v0.15 (#187-#190) |
 | 4 | a small detector on CPU | v0.16 (#134) |
+| - | the robots talk on the game's chat, in character | v0.17 (#201) |
 | 5 | measured against a person; a small policy that learns to decide, on CPU | v0.17 (#198, #135) |
 | 4-5 | GPU nodes and the benchmark; V-JEPA 2 as a spike | v0.18 |
 | 6 | an LLM that plans a few times a minute | v0.19 |
