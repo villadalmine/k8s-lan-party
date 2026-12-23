@@ -7,17 +7,22 @@ says what (`go`, `hunt`, `hold`, `retreat`) and the tactical brain does the how.
     {"do": "go", "to": "medikit-2", "seconds": 15}
 
 It lasts `seconds` (2 to 30), or until it is done; then, or with a bad order, the brain plays on as always. What the player knows goes to
-/tmp/seat.json twice a second: only what its own screen, the map everybody has and its own memory say, never where a foe hides."""
+/tmp/seat.json twice a second: only what its own screen, the map everybody has and its own memory say, never where a foe hides. Each kill
+leaves a picture of its own screen in /tmp/shots; `seat.py now` writes one of this moment on stdout."""
 from __future__ import annotations
 
 import json
 import math
 import os
+import struct
+import sys
 import time
+import zlib
 
 DO = ("go", "hunt", "hold", "retreat")
 SHORT, LONG = 2, 30      # s: an order's life
 KEEP = 20                # events remembered
+SHOTS = 8                # pictures of kills kept
 SIDE = ("ahead", "ahead left", "left", "behind left", "behind", "behind right", "right", "ahead right")
 
 
@@ -49,8 +54,24 @@ def names(things: list) -> dict:
     return out
 
 
+def png(frame: bytes, w: int = 320, h: int = 200, times: int = 2) -> bytes:
+    """The screen (raw RGB) as a PNG, `times` larger for the eyes of a person or a model."""
+    rows = []
+    for y in range(h):
+        row = frame[y * w * 3:(y + 1) * w * 3]
+        big = bytearray(len(row) * times)
+        for c in range(3):
+            for t in range(times):
+                big[c + 3 * t::3 * times] = row[c::3]
+        rows += [b"\0" + bytes(big)] * times
+    part = lambda kind, d: struct.pack(">I", len(d)) + kind + d + struct.pack(">I", zlib.crc32(kind + d))  # noqa: E731
+    return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w * times, h * times, 8, 2, 0, 0, 0))
+            + part(b"IDAT", zlib.compress(b"".join(rows), 6)) + part(b"IEND", b""))
+
+
 class Seat:
-    def __init__(self, guide, order_file: str = "/tmp/order", say_file: str = "/tmp/seat.json", clock=time.time):
+    def __init__(self, guide, order_file: str = "/tmp/order", say_file: str = "/tmp/seat.json", clock=time.time, shots: str = "/tmp/shots"):
+        self.shots, self.recent, self.pictures, self.kills = shots, [], [], 0
         self.guide, self.order_file, self.say_file, self.clock = guide, order_file, say_file, clock
         self.places = names(guide.items)
         self.ids = {k: i for i, k in self.places.items()}
@@ -97,8 +118,32 @@ class Seat:
                 self.drop("reached")
         return self.order
 
+    def look(self, frame: bytes | None, foes: int) -> None:
+        """The last two seconds of its screen, for the picture of a kill: the status bar tells of it up to a second later."""
+        if frame is not None:
+            self.recent = (self.recent + [(frame, foes)])[-10:]
+
+    def snap(self, now: float) -> None:
+        if not self.recent:
+            return
+        frame = next((f for f, n in reversed(self.recent) if n), self.recent[len(self.recent) // 2][0])   # the last with the foe in it
+        self.kills += 1
+        name = f"frag-{self.kills}"
+        try:
+            os.makedirs(self.shots, exist_ok=True)
+            with open(f"{self.shots}/{name}.png", "wb") as f:
+                f.write(png(frame))
+            self.pictures.append((now, name))
+            for _, old in self.pictures[:-SHOTS]:
+                os.unlink(f"{self.shots}/{old}.png")
+        except OSError:
+            pass
+        self.pictures = self.pictures[-SHOTS:]
+
     def hear(self, events: list) -> None:
         now = self.clock()
+        if "frag" in events:
+            self.snap(now)
         self.events = (self.events + [(now, e) for e in events])[-KEEP:]
 
     def tell(self, brain, at: tuple | None, seen: dict | None, foes: int, force: bool = False) -> dict | None:
@@ -112,6 +157,7 @@ class Seat:
                "frags": s.get("frags"), "dead": bool(s.get("dead")), "doing": brain.state, "foe_in_sight": foes > 0,
                "foe_last_seen_s": round((brain.tick - brain.seen_at) / brain.fps, 1) if 0 <= brain.seen_at and brain.tick - brain.seen_at < 60 * brain.fps else None,
                "order": dict(self.order, left=round(self.until - now, 1)) if self.order else None, "last_order": self.last,
+               "pictures": [{"id": n, "ago": round(now - t, 1)} for t, n in self.pictures],
                "events": [{"ago": round(now - t, 1), "what": e} for t, e in self.events if now - t < 30], "places": []}
         if at is not None:
             x, y, deg = at
@@ -134,3 +180,10 @@ class Seat:
         except OSError:
             pass
         return out
+
+
+if __name__ == "__main__":
+    import brain
+    if sys.argv[1:] != ["now"]:
+        sys.exit("seat.py now    a PNG of the player's screen on stdout")
+    sys.stdout.buffer.write(png(brain.Screen(os.environ.get("OUT", "/tmp/doom") + "/fb/Xvfb_screen0").frame()))

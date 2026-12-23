@@ -3,16 +3,20 @@
 
     seat_mcp.py --exec "edge-mesh kubectl exec -i doom-client --"      stdio, one JSON-RPC message a line; it runs on the player's own machine
 
-Two tools. `look`: what the player knows now. `order`: what it does next (seat.py, in the pod, says which orders there are); it answers with
-what the player knows a moment later. Nothing else can be asked: no text reaches a shell, no console, no cluster verb. Standard library only."""
+Four tools. `look`: what the player knows now. `order`: what it does next (seat.py, in the pod, says which orders there are); it answers with
+what the player knows a moment later. `wait`: until it kills or dies. `picture`: its screen now, or at a kill. Nothing else can be asked: no text reaches a shell, no console, no cluster verb. Standard library only."""
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import re
+import os
 import shlex
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 DO = ("go", "hunt", "hold", "retreat")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -24,14 +28,19 @@ TOOLS = [
     {"name": "order", "description": "What your player does next. go: walk to a place (`to`, an id from look). hunt: look for the foe. hold: stay and watch all around. "
      "retreat: break off, get health and armour. It answers with what your player knows a moment later.",
      "inputSchema": {"type": "object", "properties": {"do": {"type": "string", "enum": list(DO)}, "to": {"type": "string", "description": "for go: the id of a place"},
-                                                      "seconds": {"type": "integer", "minimum": 2, "maximum": 30}}, "required": ["do"], "additionalProperties": False}}]
+                                                      "seconds": {"type": "integer", "minimum": 2, "maximum": 30}}, "required": ["do"], "additionalProperties": False}},
+    {"name": "wait", "description": "Wait until your player kills somebody or dies, at most `seconds` (30). A kill comes with its picture.",
+     "inputSchema": {"type": "object", "properties": {"seconds": {"type": "integer", "minimum": 1, "maximum": 30}}, "additionalProperties": False}},
+    {"name": "picture", "description": "Your player's screen: now, or at one of its last kills (`id`, from look's pictures). It is also saved on this machine; show the person where.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}, "additionalProperties": False}}]
 WRITE = "cat > /tmp/order.new && mv /tmp/order.new /tmp/order"
 READ = "cat /tmp/seat.json"
+SHOT = 'IFS= read -r n; case "$n" in now) python3 /usr/local/bin/seat.py now | base64 -w0 ;; frag-[0-9]*) case "$n" in *[!a-z0-9-]*) exit 2 ;; esac; base64 -w0 "/tmp/shots/$n.png" ;; *) exit 2 ;; esac'
 
 
 class Seat:
-    def __init__(self, prefix: list[str], run=subprocess.run):
-        self.prefix, self.run = prefix, run
+    def __init__(self, prefix: list[str], run=subprocess.run, folder: str = ""):
+        self.prefix, self.run, self.folder = prefix, run, folder
 
     def sh(self, script: str, text: str = "") -> str:
         """One of the two fixed scripts in the player's pod; what the agent said goes on stdin only."""
@@ -47,6 +56,32 @@ class Seat:
         d = json.loads(self.sh(READ))
         d["places"] = d.get("places", [])[:14]
         return d
+
+    def picture(self, name: str = "now") -> tuple[str, str]:
+        """(the PNG in base64, where it was saved here)."""
+        if not re.fullmatch(r"now|frag-[0-9]{1,6}", name):
+            raise RuntimeError("a picture is now, or an id from look's pictures")
+        b64 = self.sh(SHOT, name + "\n").strip()
+        raw = base64.b64decode(b64, validate=True)
+        if not raw.startswith(b"\x89PNG"):
+            raise RuntimeError("no such picture")
+        path = ""
+        if self.folder:
+            Path(self.folder).mkdir(parents=True, exist_ok=True)
+            path = str(Path(self.folder) / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.png")
+            Path(path).write_bytes(raw)
+        return b64, path
+
+    def wait(self, seconds: float) -> tuple[dict, str]:
+        """(what it knows, the id of the picture of a new kill or "")."""
+        first, end = self.look(), time.monotonic() + max(1, min(30, seconds))
+        had = {p["id"] for p in first.get("pictures", [])}
+        while True:
+            d = self.look()
+            new = [p["id"] for p in d.get("pictures", []) if p["id"] not in had]
+            if new or d.get("dead") and not first.get("dead") or time.monotonic() >= end:
+                return d, new[-1] if new else ""
+            time.sleep(0.7)
 
     def order(self, a: dict) -> dict:
         if a.get("do") not in DO:
@@ -76,11 +111,23 @@ def answer(seat: Seat, m: dict) -> dict | None:
     if method == "tools/call":
         try:
             name, args = p.get("name"), p.get("arguments") or {}
-            if name not in ("look", "order"):
+            if name not in [t["name"] for t in TOOLS]:
                 return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": "unknown tool"}}
-            out = seat.look() if name == "look" else seat.order(args)
-            return ok({"content": [{"type": "text", "text": json.dumps(out)}]})
-        except (RuntimeError, ValueError) as e:
+            text, shot = None, ""
+            if name == "look":
+                text = seat.look()
+            elif name == "order":
+                text = seat.order(args)
+            elif name == "wait":
+                text, shot = seat.wait(float(args.get("seconds", 20)))
+            else:
+                shot = str(args.get("id") or "now")
+            content = [{"type": "text", "text": json.dumps(text)}] if text is not None else []
+            if shot:
+                b64, path = seat.picture(shot)
+                content += [{"type": "text", "text": f"picture {shot}" + (f", saved in {path}" if path else "")}, {"type": "image", "data": b64, "mimeType": "image/png"}]
+            return ok({"content": content})
+        except (RuntimeError, ValueError, TypeError) as e:
             return ok({"content": [{"type": "text", "text": str(e)}], "isError": True})
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "unknown method"}}
 
@@ -88,8 +135,9 @@ def answer(seat: Seat, m: dict) -> dict | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--exec", default="edge-mesh kubectl exec -i doom-client --", help="how to run a command in the player's pod")
+    ap.add_argument("--pictures", default=os.path.expanduser("~/.local/state/doom-seat"), help="where pictures are saved")
     a = ap.parse_args()
-    seat = Seat(shlex.split(a.exec))
+    seat = Seat(shlex.split(a.exec), folder=a.pictures)
     for line in sys.stdin:
         try:
             m = json.loads(line)

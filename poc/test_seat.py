@@ -12,6 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "doom")]
 import seat  # noqa: E402
+import seat_agent  # noqa: E402
 import seat_mcp  # noqa: E402
 
 
@@ -93,6 +94,20 @@ class Orders(unittest.TestCase):
         self.assertIsNone(self.s.tell(b, None, {}, 0, force=True)["foe_last_seen_s"], "after a death: nobody seen in this life")
 
 
+    def test_the_picture_of_a_kill_has_the_foe_in_it_and_only_the_last_ones_stay(self):
+        self.s.shots = str(self.d / "shots")
+        frame = lambda v: bytes([v]) * (320 * 200 * 3)  # noqa: E731
+        for v, foes in ((1, 0), (2, 1), (3, 0)):
+            self.s.look(frame(v), foes)
+        self.s.hear(["frag"])
+        got = (self.d / "shots" / "frag-1.png").read_bytes()
+        self.assertEqual(got, seat.png(frame(2)))
+        self.assertEqual(got[16:24], (640).to_bytes(4, "big") + (400).to_bytes(4, "big"))
+        for _ in range(9):
+            self.s.hear(["frag"])
+        self.assertEqual(len(list((self.d / "shots").iterdir())), seat.SHOTS)
+
+
 class Mcp(unittest.TestCase):
     def setUp(self):
         self.ran = []
@@ -101,7 +116,9 @@ class Mcp(unittest.TestCase):
             self.ran.append((argv, input))
             return types.SimpleNamespace(returncode=0, stdout='{"health": 100, "places": []}', stderr="")
         self.seat = seat_mcp.Seat(["pod"], run=run)
-        seat_mcp.time = types.SimpleNamespace(sleep=lambda s: None)
+        real = seat_mcp.time
+        self.addCleanup(setattr, seat_mcp, "time", real)
+        seat_mcp.time = types.SimpleNamespace(sleep=lambda s: None, monotonic=real.monotonic, strftime=real.strftime)
 
     def ask(self, method, **params):
         return seat_mcp.answer(self.seat, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -109,7 +126,7 @@ class Mcp(unittest.TestCase):
     def test_it_speaks_mcp(self):
         self.assertEqual(self.ask("initialize", protocolVersion="2025-06-18")["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(self.ask("initialize", protocolVersion="1999-01-01")["result"]["protocolVersion"], seat_mcp.VERSIONS[0])
-        self.assertEqual([t["name"] for t in self.ask("tools/list")["result"]["tools"]], ["look", "order"])
+        self.assertEqual([t["name"] for t in self.ask("tools/list")["result"]["tools"]], ["look", "order", "wait", "picture"])
         self.assertIsNone(seat_mcp.answer(self.seat, {"jsonrpc": "2.0", "method": "notifications/initialized"}))
         self.assertEqual(self.ask("resources/list")["error"]["code"], -32601)
         self.assertEqual(self.ask("tools/call", name="shell")["error"]["code"], -32602)
@@ -122,6 +139,21 @@ class Mcp(unittest.TestCase):
         self.assertTrue(self.ask("tools/call", name="order", arguments={"do": "quit"})["result"]["isError"])
         self.assertEqual(len(self.ran), 2, "an order that is not one: nothing is run")
 
+    def test_a_picture_is_one_of_its_own_and_nothing_else(self):
+        for bad in ("../../etc/passwd", "frag-", "frag-1/../x", "now;id"):
+            self.assertTrue(self.ask("tools/call", name="picture", arguments={"id": bad})["result"]["isError"], bad)
+        self.assertEqual(self.ran, [])
+
+    def test_a_kill_comes_with_its_picture(self):
+        import base64
+        says = [{"pictures": []}, {"pictures": []}, {"pictures": [{"id": "frag-1", "ago": 0.2}], "places": []}]
+        img = base64.b64encode(seat.png(bytes(320 * 200 * 3))).decode()
+        self.seat.run = lambda argv, input=None, **kw: types.SimpleNamespace(returncode=0, stderr="", stdout=img if argv[-1] == seat_mcp.SHOT else json.dumps(says.pop(0)))
+        self.seat.folder = tempfile.mkdtemp()
+        c = self.ask("tools/call", name="wait", arguments={"seconds": 5})["result"]["content"]
+        self.assertEqual([x["type"] for x in c], ["text", "text", "image"])
+        self.assertEqual(len(list(Path(self.seat.folder).glob("*frag-1.png"))), 1)
+
     def test_the_two_sides_have_the_same_orders(self):
         self.assertEqual(seat_mcp.DO, seat.DO)
 
@@ -129,6 +161,61 @@ class Mcp(unittest.TestCase):
         r = subprocess.run([sys.executable, str(HERE / "seat_mcp.py"), "--exec", "false"], input='x\n{"jsonrpc":"2.0","id":7,"method":"ping"}\n',
                            capture_output=True, text=True, timeout=20)
         self.assertEqual([json.loads(x).get("id") for x in r.stdout.splitlines()], [None, 7])
+
+
+class Agent(unittest.TestCase):
+    """seat_agent.py: what the person writes goes first; what happened is the game's word; the money has an end."""
+
+    def setUp(self):
+        self.said, self.shown, self.asked, self.orders, self.t = [], [], [], [], [0.0]
+        self.view = {"health": 100, "frags": 0, "dead": False, "order": None, "pictures": [], "places": []}
+        me = self
+
+        class S:
+            def look(self): return dict(me.view)
+            def order(self, a): me.orders.append(a)
+            def picture(self, n): return "QUJD", f"/x/{n}.png"
+
+        class M:
+            spent = 0.0
+            def ask(self, messages):
+                me.asked.append(messages[-1]["content"])
+                return dict(me.reply)
+        self.reply, self.model = {"do": "hunt", "seconds": 5}, M()
+        self.p = seat_agent.Player(S(), self.model, self.said.append, lambda *a: self.shown.append(a), max_usd=0.1, clock=lambda: self.t[0])
+
+    def test_what_the_person_writes_goes_to_the_model_and_its_answer_comes_back(self):
+        self.reply = {"do": "retreat", "seconds": 5, "say": "On my way\nto the medikit."}
+        self.view["order"] = {"do": "hunt"}
+        self.p.asked = 0.0
+        self.p.once([])
+        self.assertEqual(self.asked, [], "an order is in force and nobody wrote")
+        self.p.once(["get health"])
+        self.assertIn("person: get health", self.asked[0])
+        self.assertEqual(self.said, ["On my way to the medikit."])
+        self.assertEqual(self.orders, [{"do": "retreat", "seconds": 5}], "what it says is not part of the order")
+
+    def test_a_kill_is_told_by_the_game_with_its_picture_once(self):
+        self.p.once([])
+        self.view.update(frags=1, pictures=[{"id": "frag-1", "ago": 0.3}])
+        self.p.once([])
+        self.p.once([])
+        self.assertEqual([x[2] for x in self.shown], ["/x/frag-1.png"])
+        self.assertIn("1 in this match", self.shown[0][0])
+
+    def test_it_stops_asking_at_its_limit_and_says_so_once(self):
+        self.model.spent = 0.1
+        for _ in range(3):
+            self.t[0] += 10
+            self.p.once([])
+        self.assertEqual((self.asked, len(self.said)), ([], 1))
+        self.assertIn("my limit", self.said[0])
+
+    def test_a_key_is_never_asked_for_on_the_command_line(self):
+        env = {k: v for k, v in os.environ.items() if k != "OPENROUTER_API_KEY"}
+        r = subprocess.run([sys.executable, str(HERE / "seat_agent.py")], capture_output=True, text=True, env=env, timeout=20)
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn('"--key"', (HERE / "seat_agent.py").read_text())
 
 
 if __name__ == "__main__":

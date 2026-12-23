@@ -886,6 +886,7 @@ def main(argv: list[str] | None = None) -> int:
             where.put(game.where, time.monotonic())
             brain.at = game.where
             if seat is not None:
+                seat.look(frame, brain.sight[-1] if brain.sight else 0)
                 seat.hear(told["events"] if told else [])
                 o = seat.step(game.where, seen.last if seen is not None else None)
                 brain.told = o["do"] if o else None
