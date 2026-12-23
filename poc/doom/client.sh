@@ -11,7 +11,7 @@ fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=":${DISPLAY_NUM:-99}" SDL_AUDIODRIVER=dummy HOME=/tmp   # another number when clients share a network (doom/bench.py)
-mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
+mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/order /tmp/seat.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
 IP=$(getent ahostsv4 "$HOSTNAME_ARG" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOSTNAME_ARG"
 echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
 mkdir -p "$OUT/fb"   # #188: Xvfb keeps its picture in a file there, read by the brain as it is now
@@ -57,7 +57,7 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --skill "${SKILL:-hard}" --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS")"
+echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --skill "${SKILL:-hard}" ${SEAT:+--seat} --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done

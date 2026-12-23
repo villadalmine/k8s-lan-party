@@ -227,6 +227,7 @@ class Guide:
         self.still, self.still_at, self.avoid = None, 0.0, set()
         self.led_at, self.blocked = 0.0, False
         self.chasing = 0.0
+        self.order: tuple | None = None       # #210: what an agent told it: (go|hunt|hold|retreat, the item to go to)
         self.count = {"goals": 0, "reached": 0, "stuck": 0, "chases": 0}
 
     def reborn(self) -> None:
@@ -235,6 +236,14 @@ class Guide:
 
     def worth(self, k: int, seen: dict, now: float) -> float:
         gone = now - self.left.get(k, -1e9)
+        if self.order is not None:            # #210: an agent's order decides what is worth going to
+            do, to = self.order
+            if do == "go":
+                return 1.0 if k == to else 0.0
+            if do == "retreat":
+                return 1.0 if k < len(self.items) and self.items[k]["kind"] in ("health", "armour") and gone >= GONE else 0.0
+            if do == "hunt" and k < len(self.items):
+                return 0.0                    # the round of the posts, nothing on the way
         if k >= len(self.items):              # a post is always worth a little: the one not seen for longest
             return 0.01 + 0.6 * min(1.0, gone / GONE)
         if gone < GONE:

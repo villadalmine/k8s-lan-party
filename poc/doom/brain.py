@@ -58,6 +58,7 @@ except ImportError:   # pragma: no cover: an image without it plays without perc
     perception = None
 try:   # #189: the way to somewhere
     import routes
+    import seat as seats   # #210
 except ImportError:   # pragma: no cover
     routes = None
 try:   # #177: the map, to say which sector a position is in and where on its picture
@@ -239,6 +240,7 @@ class Brain:
         self.sight, self.error = [], 0.0       # the last looks, with a foe in sight or not; the aim's error now
         self.eyes, self.seen_things = None, []   # #134: the detector, and what it saw last
         self.guide, self.at = None, None   # #189: the way to somewhere (routes.Guide), and where it stands: (x, y, the heading)
+        self.told = None   # #210: what an agent's order says to do now (seat.py)
         self.has_team = team   # a side in a team match: without one client.sh binds no calls, and F9 and F10 are the game's own (its menus)
         self.profile, self.fps, self.rng = profile, fps, rng or random.Random()
         self.turn, turn_s, fwd_s = PATTERNS.get(pattern, PATTERNS["c"])
@@ -356,7 +358,7 @@ class Brain:
         elif hit and not low and self.hunts and self.tick - self.seen_at > MEMORY and self.guide is not None and self.at is not None:
             self.spin, hit = SPIN, False
         # the state: flee when hurt and in danger, fight a target, search a target just lost, explore otherwise
-        if low and (target or hit):
+        if low and (target or hit) and self.told != "hunt" or self.told == "retreat" and target:
             self.state = "flee"
         elif target:
             self.state = "fight"
@@ -425,9 +427,12 @@ class Brain:
         now = self.tick / self.fps
         if self.state == "search":
             self.count["searches"] += 1
-            if self.foe_at is not None and self.hunts:      # just lost: after it, once
+            if self.foe_at is not None and self.hunts and self.told in (None, "hunt"):      # just lost: after it, once
                 self.guide.chase(x, y, self.foe_at, now)
         self.foe_at = None
+        if self.told == "hold":               # #210: it stays, looking all around
+            self.tap = RIGHT, tap_degrees(15)
+            return {RIGHT}
         lead = self.guide.lead(x, y, seen, now)
         self.count.update(self.guide.count)   # for the host: /tmp/perception.json
         if lead is None:
@@ -818,6 +823,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--screen-file", default="")   # #188: Xvfb's own picture
     ap.add_argument("--where-file", default="/tmp/where.json")   # #177
     ap.add_argument("--game-log", default="/tmp/.odamex/odamex.log")
+    ap.add_argument("--seat", action="store_true")   # #210: an agent gives it orders (/tmp/order) and is told what it sees (/tmp/seat.json)
     ap.add_argument("--trace", default="")   # #188: a line of JSON per decision, to study a match against the other robot's own trace
     a = ap.parse_args(argv)
     trace = open(a.trace, "w", buffering=1) if a.trace else None
@@ -845,16 +851,20 @@ def main(argv: list[str] | None = None) -> int:
     game, where = GameLog(a.game_log, a.name), Where(a.wad, a.where_file)
     if a.profile in STATES and where.map is not None and routes is not None:
         brain.guide = routes.Guide(routes.Grid(where.map), brain.rng, share=sum(a.name.encode()) % 2 if a.team else None)   # robot-a and robot-b differ
+    seat = seats.Seat(brain.guide) if a.seat and brain.guide is not None else None
+    if a.seat and seat is None:
+        print("brain: no seat: the map or the profile gives no way to follow an order", file=sys.stderr, flush=True)
+        return 2
     try:
         while not over(time.monotonic() - end, a.drive_file, alive=link.alive(time.monotonic())):
-            frame = None
+            frame = told = None
             if screen is not None:
                 time.sleep(max(0.0, looked + 1 / a.fps - time.monotonic()))   # one decision every 1/fps s, however long the last one took
                 looked = time.monotonic()
                 try:
                     frame = screen.frame()
                     frames += 1
-                    seen.frame(frame, brain.count)
+                    told = seen.frame(frame, brain.count)
                 except OSError:                   # the screen is gone: the rest of the session is the pattern
                     screen = None
             elif grab is not None:
@@ -867,7 +877,7 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                     frames += 1
                     if seen is not None:
-                        seen.frame(frame, brain.count)
+                        told = seen.frame(frame, brain.count)
             else:
                 time.sleep(1 / a.fps)
             calls = game.read()
@@ -875,7 +885,13 @@ def main(argv: list[str] | None = None) -> int:
                 brain.hear(calls)
             where.put(game.where, time.monotonic())
             brain.at = game.where
+            if seat is not None:
+                seat.hear(told["events"] if told else [])
+                o = seat.step(game.where, seen.last if seen is not None else None)
+                brain.told = o["do"] if o else None
             new = brain.decide(frame, seen.last if seen is not None else None)
+            if seat is not None:
+                seat.tell(brain, game.where, seen.last if seen is not None else None, len([1 for s in brain.sight[-1:] if s]))
             held = driven(a.drive_file)
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
                 new, ticks_driven = held, ticks_driven + 1
