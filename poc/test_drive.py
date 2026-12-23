@@ -141,6 +141,14 @@ class LongPull(unittest.TestCase):
         d.hold(tok, "1.1.1.1", ["up"])                              # the same set again: no change, no wake
         self.assertEqual(d.state(True, with_version=True)[1], out["v"])
 
+    def test_a_robot_just_taken_wakes_the_host_before_any_key(self):
+        d = drivemod.Drive()
+        _, v = d.state(True, with_version=True)
+        d.claim("9.9.9.9", "robot-a", True)
+        robots, now = d.state(True, with_version=True)
+        self.assertGreater(now, v, "the host's held pull comes back at the claim, not up to 8 s later")
+        self.assertEqual(robots["robot-a"]["hold"], [])
+
 
 class DrivePage(unittest.TestCase):
     def setUp(self):

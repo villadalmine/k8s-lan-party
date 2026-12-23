@@ -37,12 +37,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 DRIVE_KEYS = ("up", "down", "left", "right", "fire", "use", "strafe-left", "strafe-right")   # drive.py's list, checked again here (#122)
 DRIVE_ROBOTS = {"robot-a": "doom-bot-a", "robot-b": "doom-bot-b"}
-DRIVE_REFRESH = 0.5     # a held set is written again this often: the robot lets go of keys older than 1.5 s
+DRIVE_REFRESH = 0.5     # a driven robot's set, empty too, is written again this often: older than 1.5 s, the robot plays on its own
 DRIVE_PULL = 0.5        # a page that does not hold the pull (no `version` in its answer) is asked at most this often
 DRIVE_WAIT_IDLE = 8.0   # #172: the page holds the pull open until the keys change, or this long (under Caddy's 15 s answer timeout)
 DRIVE_GAP = 0.3         # #172: at least this between two pulls even from a holding page (its limit: 4 pulls a second)
 DRIVE_WAIT_HELD = 0.5   # while keys are held the pull comes back this often anyway: the robot's file is refreshed (fresh = 1.5 s)
-DRIVE_WAIT_DRIVEN = 1.0  # #177: driven with no key held: the driver's map still follows the robot
+DRIVE_WAIT_DRIVEN = 0.5  # driven with no key held: the empty set is written again as often, so the robot waits for its driver (and #177: the map)
 DRIVE_CHECK = 2.0       # while someone drives, panic and the house's state are read this often (not every --check)
 LIVE_OFF = "live.off"   # the live switch, in the state directory (not under house/: it outlives `house down`)
 REFUSED = 4
@@ -350,7 +350,7 @@ class Streamer:
                         self.hand(robot, [])
                     self.driven.pop(robot, None)
                     continue
-                if had is None or had[0] != keys or (keys and now - had[1] >= DRIVE_REFRESH):
+                if had is None or had[0] != keys or now - had[1] >= DRIVE_REFRESH:   # an empty set too: taken, it stands still
                     if self.hand(robot, list(keys)):
                         self.driven[robot] = (keys, now)
 

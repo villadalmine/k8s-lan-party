@@ -155,7 +155,7 @@
       const n = await post("/api/v1/live/drive/renew", {});
       if (n.status === 200) mine = n.body.session;
     }
-    if (r.status === 200) { mine = r.body.session; place(); dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. Keys: ${k.join(" ") || "none"}`; }
+    if (r.status === 200) { mine = r.body.session; place(); dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. Keys: ${k.join(" ") || "none (it stands still and waits for you; if it died, press Use)"}`; }
   }
   function ended(why) {
     mine = null; place(); held.clear(); alt = false; clearInterval(repeat); repeat = null;
@@ -187,7 +187,7 @@
       const r = await post("/api/v1/live/drive", { robot, challenge: c.challenge, nonce });
       if (r.status !== 201) return ended((r.body && r.body.message) || "The page did not give you the robot.");
       mine = r.body.session; renewAt = Date.now() + 60000; lastSent = "";
-      dstate.textContent = `You drive ${mine.robot}. Click here first if your keys do nothing.`; dstate.className = "onair on";
+      dstate.textContent = `You drive ${mine.robot}: it stands still until you press a key. Click here first if your keys do nothing.`; dstate.className = "onair on";
       startPad();
     } catch (_) { ended("The page did not answer; try again."); }
   }

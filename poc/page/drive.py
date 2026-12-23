@@ -109,6 +109,7 @@ class Drive:
             self.sessions[_h(token)] = {"robot": robot, "origin": origin, "started": now, "until": now + self.cfg["drive_lease_seconds"],
                                         "last_key": now, "hold": [], "held_at": 0.0, "inputs": []}
             self.claims[origin] = mine + [now]
+            self._bump()   # the host hears of a taken robot now, not at the first key: until then it would play on by itself
             return token, self._status(self.sessions[_h(token)], now)
 
     def _session(self, token, origin: str, now: float) -> dict:

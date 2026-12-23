@@ -288,6 +288,17 @@ class Drive(Base):
         self.assertEqual(self.handed[-1][0], "robot-a")
         self.assertNotIn("Return", self.handed[-1][1] if self.handed[-1][1] else [], "a key not in the list never reaches a robot")
 
+    def test_a_taken_robot_with_no_key_is_told_so_again_and_a_free_one_is_not(self):
+        s = self.drv([(200, {"robots": {"robot-b": {"hold": [], "left": 100}}})] * 5)
+        for _ in range(5):
+            s.drive_step(True)
+            self.t[0] += 0.6
+        self.assertEqual(self.handed, [("robot-b", [])] * 5, "between two keys the robot's file stays fresh: it waits for its driver")
+        s.drive_step(True)   # nobody drives now: nothing more is written, and 1.5 s later the robot plays on its own
+        self.t[0] += 0.6
+        s.drive_step(True)
+        self.assertEqual(len(self.handed), 5)
+
     def test_lv19_closed_lets_go_at_once_and_then_stops_asking(self):
         s = self.drv([(200, {"robots": {"robot-b": {"hold": ["left"], "left": 100}}})])
         s.drive_step(True)
