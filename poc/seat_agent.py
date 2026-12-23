@@ -2,7 +2,7 @@
 """An agent that plays and talks with its person (#210): write to it in the terminal while it plays, and it answers, obeys and shows its kills.
 
     export OPENROUTER_API_KEY=...        never on the command line; --key-file reads it from a file
-    seat_agent.py --exec "edge-mesh kubectl exec -i doom-client --" [--model tencent/hy4-flash] [--url https://openrouter.ai/api/v1]
+    seat_agent.py [--web] --exec "edge-mesh kubectl exec -i doom-client --" [--model tencent/hy4-flash] [--url https://openrouter.ai/api/v1]
 
     you> play safe and tell me when you find a plasma rifle
     /photo a picture now    /cost what it spent    /quit leave the seat (the player plays on by itself)
@@ -27,11 +27,12 @@ from pathlib import Path
 
 import seat_mcp
 import seat_talk
+import seat_web
 
 EVERY = 4.0       # s between two questions to the model when nothing happens
 SYSTEM = (seat_mcp.HOW + " You play for a person, who writes to you while you play: follow what they ask (it stays in force until they change it), and win. You need "
           "health and a good weapon; time standing still is lost. Always answer with the tool `play`. Fill `say` only when the person just wrote or something they asked "
-          "to be told happened: one or two short sentences, in their language, true to what your player knows; otherwise leave it out.")
+          "to be told happened: one or two short sentences, in their language, true to what your player knows; otherwise leave it out. You know your own frags only: never say anybody else's score, or who is winning.")
 PLAY = [{"type": "function", "function": {"name": "play", "description": seat_mcp.TOOLS[1]["description"], "parameters": {
     "type": "object", "required": ["do", "seconds"], "properties": {**seat_mcp.TOOLS[1]["inputSchema"]["properties"],
                                                                     "say": {"type": "string", "description": "to your person, only when there is something to say"}}}}}]
@@ -154,6 +155,7 @@ def main() -> int:
     ap.add_argument("--model", default="tencent/hy4-flash")
     ap.add_argument("--url", default="https://openrouter.ai/api/v1")
     ap.add_argument("--key-file", type=Path)
+    ap.add_argument("--web", action="store_true", help="also a page on this machine: the screen as it moves, and the talk; it opens in the browser")
     ap.add_argument("--max-usd", type=float, default=0.25)
     ap.add_argument("--pictures", default=os.path.expanduser(seat_talk.FOLDER))
     a = ap.parse_args()
@@ -181,6 +183,10 @@ def main() -> int:
             lines.put(line.strip())
         lines.put("/quit")
     threading.Thread(target=read, daemon=True).start()
+    if a.web:
+        link = seat_web.serve(shlex.split(a.exec), talk)
+        print(f"The match in your browser: {link}", flush=True)
+        seat_web.browse(link)
     tell(f"I play with {a.model}. Write to me; /photo, /cost, /quit.")
     try:
         while True:

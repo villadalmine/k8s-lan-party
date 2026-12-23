@@ -15,6 +15,8 @@ import seat  # noqa: E402
 os.environ["LC_ALL"] = "C"   # the words of the tests, whatever the machine speaks
 import seat_agent  # noqa: E402
 import seat_mcp  # noqa: E402
+import seat_talk  # noqa: E402
+import seat_web  # noqa: E402
 
 
 class Guide:
@@ -229,6 +231,46 @@ class Agent(unittest.TestCase):
         r = subprocess.run([sys.executable, str(HERE / "seat_agent.py")], capture_output=True, text=True, env=env, timeout=20)
         self.assertEqual(r.returncode, 2)
         self.assertNotIn('"--key"', (HERE / "seat_agent.py").read_text())
+
+
+class Web(unittest.TestCase):
+    """seat_web.py: the page on this machine, behind the token of its link."""
+
+    def ask(self, method, path, body=None, token=None, host=None):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request(method, path, body, {"Authorization": "Bearer " + (token or self.token), **({"Host": host} if host else {})})
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.talk = seat_talk.Talk(self.d)
+        self.talk.start()
+        fake = "import struct,sys,select\nwhile not select.select([sys.stdin],[],[],0.05)[0]: sys.stdout.buffer.write(struct.pack('>I',3)+b'PNG'); sys.stdout.flush()"
+        link = seat_web.serve([sys.executable, "-c", fake], self.talk)
+        self.port, self.token = int(link.split(":")[2].split("/")[0]), link.split("#")[1]
+
+    def test_it_shows_the_screen_and_takes_a_line(self):
+        import time
+        for _ in range(60):
+            got = self.ask("GET", "/screen")
+            if got[0] == 200:
+                break
+            time.sleep(0.1)
+        self.assertEqual(got, (200, b"PNG"))
+        self.assertEqual(self.ask("POST", "/talk", '{"text": "hunt"}')[0], 202)
+        self.assertEqual(self.talk.inbox(), ["hunt"])
+        for bad in ("x", "[]", '{"text": 5}', '{"text": " "}'):
+            self.assertEqual(self.ask("POST", "/talk", bad)[0], 400, bad)
+        self.assertEqual(self.ask("GET", "/picture/talk.jsonl")[0], 404)
+
+    def test_nobody_without_the_link_nor_through_another_name(self):
+        self.assertEqual(self.ask("GET", "/")[0], 200)
+        for method, path in (("GET", "/screen"), ("GET", "/talk"), ("POST", "/talk")):
+            self.assertEqual(self.ask(method, path, token="x")[0], 401, path)
+        self.assertEqual(self.ask("GET", "/talk", host="evil.example")[0], 403)
+        self.assertNotIn(self.token.encode(), self.ask("GET", "/")[1])
 
 
 if __name__ == "__main__":

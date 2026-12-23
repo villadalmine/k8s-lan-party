@@ -188,6 +188,14 @@ class Seat:
 
 if __name__ == "__main__":
     import brain
-    if sys.argv[1:] != ["now"]:
-        sys.exit("seat.py now    a PNG of the player's screen on stdout")
-    sys.stdout.buffer.write(png(brain.Screen(os.environ.get("OUT", "/tmp/doom") + "/fb/Xvfb_screen0").frame()))
+    if sys.argv[1:] not in (["now"], ["stream"]):
+        sys.exit("seat.py now       a PNG of the player's screen on stdout\nseat.py stream    8 a second, each after its length (4 bytes), until stdin ends")
+    screen = brain.Screen(os.environ.get("OUT", "/tmp/doom") + "/fb/Xvfb_screen0")
+    if sys.argv[1] == "now":
+        sys.stdout.buffer.write(png(screen.frame()))
+        sys.exit(0)
+    import select
+    while not select.select([sys.stdin], [], [], 0.125)[0]:   # whoever watches went away: stdin ends, and so does this
+        shot = png(screen.frame(), times=1)
+        sys.stdout.buffer.write(struct.pack(">I", len(shot)) + shot)
+        sys.stdout.buffer.flush()
