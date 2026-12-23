@@ -1,0 +1,97 @@
+{
+ "version": "v0.16.0-poc",
+ "date": "2026-12-23",
+ "title": "new eyes: a small neural network finds players, items and doors on the robot's own screen",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.16.0-poc",
+ "summary": "v0.16.0-poc gives a house robot new eyes. Until now a robot found a foe by its colour, and its own game painted foes for it. Now a small neural network of 670 KB, on the robot's own CPU and with no GPU, finds a player, a body, a weapon, an item or a door on the same screen a person would see, whatever colour each player wears. Nobody labelled its pictures by hand: recorded matches were played twice, once as they were and once with each kind of thing in a flat colour, which says what is where. With the same rules behind both, the robot with the new eyes beats the one without by 4.1 points a match (give or take 2.5, 24 matches), for about 40 % more CPU. It is still a small one: on a map it never saw it finds 6 of 10 players. All of it was measured between robots, never against people. The release before, v0.15.0-poc, made them a real rival; every release has its own page below. What follows is a real poc-doom run of this release.",
+ "issues": [
+  134
+ ],
+ "story": {
+  "player": {
+   "title": "The players, and anyone on the live page",
+   "steps": [
+    "On /live robot-b now plays with the new eyes, on hard; robot-a stays on tactical, on normal. Both look at the screen you see on the page and at nothing else.",
+    "A visitor drives a robot as before: from the page to the robot's pod a key takes 23 ms in this run (median of six)."
+   ]
+  },
+  "host": {
+   "title": "The host: one command for the new eyes",
+   "steps": [
+    "mesh host bot-profile robot-b detector: only robot-b starts again.",
+    "First it looks at 36 pictures of matches it never learned from: right 83 % of the times it says there is a player, and it finds 66 % of them, in 7 ms of CPU a picture.",
+    "Then 5 minutes of match, by the server's own count: 7 frags and 3 deaths, with 258m of CPU for the whole pod, the game included."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "The players' screens",
+   "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+  },
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's screen",
+   "caption": "the same run from the host's machine; its new chapter is robot-b with the detector."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "carmack's screen during the match",
+   "alt": "A first-person view of a small FreeDM deathmatch map: grey halls, a pool of blue water and shells on the floor, with Doom's health, ammo and frag counters below.",
+   "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "Eyes that learned",
+   "what": "detector.py runs a network of about 167,000 parameters with ONNX Runtime on one CPU thread. On MAP15 it is right 73 % of the times it says there is a player and finds 65 % of them, 74 % of those near enough to fight; on a map it never saw, 61 % and 59 % (#134).",
+   "why": "Finding a thing by its colour works until the colour changes. A small model that runs where the robot runs needs no GPU and no service.",
+   "command": "mesh host bot-profile robot-b detector\nmesh host bots",
+   "issues": [
+    134
+   ]
+  },
+  {
+   "name": "Labels nobody drew",
+   "what": "The robots' own demos are played twice: as they were, and with a WAD where each kind of thing has one flat colour. The second says what is where in the first. dataset.sh makes the pictures and train.py trains on a CPU, so anybody can do it again from nothing (#134).",
+   "why": "Labelling is what makes a model expensive. A simulator that can paint the answer gives it for free: the same is done for robots and cars.",
+   "command": "poc/doom/detector/dataset.sh\npoc/doom/detector/train.py",
+   "issues": [
+    134
+   ]
+  },
+  {
+   "name": "It stayed because it plays better",
+   "what": "24 matches of 3 minutes against tactical: 15.5 to 11.4 points, 19 won. The first 12 alone showed nothing for certain, so 12 more were played and all 24 count. That is why robot-b plays it by default (#134).",
+   "why": "A model that sees well is not yet a robot that plays well: only the match says so.",
+   "command": "python3 poc/doom/bench.py detector tactical",
+   "issues": [
+    134
+   ]
+  },
+  {
+   "name": "Said plainly",
+   "what": "Only the player's box is used so far: items are still found by the map, not by sight. Doors and far weapons are found about half the time. The score from which it believes itself was chosen on the same matches it is measured on. And nobody has measured these robots against a person yet (#198).",
+   "why": "What a model cannot do is part of what it is.",
+   "command": "poc-doom DM53",
+   "issues": [
+    134,
+    198
+   ]
+  },
+  {
+   "name": "A model you can check",
+   "what": "The model travels with a card: its SHA-256, its classes and what it was measured on. If the file is missing or differs, the brain stops and says why; it never plays blind under the detector's name (#134).",
+   "why": "A model is an artifact like an image: know which one you run.",
+   "command": "cat poc/doom/detector/detector.json",
+   "issues": [
+    134
+   ]
+  }
+ ]
+}

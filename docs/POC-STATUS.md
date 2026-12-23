@@ -421,3 +421,4 @@ commit that was merged. The pull request of each has the full evidence, its gaps
 | :--- | :--- | :--- |
 | v0.14.0-poc | `poc-host`, `poc-join`, `poc-revoke`, `poc-admission`, `poc-admission-auto`, `poc-console`, `poc-party`, `poc-page`, `poc-lighthouse`, `poc-nat`: PASS; `poc-golden` and `poc-player` not run ([#193](https://github.com/villadalmine/k8s-lan-party/pull/193)) | 51 of 51 |
 | v0.15.0-poc | the same ten suites: PASS (`poc-console` in its second run: K01 got no answer where it asks for a refusal, while the lab's host stalled); `poc-golden` and `poc-player` not run ([#197](https://github.com/villadalmine/k8s-lan-party/pull/197)) | 52 of 52 |
+| v0.16.0-poc | none of the others: `poc/mesh` did not change ([#200](https://github.com/villadalmine/k8s-lan-party/pull/200)) | 53 of 53 |

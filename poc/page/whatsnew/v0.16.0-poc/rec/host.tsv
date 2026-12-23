@@ -1,0 +1,1381 @@
+0.000	note	three friends ask for a place; one tick of the host admits all three
+0.042	cmd	mesh host auto --once
+2.477	out	burned 0
+11.182	out	issued romero
+11.182	out	bundle: bundles/romero  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)
+11.182	out	namespace: play-romero  (the bundle's kubeconfig works there only, until 4500s from now)
+15.895	out	issued carmack
+15.895	out	bundle: bundles/carmack  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)
+15.895	out	namespace: play-carmack  (the bundle's kubeconfig works there only, until 4500s from now)
+20.598	out	issued petersen
+20.598	out	bundle: bundles/petersen  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)
+20.598	out	namespace: play-petersen  (the bundle's kubeconfig works there only, until 4500s from now)
+20.656	out	tick: auto on | expelled 0 | approved 3 | slots 3/3 used | 0 in the list (0 eligible now)
+470.475	note	the host's tick: both consents, both namespaces live, so it opens the party
+470.985	cmd	mesh host auto --once
+475.051	out	burned 0
+475.096	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+480.990	out	party: carmack -> romero: active: ports 10666/UDP
+480.990	out	party: romero -> carmack: active: ports 10666/UDP
+481.585	cmd	mesh host party
+483.188	out	PLAYER               PEER                 STATUS
+483.188	out	carmack              romero               active: ports 10666/UDP
+483.188	out	romero               carmack              active: ports 10666/UDP
+563.026	note	a second party, romero and petersen: another pair, another policy
+564.176	cmd	mesh host auto --once
+568.317	out	burned 0
+568.366	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+571.747	out	party: petersen -> romero: active: ports 10666/UDP
+571.747	out	party: romero -> petersen: active: ports 10666/UDP
+572.093	cmd	mesh host party
+573.798	out	PLAYER               PEER                 STATUS
+573.798	out	carmack              romero               active: ports 10666/UDP
+573.798	out	petersen             romero               active: ports 10666/UDP
+573.798	out	romero               carmack              active: ports 10666/UDP
+573.798	out	romero               petersen             active: ports 10666/UDP
+717.130	note	romero's server is the witness: who connected, joined and left, and when, with frags and deaths
+717.172	cmd	kubectl exec -n play-romero doom-server -- grep -E 'Masters|MAP15|connected|joined|disconnected' /tmp/server.log
+717.576	out	[23:13:17] Masters will not be contacted because sv_usemasters is 0
+717.576	out	[23:13:17] --- MAP15: "Shallow Complex" ---
+717.576	out	[23:15:13] romero has connected.
+717.576	out	[23:15:15] romero joined the game.
+717.576	out	[23:15:25] carmack has connected.
+717.576	out	[23:15:27] carmack joined the game.
+717.576	out	[23:15:37] watch-carmack has connected.
+717.576	out	[23:17:11] petersen has connected.
+717.576	out	[23:17:13] petersen joined the game.
+717.576	out	[23:17:57] petersen disconnected. (0 FRAGS, 2 DEATHS)
+717.576	out	[23:18:01] carmack disconnected. (2 FRAGS, 1 DEATHS)
+717.576	out	[23:18:48] romero disconnected. (0 FRAGS, 1 DEATHS)
+720.292	cmd	mesh host auto --once
+724.073	out	burned 0
+724.137	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+727.427	out	party: romero -> carmack: closed: carmack left the party
+754.191	cmd	mesh host party reconcile
+755.844	out	party: unchanged
+872.850	note	the host's own machine joins (trust own, not the control plane): the host can now have a watcher, watch-host
+872.899	cmd	mesh host watch init
+874.221	out	watcher: namespace watch-host ready; its pods run on: hostpc
+938.599	note	the host asks romero to let it watch: its half of a party, like any player's invite
+938.649	cmd	mesh host watch invite romero
+939.461	out	watcher: asked romero; the party opens when romero runs: edge-mesh party accept watch-host
+941.411	out	party: watch-host -> romero: waiting for romero to accept
+948.266	cmd	mesh host auto --once
+953.696	out	burned 1
+953.852	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+957.434	out	party: romero -> watch-host: active: ports 10666/UDP
+957.434	out	party: watch-host -> romero: active: ports 10666/UDP
+988.838	cmd	mesh host watch start romero
+991.402	out	watcher: spectator of romero's game, following romero (pod doom-watch-romero in watch-host; frames: mesh host watch frame romero)
+998.428	note	romero's server names the host's spectator: nobody is watched without a line saying who came in
+998.477	cmd	kubectl exec -n play-romero doom-server -- grep 'watch-host has connected' /tmp/server.log
+998.875	out	[23:23:29] watch-host has connected.
+1008.360	note	the host's frames come through the API server to its own pod: nothing new listens, the mesh carries no frame for the host
+1036.938	note	the host's views have a cap: watch-host's quota. Lowered to what runs now, one more spectator is refused by the API server
+1110.155	cmd	mesh host watch leave romero
+1110.894	out	watcher: left romero
+1114.692	out	party: romero -> watch-host: closed: watch-host left the party
+1114.894	cmd	mesh host watch stop romero
+1115.358	out	watcher: stopped the spectator of romero
+1164.030	note	the host renews a machine's mesh certificate in place: the same key signed again for a later end, installed and checked there
+1165.033	cmd	mesh host renew hostpc --for 6h --push
+1165.034	out	renewed hostpc: 2026-12-23T01:19:33Z -> 2026-12-23T05:26:17Z
+1165.034	out	renew: Nebula took the new certificate and reaches the lighthouse; the old one is in /etc/nebula/host.crt.prev
+1180.471	note	a pool place is not renewed: its certificate ends with its lease
+1180.711	cmd	mesh host renew romero
+1180.711	out	renew: romero has a pool place: its certificate ends with its lease, which a renewal does not extend
+1182.016	note	a certificate that is not this machine's (carmack's, another key) is refused by Nebula, and the old one comes back
+1182.258	cmd	on hostpc: sudo edge-mesh renew <carmack's certificate>
+1182.258	out	edge-mesh renew: Nebula did not take the new certificate (time=2026-12-22T23:26:35.638Z level=ERROR msg="Could not load client cert" error="private key is not a pair with public key in nebula cert"): the old certificate is back
+1233.252	cmd	kubectl exec -n play-romero doom-server -- grep 'petersen joined the game' /tmp/server.log
+1233.977	out	[23:17:13] petersen joined the game.
+1233.977	out	[23:27:25] petersen joined the game.
+1250.659	cmd	mesh host game stop romero
+1251.638	out	game: romero's server stopped
+1283.182	cmd	mesh host game start romero
+1284.947	out	game: romero's server starting (pod doom-server, Service doom 10666/UDP in play-romero; the image must be on romero's node)
+1287.753	note	the house match: the host's own Doom game on its own machine, two robots in it, and a spectator for each. This is what the live page shows
+1287.801	cmd	mesh host house init
+1289.201	out	house: namespace house ready (closed: nobody is offered a party yet); its pods run on: hostpc
+1290.061	cmd	mesh host house start
+1292.101	out	house: its quota (3000m of CPU, 2560 MiB) is more than the machine it runs on can give (hostpc: 2000m, 2830 MiB allocatable). It runs while the pods use less than their limits; if the match stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has what each pod uses)
+1296.985	out	house: the match runs (server, robots robot-a and robot-b, the spectators doom-watch-house following robot-a and doom-watch-house-b following robot-b; frames: mesh host house frame [b])
+1450.902	cmd	mesh host house status
+1451.460	out	house: closed
+1451.714	out	  doom-bot-a Running hostpc
+1451.714	out	  doom-bot-b Running hostpc
+1451.714	out	  doom-server Running hostpc
+1451.714	out	  doom-watch-house Running hostpc
+1451.714	out	  doom-watch-house-b Running hostpc
+1456.418	out	PLAYER               PEER                 STATUS
+1456.479	note	the robots' brains: robot-a looks at its own screen (reflex), robot-b plays the old pattern; 300 s of the match, each robot's CPU measured
+1762.340	cmd	kubectl exec -n house doom-bot-a|b -- cat /sys/fs/cgroup/cpu.stat   (twice, 300 s apart; frags from the server's obituaries)
+1762.340	out	brains over 300 s: robot-a (reflex) 1 frags, CPU 201m, throttled 3.3% of the time; robot-b (pattern) 2 frags, CPU 157m, throttled 0.7%
+1762.340	out	frags are data, not a condition (DESIGN.md: robots may or may not meet); the CPU numbers go to docs/CAPACITY.md (#143)
+1762.393	note	the host changes robot-b's brain with one verb (poc/brains.yaml's profiles): only robot-b starts again, now reading its own screen
+1805.197	cmd	mesh host bot-profile robot-b reflex
+1805.197	out	brains: robot-b plays reflex from its next start
+1805.197	out	bots: robot-b starts again with reflex (only doom-bot-b)
+1808.521	cmd	mesh host bots
+1808.521	out	ROBOT     PROFILE         LEVEL POD      RUNS             NOW F/D   LOG F/D  FROM
+1808.521	out	robot-a   tactical:normal 3     running  reflex               0/4       2/7  brains.yaml
+1808.521	out	robot-b   reflex          1     running  reflex               1/4       3/4  the host's choice
+1809.457	note	the map as a graph, read from the WAD inside the robot's own pod: items, doors, which sectors a player can cross, A* paths
+1811.445	cmd	kubectl exec -n house doom-bot-a -- wadmap.py summary
+1811.445	out	MAP15: 98 sectors, 469 lines, 40 things, 1 door(s), 234 graph edges
+1811.445	out	  ammo 12, armour 1, health 4, start 12, weapon 11
+1811.445	out	  weapons: chaingun, chainsaw, rocket launcher, shotgun, super shotgun
+1811.445	out	  deathmatch starts: 8, reachable from the first: 8
+1813.967	cmd	kubectl exec -n house doom-bot-a -- wadmap.py path --from 1224,264 --to 96,480   (a start to the rocket launcher)
+1813.967	out	18 sectors: 26 -> 25 -> 11 -> 38 -> 19 -> 42 -> 28 -> 21 -> 22 -> 10 -> 23 -> 6 -> 90 -> 89 -> 7 -> 32 -> 31 -> 34
+1814.019	note	what robot-a sees on its own status bar, read inside its pod with the WAD's own font: health, ammo, armour, frags, the events
+1816.270	cmd	kubectl exec -n house doom-bot-a -- perception.py frame   (one frame of its own screen, read)
+1816.270	out	{"ammo": 40, "armour": 0, "bullets": 100, "bullets_max": 200, "cells": 0, "cells_max": 300, "cpu_ms": 26.6, "dead": false, "frags": 0, "health": 100, "red": 5.5, "rockets": 0, "rockets_max": 50, "shells": 40, "shells_max": 50, "statusbar": true, "weapon": "shotgun"}
+1816.952	cmd	the brain's own latest reading, /tmp/perception.json in robot-a's pod (written once a second)
+1816.952	out	{"ammo": 40, "armour": 0, "at": 1797982629.7, "brain": {"aims": 53, "calls": 0, "flees": 0, "follows": 0, "heard": 0, "held": 0, "hits": 3, "searches": 0, "spared": 0, "switches": 0, "walls": 52}, "bullets": 100, "bullets_max": 200, "cells": 0, "cells_max": 300, "counts": {"deaths": 1, "frags": 2, "hits": 0, "pickups": 14, "reads": 373, "self-kills": 2}, "dead": false, "events": [], "frags": 0, "health": 100, "red": 6.6, "rockets": 0, "rockets_max": 50, "shells": 40, "shells_max": 50, "statusbar": true, "weapon": "shotgun", "age": 0.6}
+1817.034	note	robot-b's brain becomes tactical: it reads its status bar, fights, searches, flees, and never fires a rocket at a wall; 5 minutes against reflex
+1858.767	cmd	mesh host bot-profile robot-b tactical
+1858.767	out	brains: robot-b plays tactical from its next start
+1858.767	out	bots: robot-b starts again with tactical (only doom-bot-b)
+2168.557	cmd	tactical against reflex, judged by the server's own obituaries (never an input to a brain)
+2168.557	out	the server calls them robot-a,robot-a and robot-b3,robot-b3 (at the start, at the end)
+2168.557	out	over 5 minutes, the server's own obituaries: robot-a (reflex) 2 frags, 7 deaths, 3 rocket suicides; robot-b (tactical) 4 frags, 2 deaths, 0 rocket suicides
+2168.557	out	robot-b's own perception (its status bar): {'deaths': 1, 'frags': 4, 'hits': 0, 'pickups': 3, 'reads': 297, 'self-kills': 0}; its brain: {'aims': 55, 'calls': 0, 'chases': 14, 'flees': 0, 'follows': 0, 'goals': 87, 'heard': 0, 'held': 0, 'hits': 0, 'reached': 70, 'searches': 108, 'spared': 0, 'stuck': 5, 'switches': 1, 'walls': 1}
+2168.557	out	tactical plays: 55 aims, 108 searches, 1 walls
+2168.557	out	tactical goes for things by the map: 87 goals, 70 reached, 14 chases, stuck 5 times
+2169.924	note	the streamer pushes the house's frames to the public page; the page keeps the last one, in memory, and anyone can watch
+2169.977	cmd	mesh host live start --url https://<the public page>
+2172.086	out	live: the streamer started (log house/streamer.log)
+2176.420	note	the host opens the house: every player is offered a party with it, and told it is broadcast
+2176.460	cmd	mesh host house open
+2182.402	out	party: house -> carmack: offered (the house match is broadcast, under a nickname: carmack accepts with: edge-mesh party accept house --nick <nickname>)
+2182.402	out	party: house -> petersen: offered (the house match is broadcast, under a nickname: petersen accepts with: edge-mesh party accept house --nick <nickname>)
+2182.402	out	party: house -> romero: offered (the house match is broadcast, under a nickname: romero accepts with: edge-mesh party accept house --nick <nickname>)
+2188.332	out	house: open - every player is offered a party with the house (broadcast on the live page); each accepts with: edge-mesh party accept house --nick <nickname> (shown under it on /live, never their player name)
+2502.160	cmd	mesh host auto --once
+2507.337	out	burned 0
+2507.395	out	tick: auto on | expelled 0 | approved 0 | slots 3/3 used | 0 in the list (0 eligible now)
+2514.812	out	party: carmack -> house: closed: you played in the house match as eagle-eye2, not as your nickname rocket; accept again to play
+2514.812	out	party: house -> carmack: waiting for carmack to accept
+2521.315	out	house: rocket left the house match: its view is off
+2537.131	cmd	kubectl get pods -n house
+2537.410	out	NAME                 READY   STATUS    RESTARTS   AGE
+2537.410	out	doom-bot-a           1/1     Running   0          18m
+2537.410	out	doom-bot-b           1/1     Running   0          11m
+2537.410	out	doom-server          1/1     Running   0          20m
+2537.410	out	doom-watch-house     1/1     Running   0          20m
+2537.410	out	doom-watch-house-b   1/1     Running   0          20m
+2537.410	out	doom-watch-house-c   1/1     Running   0          4m28s
+2537.880	cmd	kubectl exec -n house doom-server -- grep 'joined the game' /tmp/server.log
+2538.331	out	[23:28:34] robot-b joined the game.
+2538.331	out	[23:28:34] robot-a joined the game.
+2538.331	out	[23:30:49] robot-a joined the game.
+2538.331	out	[23:36:57] robot-b2 joined the game.
+2538.331	out	[23:37:50] robot-b3 joined the game.
+2538.331	out	[23:41:03] robot-a joined the game.
+2538.331	out	[23:44:24] eagle-eye joined the game.
+2538.331	out	[23:46:20] rocket joined the game.
+2538.331	out	[23:48:05] robot-b joined the game.
+2538.331	out	[23:48:35] eagle-eye2 joined the game.
+2538.406	note	a rival that always wins is no fun: the host sets robot-b to easy (it reacts later and aims worse; its health and damage are everybody's)
+2582.328	cmd	mesh host bot-profile robot-b tactical easy
+2582.328	out	brains: robot-b plays tactical:easy from its next start
+2582.328	out	bots: robot-b starts again with tactical:easy (only doom-bot-b)
+2589.152	note	robot-b gets better eyes: a small neural network that finds players, bodies, weapons, items and doors on its screen, whatever their colour
+2633.336	cmd	mesh host bot-profile robot-b detector
+2633.336	out	brains: robot-b plays detector from its next start
+2633.336	out	bots: robot-b starts again with detector (only doom-bot-b)
+2637.809	cmd	kubectl exec -n house doom-bot-b -- detector.py check   (pictures of matches it never learned from)
+2637.809	out	Schema error: Trying to register schema with name Abs (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2729, but it is already registered from file ./onnx/defs/math/old.cc line 2729
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Add (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2627, but it is already registered from file ./onnx/defs/math/old.cc line 2627
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name And (domain:  version: 1) from file ./onnx/defs/logical/old.cc line 132, but it is already registered from file ./onnx/defs/logical/old.cc line 132
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMax (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 357, but it is already registered from file ./onnx/defs/reduction/old.cc line 357
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMin (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 359, but it is already registered from file ./onnx/defs/reduction/old.cc line 359
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AveragePool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 2291, but it is already registered from file ./onnx/defs/nn/old.cc line 2291
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BatchNormalization (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 3116, but it is already registered from file ./onnx/defs/nn/old.cc line 3116
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cast (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4075, but it is already registered from file ./onnx/defs/tensor/old.cc line 4075
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Ceil (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2795, but it is already registered from file ./onnx/defs/math/old.cc line 2795
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Clip (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3213, but it is already registered from file ./onnx/defs/math/old.cc line 3213
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Concat (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4187, but it is already registered from file ./onnx/defs/tensor/old.cc line 4187
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 1) from file ./onnx/defs/generator/old.cc line 554, but it is already registered from file ./onnx/defs/generator/old.cc line 554
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Conv (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 2846, but it is already registered from file ./onnx/defs/nn/old.cc line 2846
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConvTranspose (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 3073, but it is already registered from file ./onnx/defs/nn/old.cc line 3073
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DepthToSpace (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4931, but it is already registered from file ./onnx/defs/tensor/old.cc line 4931
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Div (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2633, but it is already registered from file ./onnx/defs/math/old.cc line 2633
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 3540, but it is already registered from file ./onnx/defs/nn/old.cc line 3540
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Elu (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2910, but it is already registered from file ./onnx/defs/math/old.cc line 2910
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Equal (domain:  version: 1) from file ./onnx/defs/logical/old.cc line 178, but it is already registered from file ./onnx/defs/logical/old.cc line 178
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Exp (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2931, but it is already registered from file ./onnx/defs/math/old.cc line 2931
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Flatten (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 3769, but it is already registered from file ./onnx/defs/nn/old.cc line 3769
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Floor (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2773, but it is already registered from file ./onnx/defs/math/old.cc line 2773
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GRU (domain:  version: 1) from file ./onnx/defs/rnn/old.cc line 676, but it is already registered from file ./onnx/defs/rnn/old.cc line 676
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gather (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 5014, but it is already registered from file ./onnx/defs/tensor/old.cc line 5014
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gemm (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3241, but it is already registered from file ./onnx/defs/math/old.cc line 3241
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalAveragePool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 606, but it is already registered from file ./onnx/defs/nn/old.cc line 606
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalLpPool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 3075, but it is already registered from file ./onnx/defs/nn/old.cc line 3075
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalMaxPool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 610, but it is already registered from file ./onnx/defs/nn/old.cc line 610
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Greater (domain:  version: 1) from file ./onnx/defs/logical/old.cc line 156, but it is already registered from file ./onnx/defs/logical/old.cc line 156
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HardSigmoid (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3105, but it is already registered from file ./onnx/defs/math/old.cc line 3105
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Hardmax (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2540, but it is already registered from file ./onnx/defs/math/old.cc line 2540
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Identity (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 3544, but it is already registered from file ./onnx/defs/tensor/old.cc line 3544
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name If (domain:  version: 1) from file ./onnx/defs/controlflow/old.cc line 1922, but it is already registered from file ./onnx/defs/controlflow/old.cc line 1922
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name InstanceNormalization (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 3509, but it is already registered from file ./onnx/defs/nn/old.cc line 3509
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LRN (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 1734, but it is already registered from file ./onnx/defs/nn/old.cc line 1734
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LSTM (domain:  version: 1) from file ./onnx/defs/rnn/old.cc line 1151, but it is already registered from file ./onnx/defs/rnn/old.cc line 1151
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LeakyRelu (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2861, but it is already registered from file ./onnx/defs/math/old.cc line 2861
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Less (domain:  version: 1) from file ./onnx/defs/logical/old.cc line 167, but it is already registered from file ./onnx/defs/logical/old.cc line 167
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Log (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2956, but it is already registered from file ./onnx/defs/math/old.cc line 2956
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LogSoftmax (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2535, but it is already registered from file ./onnx/defs/math/old.cc line 2535
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Loop (domain:  version: 1) from file ./onnx/defs/controlflow/old.cc line 1328, but it is already registered from file ./onnx/defs/controlflow/old.cc line 1328
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpNormalization (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 364, but it is already registered from file ./onnx/defs/nn/old.cc line 364
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpPool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 2620, but it is already registered from file ./onnx/defs/nn/old.cc line 2620
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MatMul (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3537, but it is already registered from file ./onnx/defs/math/old.cc line 3537
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Max (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3128, but it is already registered from file ./onnx/defs/math/old.cc line 3128
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxPool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 2345, but it is already registered from file ./onnx/defs/nn/old.cc line 2345
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxRoiPool (domain:  version: 1) from file ./onnx/defs/nn/old.cc line 1181, but it is already registered from file ./onnx/defs/nn/old.cc line 1181
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mean (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3191, but it is already registered from file ./onnx/defs/math/old.cc line 3191
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Min (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3149, but it is already registered from file ./onnx/defs/math/old.cc line 3149
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mul (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2631, but it is already registered from file ./onnx/defs/math/old.cc line 2631
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Neg (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2707, but it is already registered from file ./onnx/defs/math/old.cc line 2707
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Not (domain:  version: 1) from file ./onnx/defs/logical/defs.cc line 131, but it is already registered from file ./onnx/defs/logical/defs.cc line 131
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Or (domain:  version: 1) from file ./onnx/defs/logical/old.cc line 140, but it is already registered from file ./onnx/defs/logical/old.cc line 140
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name PRelu (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3010, but it is already registered from file ./onnx/defs/math/old.cc line 3010
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4305, but it is already registered from file ./onnx/defs/tensor/old.cc line 4305
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pow (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2649, but it is already registered from file ./onnx/defs/math/old.cc line 2649
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RNN (domain:  version: 1) from file ./onnx/defs/rnn/old.cc line 911, but it is already registered from file ./onnx/defs/rnn/old.cc line 911
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomNormal (domain:  version: 1) from file ./onnx/defs/generator/old.cc line 261, but it is already registered from file ./onnx/defs/generator/old.cc line 261
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomNormalLike (domain:  version: 1) from file ./onnx/defs/generator/old.cc line 163, but it is already registered from file ./onnx/defs/generator/old.cc line 163
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomUniform (domain:  version: 1) from file ./onnx/defs/generator/old.cc line 298, but it is already registered from file ./onnx/defs/generator/old.cc line 298
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomUniformLike (domain:  version: 1) from file ./onnx/defs/generator/old.cc line 212, but it is already registered from file ./onnx/defs/generator/old.cc line 212
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reciprocal (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2751, but it is already registered from file ./onnx/defs/math/old.cc line 2751
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL1 (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 289, but it is already registered from file ./onnx/defs/reduction/old.cc line 289
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL2 (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 291, but it is already registered from file ./onnx/defs/reduction/old.cc line 291
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSum (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 282, but it is already registered from file ./onnx/defs/reduction/old.cc line 282
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSumExp (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 284, but it is already registered from file ./onnx/defs/reduction/old.cc line 284
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMax (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 270, but it is already registered from file ./onnx/defs/reduction/old.cc line 270
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMean (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 278, but it is already registered from file ./onnx/defs/reduction/old.cc line 278
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMin (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 272, but it is already registered from file ./onnx/defs/reduction/old.cc line 272
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceProd (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 280, but it is already registered from file ./onnx/defs/reduction/old.cc line 280
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSum (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 274, but it is already registered from file ./onnx/defs/reduction/old.cc line 274
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSumSquare (domain:  version: 1) from file ./onnx/defs/reduction/old.cc line 276, but it is already registered from file ./onnx/defs/reduction/old.cc line 276
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Relu (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2839, but it is already registered from file ./onnx/defs/math/old.cc line 2839
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reshape (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4337, but it is already registered from file ./onnx/defs/tensor/old.cc line 4337
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Selu (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2885, but it is already registered from file ./onnx/defs/math/old.cc line 2885
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Shape (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 1171, but it is already registered from file ./onnx/defs/tensor/old.cc line 1171
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sigmoid (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3083, but it is already registered from file ./onnx/defs/math/old.cc line 3083
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Size (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 1199, but it is already registered from file ./onnx/defs/tensor/old.cc line 1199
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Slice (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4577, but it is already registered from file ./onnx/defs/tensor/old.cc line 4577
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softmax (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2530, but it is already registered from file ./onnx/defs/math/old.cc line 2530
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softplus (domain:  version: 1) from file ./onnx/defs/math/old.cc line 712, but it is already registered from file ./onnx/defs/math/old.cc line 712
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softsign (domain:  version: 1) from file ./onnx/defs/math/old.cc line 740, but it is already registered from file ./onnx/defs/math/old.cc line 740
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SpaceToDepth (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 2964, but it is already registered from file ./onnx/defs/tensor/old.cc line 2964
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Split (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4271, but it is already registered from file ./onnx/defs/tensor/old.cc line 4271
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sqrt (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2817, but it is already registered from file ./onnx/defs/math/old.cc line 2817
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Squeeze (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 5076, but it is already registered from file ./onnx/defs/tensor/old.cc line 5076
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sub (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2629, but it is already registered from file ./onnx/defs/math/old.cc line 2629
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sum (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3170, but it is already registered from file ./onnx/defs/math/old.cc line 3170
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tanh (domain:  version: 1) from file ./onnx/defs/math/old.cc line 2981, but it is already registered from file ./onnx/defs/math/old.cc line 2981
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tile (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4377, but it is already registered from file ./onnx/defs/tensor/old.cc line 4377
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TopK (domain:  version: 1) from file ./onnx/defs/math/old.cc line 3631, but it is already registered from file ./onnx/defs/math/old.cc line 3631
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Transpose (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 1782, but it is already registered from file ./onnx/defs/tensor/old.cc line 1782
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Unsqueeze (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 5135, but it is already registered from file ./onnx/defs/tensor/old.cc line 5135
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Upsample (domain:  version: 1) from file ./onnx/defs/tensor/old.cc line 4398, but it is already registered from file ./onnx/defs/tensor/old.cc line 4398
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Xor (domain:  version: 1) from file ./onnx/defs/logical/old.cc line 148, but it is already registered from file ./onnx/defs/logical/old.cc line 148
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalLpPool (domain:  version: 2) from file ./onnx/defs/nn/old.cc line 83, but it is already registered from file ./onnx/defs/nn/old.cc line 83
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpPool (domain:  version: 2) from file ./onnx/defs/nn/old.cc line 2705, but it is already registered from file ./onnx/defs/nn/old.cc line 2705
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 2) from file ./onnx/defs/tensor/old.cc line 5453, but it is already registered from file ./onnx/defs/tensor/old.cc line 5453
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Split (domain:  version: 2) from file ./onnx/defs/tensor/old.cc line 5359, but it is already registered from file ./onnx/defs/tensor/old.cc line 5359
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GRU (domain:  version: 3) from file ./onnx/defs/rnn/old.cc line 1023, but it is already registered from file ./onnx/defs/rnn/old.cc line 1023
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Concat (domain:  version: 4) from file ./onnx/defs/tensor/old.cc line 4200, but it is already registered from file ./onnx/defs/tensor/old.cc line 4200
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reshape (domain:  version: 5) from file ./onnx/defs/tensor/old.cc line 1015, but it is already registered from file ./onnx/defs/tensor/old.cc line 1015
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Abs (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1227, but it is already registered from file ./onnx/defs/math/old.cc line 1227
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Add (domain:  version: 6) from file ./onnx/defs/math/old.cc line 2635, but it is already registered from file ./onnx/defs/math/old.cc line 2635
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BatchNormalization (domain:  version: 6) from file ./onnx/defs/nn/old.cc line 3659, but it is already registered from file ./onnx/defs/nn/old.cc line 3659
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cast (domain:  version: 6) from file ./onnx/defs/tensor/old.cc line 4131, but it is already registered from file ./onnx/defs/tensor/old.cc line 4131
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Ceil (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1281, but it is already registered from file ./onnx/defs/math/old.cc line 1281
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Clip (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3796, but it is already registered from file ./onnx/defs/math/old.cc line 3796
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Div (domain:  version: 6) from file ./onnx/defs/math/old.cc line 2641, but it is already registered from file ./onnx/defs/math/old.cc line 2641
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 6) from file ./onnx/defs/nn/old.cc line 3569, but it is already registered from file ./onnx/defs/nn/old.cc line 3569
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Elu (domain:  version: 6) from file ./onnx/defs/math/old.cc line 873, but it is already registered from file ./onnx/defs/math/old.cc line 873
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Exp (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1355, but it is already registered from file ./onnx/defs/math/old.cc line 1355
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Floor (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1262, but it is already registered from file ./onnx/defs/math/old.cc line 1262
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gemm (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3277, but it is already registered from file ./onnx/defs/math/old.cc line 3277
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HardSigmoid (domain:  version: 6) from file ./onnx/defs/math/old.cc line 803, but it is already registered from file ./onnx/defs/math/old.cc line 803
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name InstanceNormalization (domain:  version: 6) from file ./onnx/defs/nn/old.cc line 396, but it is already registered from file ./onnx/defs/nn/old.cc line 396
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LeakyRelu (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3896, but it is already registered from file ./onnx/defs/math/old.cc line 3896
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Log (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1377, but it is already registered from file ./onnx/defs/math/old.cc line 1377
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Max (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3466, but it is already registered from file ./onnx/defs/math/old.cc line 3466
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mean (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3520, but it is already registered from file ./onnx/defs/math/old.cc line 3520
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Min (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3484, but it is already registered from file ./onnx/defs/math/old.cc line 3484
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mul (domain:  version: 6) from file ./onnx/defs/math/old.cc line 2639, but it is already registered from file ./onnx/defs/math/old.cc line 2639
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Neg (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1202, but it is already registered from file ./onnx/defs/math/old.cc line 1202
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name PRelu (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3032, but it is already registered from file ./onnx/defs/math/old.cc line 3032
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reciprocal (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1243, but it is already registered from file ./onnx/defs/math/old.cc line 1243
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Relu (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1319, but it is already registered from file ./onnx/defs/math/old.cc line 1319
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Selu (domain:  version: 6) from file ./onnx/defs/math/old.cc line 911, but it is already registered from file ./onnx/defs/math/old.cc line 911
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sigmoid (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1518, but it is already registered from file ./onnx/defs/math/old.cc line 1518
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sqrt (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1300, but it is already registered from file ./onnx/defs/math/old.cc line 1300
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sub (domain:  version: 6) from file ./onnx/defs/math/old.cc line 2637, but it is already registered from file ./onnx/defs/math/old.cc line 2637
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sum (domain:  version: 6) from file ./onnx/defs/math/old.cc line 3502, but it is already registered from file ./onnx/defs/math/old.cc line 3502
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tanh (domain:  version: 6) from file ./onnx/defs/math/old.cc line 1399, but it is already registered from file ./onnx/defs/math/old.cc line 1399
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tile (domain:  version: 6) from file ./onnx/defs/tensor/old.cc line 3081, but it is already registered from file ./onnx/defs/tensor/old.cc line 3081
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Acos (domain:  version: 7) from file ./onnx/defs/math/old.cc line 580, but it is already registered from file ./onnx/defs/math/old.cc line 580
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Add (domain:  version: 7) from file ./onnx/defs/math/old.cc line 1061, but it is already registered from file ./onnx/defs/math/old.cc line 1061
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name And (domain:  version: 7) from file ./onnx/defs/logical/defs.cc line 63, but it is already registered from file ./onnx/defs/logical/defs.cc line 63
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Asin (domain:  version: 7) from file ./onnx/defs/math/old.cc line 606, but it is already registered from file ./onnx/defs/math/old.cc line 606
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Atan (domain:  version: 7) from file ./onnx/defs/math/old.cc line 554, but it is already registered from file ./onnx/defs/math/old.cc line 554
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AveragePool (domain:  version: 7) from file ./onnx/defs/nn/old.cc line 2299, but it is already registered from file ./onnx/defs/nn/old.cc line 2299
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BatchNormalization (domain:  version: 7) from file ./onnx/defs/nn/old.cc line 3863, but it is already registered from file ./onnx/defs/nn/old.cc line 3863
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cos (domain:  version: 7) from file ./onnx/defs/math/old.cc line 658, but it is already registered from file ./onnx/defs/math/old.cc line 658
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Div (domain:  version: 7) from file ./onnx/defs/math/old.cc line 1067, but it is already registered from file ./onnx/defs/math/old.cc line 1067
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 7) from file ./onnx/defs/nn/old.cc line 3603, but it is already registered from file ./onnx/defs/nn/old.cc line 3603
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Equal (domain:  version: 7) from file ./onnx/defs/logical/old.cc line 186, but it is already registered from file ./onnx/defs/logical/old.cc line 186
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gemm (domain:  version: 7) from file ./onnx/defs/math/old.cc line 3336, but it is already registered from file ./onnx/defs/math/old.cc line 3336
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Greater (domain:  version: 7) from file ./onnx/defs/logical/old.cc line 194, but it is already registered from file ./onnx/defs/logical/old.cc line 194
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GRU (domain:  version: 7) from file ./onnx/defs/rnn/old.cc line 1516, but it is already registered from file ./onnx/defs/rnn/old.cc line 1516
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Less (domain:  version: 7) from file ./onnx/defs/logical/old.cc line 205, but it is already registered from file ./onnx/defs/logical/old.cc line 205
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LSTM (domain:  version: 7) from file ./onnx/defs/rnn/old.cc line 1644, but it is already registered from file ./onnx/defs/rnn/old.cc line 1644
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mul (domain:  version: 7) from file ./onnx/defs/math/old.cc line 1065, but it is already registered from file ./onnx/defs/math/old.cc line 1065
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Or (domain:  version: 7) from file ./onnx/defs/logical/defs.cc line 71, but it is already registered from file ./onnx/defs/logical/defs.cc line 71
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pow (domain:  version: 7) from file ./onnx/defs/math/old.cc line 2680, but it is already registered from file ./onnx/defs/math/old.cc line 2680
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RNN (domain:  version: 7) from file ./onnx/defs/rnn/old.cc line 1404, but it is already registered from file ./onnx/defs/rnn/old.cc line 1404
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sin (domain:  version: 7) from file ./onnx/defs/math/old.cc line 684, but it is already registered from file ./onnx/defs/math/old.cc line 684
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sub (domain:  version: 7) from file ./onnx/defs/math/old.cc line 1063, but it is already registered from file ./onnx/defs/math/old.cc line 1063
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tan (domain:  version: 7) from file ./onnx/defs/math/old.cc line 632, but it is already registered from file ./onnx/defs/math/old.cc line 632
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Upsample (domain:  version: 7) from file ./onnx/defs/tensor/old.cc line 4430, but it is already registered from file ./onnx/defs/tensor/old.cc line 4430
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Multinomial (domain:  version: 7) from file ./onnx/defs/generator/old.cc line 98, but it is already registered from file ./onnx/defs/generator/old.cc line 98
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Xor (domain:  version: 7) from file ./onnx/defs/logical/defs.cc line 79, but it is already registered from file ./onnx/defs/logical/defs.cc line 79
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name PRelu (domain:  version: 7) from file ./onnx/defs/math/old.cc line 3057, but it is already registered from file ./onnx/defs/math/old.cc line 3057
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Expand (domain:  version: 8) from file ./onnx/defs/math/old.cc line 1809, but it is already registered from file ./onnx/defs/math/old.cc line 1809
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Min (domain:  version: 8) from file ./onnx/defs/math/old.cc line 3888, but it is already registered from file ./onnx/defs/math/old.cc line 3888
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Max (domain:  version: 8) from file ./onnx/defs/math/old.cc line 3886, but it is already registered from file ./onnx/defs/math/old.cc line 3886
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sum (domain:  version: 8) from file ./onnx/defs/math/old.cc line 1577, but it is already registered from file ./onnx/defs/math/old.cc line 1577
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mean (domain:  version: 8) from file ./onnx/defs/math/old.cc line 1587, but it is already registered from file ./onnx/defs/math/old.cc line 1587
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxPool (domain:  version: 8) from file ./onnx/defs/nn/old.cc line 2353, but it is already registered from file ./onnx/defs/nn/old.cc line 2353
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scan (domain:  version: 8) from file ./onnx/defs/controlflow/old.cc line 1054, but it is already registered from file ./onnx/defs/controlflow/old.cc line 1054
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BatchNormalization (domain:  version: 9) from file ./onnx/defs/nn/old.cc line 3220, but it is already registered from file ./onnx/defs/nn/old.cc line 3220
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Compress (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 5329, but it is already registered from file ./onnx/defs/tensor/old.cc line 5329
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConstantOfShape (domain:  version: 9) from file ./onnx/defs/generator/old.cc line 713, but it is already registered from file ./onnx/defs/generator/old.cc line 713
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name EyeLike (domain:  version: 9) from file ./onnx/defs/generator/old.cc line 336, but it is already registered from file ./onnx/defs/generator/old.cc line 336
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Greater (domain:  version: 9) from file ./onnx/defs/logical/old.cc line 39, but it is already registered from file ./onnx/defs/logical/old.cc line 39
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Less (domain:  version: 9) from file ./onnx/defs/logical/old.cc line 47, but it is already registered from file ./onnx/defs/logical/old.cc line 47
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Upsample (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 4494, but it is already registered from file ./onnx/defs/tensor/old.cc line 4494
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxUnpool (domain:  version: 9) from file ./onnx/defs/nn/old.cc line 2546, but it is already registered from file ./onnx/defs/nn/old.cc line 2546
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 9) from file ./onnx/defs/generator/old.cc line 578, but it is already registered from file ./onnx/defs/generator/old.cc line 578
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MatMul (domain:  version: 9) from file ./onnx/defs/math/old.cc line 1775, but it is already registered from file ./onnx/defs/math/old.cc line 1775
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OneHot (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 5194, but it is already registered from file ./onnx/defs/tensor/old.cc line 5194
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name PRelu (domain:  version: 9) from file ./onnx/defs/math/old.cc line 3916, but it is already registered from file ./onnx/defs/math/old.cc line 3916
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gemm (domain:  version: 9) from file ./onnx/defs/math/old.cc line 3402, but it is already registered from file ./onnx/defs/math/old.cc line 3402
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Flatten (domain:  version: 9) from file ./onnx/defs/nn/old.cc line 3816, but it is already registered from file ./onnx/defs/nn/old.cc line 3816
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scatter (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 4900, but it is already registered from file ./onnx/defs/tensor/old.cc line 4900
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sinh (domain:  version: 9) from file ./onnx/defs/math/old.cc line 528, but it is already registered from file ./onnx/defs/math/old.cc line 528
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cosh (domain:  version: 9) from file ./onnx/defs/math/old.cc line 502, but it is already registered from file ./onnx/defs/math/old.cc line 502
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Asinh (domain:  version: 9) from file ./onnx/defs/math/old.cc line 476, but it is already registered from file ./onnx/defs/math/old.cc line 476
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Acosh (domain:  version: 9) from file ./onnx/defs/math/old.cc line 450, but it is already registered from file ./onnx/defs/math/old.cc line 450
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Atanh (domain:  version: 9) from file ./onnx/defs/math/old.cc line 424, but it is already registered from file ./onnx/defs/math/old.cc line 424
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Shrink (domain:  version: 9) from file ./onnx/defs/nn/defs.cc line 1939, but it is already registered from file ./onnx/defs/nn/defs.cc line 1939
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name IsNaN (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 3554, but it is already registered from file ./onnx/defs/tensor/old.cc line 3554
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sign (domain:  version: 9) from file ./onnx/defs/math/old.cc line 1862, but it is already registered from file ./onnx/defs/math/old.cc line 1862
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scan (domain:  version: 9) from file ./onnx/defs/controlflow/old.cc line 1792, but it is already registered from file ./onnx/defs/controlflow/old.cc line 1792
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Erf (domain:  version: 9) from file ./onnx/defs/math/old.cc line 1881, but it is already registered from file ./onnx/defs/math/old.cc line 1881
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cast (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 573, but it is already registered from file ./onnx/defs/tensor/old.cc line 573
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Where (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 5659, but it is already registered from file ./onnx/defs/tensor/old.cc line 5659
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NonZero (domain:  version: 9) from file ./onnx/defs/tensor/old.cc line 3630, but it is already registered from file ./onnx/defs/tensor/old.cc line 3630
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TfIdfVectorizer (domain:  version: 9) from file ./onnx/defs/nn/defs.cc line 2112, but it is already registered from file ./onnx/defs/nn/defs.cc line 2112
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MeanVarianceNormalization (domain:  version: 9) from file ./onnx/defs/nn/old.cc line 1773, but it is already registered from file ./onnx/defs/nn/old.cc line 1773
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Upsample (domain:  version: 10) from file ./onnx/defs/tensor/defs.cc line 2111, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2111
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Resize (domain:  version: 10) from file ./onnx/defs/tensor/old.cc line 4521, but it is already registered from file ./onnx/defs/tensor/old.cc line 4521
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name StringNormalizer (domain:  version: 10) from file ./onnx/defs/text/defs.cc line 143, but it is already registered from file ./onnx/defs/text/defs.cc line 143
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TopK (domain:  version: 10) from file ./onnx/defs/math/old.cc line 3698, but it is already registered from file ./onnx/defs/math/old.cc line 3698
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxPool (domain:  version: 10) from file ./onnx/defs/nn/old.cc line 2379, but it is already registered from file ./onnx/defs/nn/old.cc line 2379
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mod (domain:  version: 10) from file ./onnx/defs/math/old.cc line 1170, but it is already registered from file ./onnx/defs/math/old.cc line 1170
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AveragePool (domain:  version: 10) from file ./onnx/defs/nn/old.cc line 2313, but it is already registered from file ./onnx/defs/nn/old.cc line 2313
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Slice (domain:  version: 10) from file ./onnx/defs/tensor/old.cc line 4696, but it is already registered from file ./onnx/defs/tensor/old.cc line 4696
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ThresholdedRelu (domain:  version: 10) from file ./onnx/defs/math/old.cc line 961, but it is already registered from file ./onnx/defs/math/old.cc line 961
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 10) from file ./onnx/defs/nn/old.cc line 3626, but it is already registered from file ./onnx/defs/nn/old.cc line 3626
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MatMulInteger (domain:  version: 10) from file ./onnx/defs/math/defs.cc line 1950, but it is already registered from file ./onnx/defs/math/defs.cc line 1950
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QLinearMatMul (domain:  version: 10) from file ./onnx/defs/math/old.cc line 4097, but it is already registered from file ./onnx/defs/math/old.cc line 4097
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConvInteger (domain:  version: 10) from file ./onnx/defs/nn/defs.cc line 992, but it is already registered from file ./onnx/defs/nn/defs.cc line 992
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QLinearConv (domain:  version: 10) from file ./onnx/defs/nn/defs.cc line 845, but it is already registered from file ./onnx/defs/nn/defs.cc line 845
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QuantizeLinear (domain:  version: 10) from file ./onnx/defs/quantization/old.cc line 249, but it is already registered from file ./onnx/defs/quantization/old.cc line 249
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DequantizeLinear (domain:  version: 10) from file ./onnx/defs/quantization/old.cc line 294, but it is already registered from file ./onnx/defs/quantization/old.cc line 294
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name IsInf (domain:  version: 10) from file ./onnx/defs/tensor/old.cc line 3592, but it is already registered from file ./onnx/defs/tensor/old.cc line 3592
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NonMaxSuppression (domain:  version: 10) from file ./onnx/defs/object_detection/old.cc line 246, but it is already registered from file ./onnx/defs/object_detection/old.cc line 246
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReverseSequence (domain:  version: 10) from file ./onnx/defs/tensor/defs.cc line 3125, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3125
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RoiAlign (domain:  version: 10) from file ./onnx/defs/object_detection/old.cc line 141, but it is already registered from file ./onnx/defs/object_detection/old.cc line 141
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Loop (domain:  version: 11) from file ./onnx/defs/controlflow/old.cc line 1619, but it is already registered from file ./onnx/defs/controlflow/old.cc line 1619
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BitShift (domain:  version: 11) from file ./onnx/defs/logical/defs.cc line 155, but it is already registered from file ./onnx/defs/logical/defs.cc line 155
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Unique (domain:  version: 11) from file ./onnx/defs/tensor/defs.cc line 3267, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3267
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CumSum (domain:  version: 11) from file ./onnx/defs/math/old.cc line 1918, but it is already registered from file ./onnx/defs/math/old.cc line 1918
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Round (domain:  version: 11) from file ./onnx/defs/math/old.cc line 407, but it is already registered from file ./onnx/defs/math/old.cc line 407
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TopK (domain:  version: 11) from file ./onnx/defs/math/defs.cc line 1393, but it is already registered from file ./onnx/defs/math/defs.cc line 1393
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DepthToSpace (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 3032, but it is already registered from file ./onnx/defs/tensor/old.cc line 3032
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Equal (domain:  version: 11) from file ./onnx/defs/logical/old.cc line 55, but it is already registered from file ./onnx/defs/logical/old.cc line 55
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 11) from file ./onnx/defs/generator/old.cc line 600, but it is already registered from file ./onnx/defs/generator/old.cc line 600
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DynamicQuantizeLinear (domain:  version: 11) from file ./onnx/defs/quantization/defs.cc line 241, but it is already registered from file ./onnx/defs/quantization/defs.cc line 241
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GatherElements (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 2600, but it is already registered from file ./onnx/defs/tensor/old.cc line 2600
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterElements (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 2400, but it is already registered from file ./onnx/defs/tensor/old.cc line 2400
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scatter (domain:  version: 11) from file ./onnx/defs/tensor/defs.cc line 1196, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1196
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Clip (domain:  version: 11) from file ./onnx/defs/math/old.cc line 3825, but it is already registered from file ./onnx/defs/math/old.cc line 3825
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Resize (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 3446, but it is already registered from file ./onnx/defs/tensor/old.cc line 3446
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Range (domain:  version: 11) from file ./onnx/defs/generator/defs.cc line 453, but it is already registered from file ./onnx/defs/generator/defs.cc line 453
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Det (domain:  version: 11) from file ./onnx/defs/math/old.cc line 347, but it is already registered from file ./onnx/defs/math/old.cc line 347
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterND (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 2106, but it is already registered from file ./onnx/defs/tensor/old.cc line 2106
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GatherND (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 5574, but it is already registered from file ./onnx/defs/tensor/old.cc line 5574
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gather (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 2487, but it is already registered from file ./onnx/defs/tensor/old.cc line 2487
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OneHot (domain:  version: 11) from file ./onnx/defs/tensor/defs.cc line 2811, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2811
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Slice (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 1519, but it is already registered from file ./onnx/defs/tensor/old.cc line 1519
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Squeeze (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 2736, but it is already registered from file ./onnx/defs/tensor/old.cc line 2736
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Unsqueeze (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 2887, but it is already registered from file ./onnx/defs/tensor/old.cc line 2887
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Flatten (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 1679, but it is already registered from file ./onnx/defs/nn/old.cc line 1679
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMin (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 429, but it is already registered from file ./onnx/defs/reduction/old.cc line 429
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMax (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 428, but it is already registered from file ./onnx/defs/reduction/old.cc line 428
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL1 (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 114, but it is already registered from file ./onnx/defs/reduction/old.cc line 114
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL2 (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 116, but it is already registered from file ./onnx/defs/reduction/old.cc line 116
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSum (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 110, but it is already registered from file ./onnx/defs/reduction/old.cc line 110
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSumExp (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 112, but it is already registered from file ./onnx/defs/reduction/old.cc line 112
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMax (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 293, but it is already registered from file ./onnx/defs/reduction/old.cc line 293
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMean (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 106, but it is already registered from file ./onnx/defs/reduction/old.cc line 106
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMin (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 295, but it is already registered from file ./onnx/defs/reduction/old.cc line 295
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceProd (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 108, but it is already registered from file ./onnx/defs/reduction/old.cc line 108
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSum (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 102, but it is already registered from file ./onnx/defs/reduction/old.cc line 102
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSumSquare (domain:  version: 11) from file ./onnx/defs/reduction/old.cc line 104, but it is already registered from file ./onnx/defs/reduction/old.cc line 104
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Compress (domain:  version: 11) from file ./onnx/defs/tensor/defs.cc line 2722, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2722
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Concat (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 1213, but it is already registered from file ./onnx/defs/tensor/old.cc line 1213
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Hardmax (domain:  version: 11) from file ./onnx/defs/math/old.cc line 1148, but it is already registered from file ./onnx/defs/math/old.cc line 1148
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LogSoftmax (domain:  version: 11) from file ./onnx/defs/math/old.cc line 1143, but it is already registered from file ./onnx/defs/math/old.cc line 1143
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softmax (domain:  version: 11) from file ./onnx/defs/math/old.cc line 1138, but it is already registered from file ./onnx/defs/math/old.cc line 1138
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scan (domain:  version: 11) from file ./onnx/defs/controlflow/old.cc line 2607, but it is already registered from file ./onnx/defs/controlflow/old.cc line 2607
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Split (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 1295, but it is already registered from file ./onnx/defs/tensor/old.cc line 1295
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AveragePool (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 2329, but it is already registered from file ./onnx/defs/nn/old.cc line 2329
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxPool (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 2408, but it is already registered from file ./onnx/defs/nn/old.cc line 2408
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxUnpool (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 1293, but it is already registered from file ./onnx/defs/nn/old.cc line 1293
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpPool (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 2771, but it is already registered from file ./onnx/defs/nn/old.cc line 2771
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Conv (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 1084, but it is already registered from file ./onnx/defs/nn/old.cc line 1084
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConvTranspose (domain:  version: 11) from file ./onnx/defs/nn/old.cc line 978, but it is already registered from file ./onnx/defs/nn/old.cc line 978
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceEmpty (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 17, but it is already registered from file ./onnx/defs/sequence/defs.cc line 17
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceConstruct (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 49, but it is already registered from file ./onnx/defs/sequence/defs.cc line 49
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceInsert (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 104, but it is already registered from file ./onnx/defs/sequence/defs.cc line 104
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceAt (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 165, but it is already registered from file ./onnx/defs/sequence/defs.cc line 165
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceErase (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 203, but it is already registered from file ./onnx/defs/sequence/defs.cc line 203
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceLength (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 238, but it is already registered from file ./onnx/defs/sequence/defs.cc line 238
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SplitToSequence (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 274, but it is already registered from file ./onnx/defs/sequence/defs.cc line 274
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConcatFromSequence (domain:  version: 11) from file ./onnx/defs/sequence/defs.cc line 435, but it is already registered from file ./onnx/defs/sequence/defs.cc line 435
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 11) from file ./onnx/defs/tensor/old.cc line 3996, but it is already registered from file ./onnx/defs/tensor/old.cc line 3996
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gemm (domain:  version: 11) from file ./onnx/defs/math/old.cc line 1640, but it is already registered from file ./onnx/defs/math/old.cc line 1640
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name If (domain:  version: 11) from file ./onnx/defs/controlflow/old.cc line 2016, but it is already registered from file ./onnx/defs/controlflow/old.cc line 2016
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NonMaxSuppression (domain:  version: 11) from file ./onnx/defs/object_detection/defs.cc line 134, but it is already registered from file ./onnx/defs/object_detection/defs.cc line 134
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMax (domain:  version: 12) from file ./onnx/defs/reduction/old.cc line 193, but it is already registered from file ./onnx/defs/reduction/old.cc line 193
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMin (domain:  version: 12) from file ./onnx/defs/reduction/old.cc line 195, but it is already registered from file ./onnx/defs/reduction/old.cc line 195
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Clip (domain:  version: 12) from file ./onnx/defs/math/old.cc line 1603, but it is already registered from file ./onnx/defs/math/old.cc line 1603
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Einsum (domain:  version: 12) from file ./onnx/defs/math/defs.cc line 2675, but it is already registered from file ./onnx/defs/math/defs.cc line 2675
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxPool (domain:  version: 12) from file ./onnx/defs/nn/old.cc line 1508, but it is already registered from file ./onnx/defs/nn/old.cc line 1508
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMax (domain:  version: 12) from file ./onnx/defs/reduction/old.cc line 98, but it is already registered from file ./onnx/defs/reduction/old.cc line 98
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMin (domain:  version: 12) from file ./onnx/defs/reduction/old.cc line 100, but it is already registered from file ./onnx/defs/reduction/old.cc line 100
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GatherND (domain:  version: 12) from file ./onnx/defs/tensor/old.cc line 3744, but it is already registered from file ./onnx/defs/tensor/old.cc line 3744
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NegativeLogLikelihoodLoss (domain:  version: 12) from file ./onnx/defs/math/old.cc line 2217, but it is already registered from file ./onnx/defs/math/old.cc line 2217
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 12) from file ./onnx/defs/nn/old.cc line 1560, but it is already registered from file ./onnx/defs/nn/old.cc line 1560
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 12) from file ./onnx/defs/generator/old.cc line 507, but it is already registered from file ./onnx/defs/generator/old.cc line 507
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Celu (domain:  version: 12) from file ./onnx/defs/math/defs.cc line 523, but it is already registered from file ./onnx/defs/math/defs.cc line 523
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Max (domain:  version: 12) from file ./onnx/defs/math/old.cc line 1563, but it is already registered from file ./onnx/defs/math/old.cc line 1563
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Min (domain:  version: 12) from file ./onnx/defs/math/old.cc line 1570, but it is already registered from file ./onnx/defs/math/old.cc line 1570
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LessOrEqual (domain:  version: 12) from file ./onnx/defs/logical/old.cc line 219, but it is already registered from file ./onnx/defs/logical/old.cc line 219
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GreaterOrEqual (domain:  version: 12) from file ./onnx/defs/logical/old.cc line 235, but it is already registered from file ./onnx/defs/logical/old.cc line 235
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SoftmaxCrossEntropyLoss (domain:  version: 12) from file ./onnx/defs/math/old.cc line 2410, but it is already registered from file ./onnx/defs/math/old.cc line 2410
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pow (domain:  version: 12) from file ./onnx/defs/math/old.cc line 1477, but it is already registered from file ./onnx/defs/math/old.cc line 1477
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 13) from file ./onnx/defs/generator/old.cc line 457, but it is already registered from file ./onnx/defs/generator/old.cc line 457
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Greater (domain:  version: 13) from file ./onnx/defs/logical/defs.cc line 87, but it is already registered from file ./onnx/defs/logical/defs.cc line 87
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Less (domain:  version: 13) from file ./onnx/defs/logical/defs.cc line 95, but it is already registered from file ./onnx/defs/logical/defs.cc line 95
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Equal (domain:  version: 13) from file ./onnx/defs/logical/old.cc line 251, but it is already registered from file ./onnx/defs/logical/old.cc line 251
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Add (domain:  version: 13) from file ./onnx/defs/math/old.cc line 1024, but it is already registered from file ./onnx/defs/math/old.cc line 1024
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sub (domain:  version: 13) from file ./onnx/defs/math/old.cc line 1026, but it is already registered from file ./onnx/defs/math/old.cc line 1026
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mul (domain:  version: 13) from file ./onnx/defs/math/old.cc line 1028, but it is already registered from file ./onnx/defs/math/old.cc line 1028
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Div (domain:  version: 13) from file ./onnx/defs/math/old.cc line 1030, but it is already registered from file ./onnx/defs/math/old.cc line 1030
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softmax (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1101, but it is already registered from file ./onnx/defs/math/defs.cc line 1101
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LogSoftmax (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1147, but it is already registered from file ./onnx/defs/math/defs.cc line 1147
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Hardmax (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1192, but it is already registered from file ./onnx/defs/math/defs.cc line 1192
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mod (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 111, but it is already registered from file ./onnx/defs/math/defs.cc line 111
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Neg (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 152, but it is already registered from file ./onnx/defs/math/defs.cc line 152
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Abs (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 178, but it is already registered from file ./onnx/defs/math/defs.cc line 178
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reciprocal (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 197, but it is already registered from file ./onnx/defs/math/defs.cc line 197
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Floor (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 216, but it is already registered from file ./onnx/defs/math/defs.cc line 216
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Ceil (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 235, but it is already registered from file ./onnx/defs/math/defs.cc line 235
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sqrt (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 254, but it is already registered from file ./onnx/defs/math/defs.cc line 254
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Relu (domain:  version: 13) from file ./onnx/defs/math/old.cc line 1338, but it is already registered from file ./onnx/defs/math/old.cc line 1338
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Exp (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 628, but it is already registered from file ./onnx/defs/math/defs.cc line 628
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Log (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 651, but it is already registered from file ./onnx/defs/math/defs.cc line 651
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tanh (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 677, but it is already registered from file ./onnx/defs/math/defs.cc line 677
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pow (domain:  version: 13) from file ./onnx/defs/math/old.cc line 1423, but it is already registered from file ./onnx/defs/math/old.cc line 1423
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sigmoid (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 803, but it is already registered from file ./onnx/defs/math/defs.cc line 803
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Max (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 915, but it is already registered from file ./onnx/defs/math/defs.cc line 915
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Min (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 925, but it is already registered from file ./onnx/defs/math/defs.cc line 925
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sum (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 935, but it is already registered from file ./onnx/defs/math/defs.cc line 935
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mean (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 945, but it is already registered from file ./onnx/defs/math/defs.cc line 945
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Clip (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 988, but it is already registered from file ./onnx/defs/math/defs.cc line 988
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gemm (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1272, but it is already registered from file ./onnx/defs/math/defs.cc line 1272
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MatMul (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1351, but it is already registered from file ./onnx/defs/math/defs.cc line 1351
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Expand (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1660, but it is already registered from file ./onnx/defs/math/defs.cc line 1660
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sign (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1813, but it is already registered from file ./onnx/defs/math/defs.cc line 1813
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Erf (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 1839, but it is already registered from file ./onnx/defs/math/defs.cc line 1839
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SoftmaxCrossEntropyLoss (domain:  version: 13) from file ./onnx/defs/math/defs.cc line 2787, but it is already registered from file ./onnx/defs/math/defs.cc line 2787
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NegativeLogLikelihoodLoss (domain:  version: 13) from file ./onnx/defs/math/old.cc line 231, but it is already registered from file ./onnx/defs/math/old.cc line 231
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 13) from file ./onnx/defs/nn/old.cc line 287, but it is already registered from file ./onnx/defs/nn/old.cc line 287
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Flatten (domain:  version: 13) from file ./onnx/defs/nn/old.cc line 1633, but it is already registered from file ./onnx/defs/nn/old.cc line 1633
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LRN (domain:  version: 13) from file ./onnx/defs/nn/defs.cc line 2038, but it is already registered from file ./onnx/defs/nn/defs.cc line 2038
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MeanVarianceNormalization (domain:  version: 13) from file ./onnx/defs/nn/defs.cc line 2215, but it is already registered from file ./onnx/defs/nn/defs.cc line 2215
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMax (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 431, but it is already registered from file ./onnx/defs/reduction/old.cc line 431
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMin (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 432, but it is already registered from file ./onnx/defs/reduction/old.cc line 432
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSum (domain:  version: 13) from file ./onnx/defs/reduction/defs.cc line 25, but it is already registered from file ./onnx/defs/reduction/defs.cc line 25
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSumSquare (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 433, but it is already registered from file ./onnx/defs/reduction/old.cc line 433
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMean (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 434, but it is already registered from file ./onnx/defs/reduction/old.cc line 434
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceProd (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 435, but it is already registered from file ./onnx/defs/reduction/old.cc line 435
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSum (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 436, but it is already registered from file ./onnx/defs/reduction/old.cc line 436
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSumExp (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 437, but it is already registered from file ./onnx/defs/reduction/old.cc line 437
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL1 (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 441, but it is already registered from file ./onnx/defs/reduction/old.cc line 441
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL2 (domain:  version: 13) from file ./onnx/defs/reduction/old.cc line 442, but it is already registered from file ./onnx/defs/reduction/old.cc line 442
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMax (domain:  version: 13) from file ./onnx/defs/reduction/defs.cc line 180, but it is already registered from file ./onnx/defs/reduction/defs.cc line 180
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArgMin (domain:  version: 13) from file ./onnx/defs/reduction/defs.cc line 182, but it is already registered from file ./onnx/defs/reduction/defs.cc line 182
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cast (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 300, but it is already registered from file ./onnx/defs/tensor/old.cc line 300
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reshape (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 889, but it is already registered from file ./onnx/defs/tensor/old.cc line 889
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Shape (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 1143, but it is already registered from file ./onnx/defs/tensor/old.cc line 1143
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Size (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 6337, but it is already registered from file ./onnx/defs/tensor/old.cc line 6337
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Concat (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 508, but it is already registered from file ./onnx/defs/tensor/defs.cc line 508
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Split (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 1378, but it is already registered from file ./onnx/defs/tensor/old.cc line 1378
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Slice (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 825, but it is already registered from file ./onnx/defs/tensor/defs.cc line 825
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Transpose (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 1712, but it is already registered from file ./onnx/defs/tensor/old.cc line 1712
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterND (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 2013, but it is already registered from file ./onnx/defs/tensor/old.cc line 2013
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterElements (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 2297, but it is already registered from file ./onnx/defs/tensor/old.cc line 2297
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gather (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 1542, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1542
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GatherElements (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 1655, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1655
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Squeeze (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 2636, but it is already registered from file ./onnx/defs/tensor/old.cc line 2636
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Unsqueeze (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 2804, but it is already registered from file ./onnx/defs/tensor/old.cc line 2804
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SpaceToDepth (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 1889, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1889
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DepthToSpace (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 1965, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1965
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tile (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 2026, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2026
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Resize (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 3334, but it is already registered from file ./onnx/defs/tensor/old.cc line 3334
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Identity (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 3534, but it is already registered from file ./onnx/defs/tensor/old.cc line 3534
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name IsNaN (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 3573, but it is already registered from file ./onnx/defs/tensor/old.cc line 3573
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NonZero (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 3069, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3069
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GatherND (domain:  version: 13) from file ./onnx/defs/tensor/defs.cc line 3489, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3489
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 13) from file ./onnx/defs/tensor/old.cc line 5792, but it is already registered from file ./onnx/defs/tensor/old.cc line 5792
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QuantizeLinear (domain:  version: 13) from file ./onnx/defs/quantization/old.cc line 151, but it is already registered from file ./onnx/defs/quantization/old.cc line 151
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DequantizeLinear (domain:  version: 13) from file ./onnx/defs/quantization/old.cc line 202, but it is already registered from file ./onnx/defs/quantization/old.cc line 202
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Loop (domain:  version: 13) from file ./onnx/defs/controlflow/old.cc line 2423, but it is already registered from file ./onnx/defs/controlflow/old.cc line 2423
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name If (domain:  version: 13) from file ./onnx/defs/controlflow/old.cc line 2108, but it is already registered from file ./onnx/defs/controlflow/old.cc line 2108
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CumSum (domain:  version: 14) from file ./onnx/defs/math/defs.cc line 2031, but it is already registered from file ./onnx/defs/math/defs.cc line 2031
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Relu (domain:  version: 14) from file ./onnx/defs/math/defs.cc line 273, but it is already registered from file ./onnx/defs/math/defs.cc line 273
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reshape (domain:  version: 14) from file ./onnx/defs/tensor/old.cc line 5990, but it is already registered from file ./onnx/defs/tensor/old.cc line 5990
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GRU (domain:  version: 14) from file ./onnx/defs/rnn/old.cc line 228, but it is already registered from file ./onnx/defs/rnn/old.cc line 228
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LSTM (domain:  version: 14) from file ./onnx/defs/rnn/old.cc line 336, but it is already registered from file ./onnx/defs/rnn/old.cc line 336
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RNN (domain:  version: 14) from file ./onnx/defs/rnn/old.cc line 475, but it is already registered from file ./onnx/defs/rnn/old.cc line 475
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Trilu (domain:  version: 14) from file ./onnx/defs/tensor/defs.cc line 3693, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3693
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BatchNormalization (domain:  version: 14) from file ./onnx/defs/nn/old.cc line 3365, but it is already registered from file ./onnx/defs/nn/old.cc line 3365
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HardSwish (domain:  version: 14) from file ./onnx/defs/math/old.cc line 778, but it is already registered from file ./onnx/defs/math/old.cc line 778
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Add (domain:  version: 14) from file ./onnx/defs/math/defs.cc line 81, but it is already registered from file ./onnx/defs/math/defs.cc line 81
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sub (domain:  version: 14) from file ./onnx/defs/math/defs.cc line 88, but it is already registered from file ./onnx/defs/math/defs.cc line 88
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mul (domain:  version: 14) from file ./onnx/defs/math/defs.cc line 137, but it is already registered from file ./onnx/defs/math/defs.cc line 137
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Div (domain:  version: 14) from file ./onnx/defs/math/defs.cc line 144, but it is already registered from file ./onnx/defs/math/defs.cc line 144
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Identity (domain:  version: 14) from file ./onnx/defs/tensor/old.cc line 5633, but it is already registered from file ./onnx/defs/tensor/old.cc line 5633
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BatchNormalization (domain:  version: 15) from file ./onnx/defs/nn/defs.cc line 1627, but it is already registered from file ./onnx/defs/nn/defs.cc line 1627
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Bernoulli (domain:  version: 15) from file ./onnx/defs/generator/old.cc line 23, but it is already registered from file ./onnx/defs/generator/old.cc line 23
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pow (domain:  version: 15) from file ./onnx/defs/math/defs.cc line 702, but it is already registered from file ./onnx/defs/math/defs.cc line 702
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Optional (domain:  version: 15) from file ./onnx/defs/optional/defs.cc line 26, but it is already registered from file ./onnx/defs/optional/defs.cc line 26
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OptionalHasElement (domain:  version: 15) from file ./onnx/defs/optional/old.cc line 16, but it is already registered from file ./onnx/defs/optional/old.cc line 16
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OptionalGetElement (domain:  version: 15) from file ./onnx/defs/optional/old.cc line 51, but it is already registered from file ./onnx/defs/optional/old.cc line 51
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CastLike (domain:  version: 15) from file ./onnx/defs/tensor/old.cc line 473, but it is already registered from file ./onnx/defs/tensor/old.cc line 473
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Shape (domain:  version: 15) from file ./onnx/defs/tensor/old.cc line 6241, but it is already registered from file ./onnx/defs/tensor/old.cc line 6241
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RoiAlign (domain:  version: 16) from file ./onnx/defs/object_detection/old.cc line 24, but it is already registered from file ./onnx/defs/object_detection/old.cc line 24
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterND (domain:  version: 16) from file ./onnx/defs/tensor/old.cc line 1912, but it is already registered from file ./onnx/defs/tensor/old.cc line 1912
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterElements (domain:  version: 16) from file ./onnx/defs/tensor/old.cc line 2186, but it is already registered from file ./onnx/defs/tensor/old.cc line 2186
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name If (domain:  version: 16) from file ./onnx/defs/controlflow/old.cc line 79, but it is already registered from file ./onnx/defs/controlflow/old.cc line 79
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Loop (domain:  version: 16) from file ./onnx/defs/controlflow/old.cc line 317, but it is already registered from file ./onnx/defs/controlflow/old.cc line 317
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Identity (domain:  version: 16) from file ./onnx/defs/tensor/old.cc line 5954, but it is already registered from file ./onnx/defs/tensor/old.cc line 5954
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Where (domain:  version: 16) from file ./onnx/defs/tensor/defs.cc line 3011, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3011
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GridSample (domain:  version: 16) from file ./onnx/defs/tensor/old.cc line 645, but it is already registered from file ./onnx/defs/tensor/old.cc line 645
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scan (domain:  version: 16) from file ./onnx/defs/controlflow/old.cc line 562, but it is already registered from file ./onnx/defs/controlflow/old.cc line 562
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LessOrEqual (domain:  version: 16) from file ./onnx/defs/logical/defs.cc line 191, but it is already registered from file ./onnx/defs/logical/defs.cc line 191
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GreaterOrEqual (domain:  version: 16) from file ./onnx/defs/logical/defs.cc line 207, but it is already registered from file ./onnx/defs/logical/defs.cc line 207
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LeakyRelu (domain:  version: 16) from file ./onnx/defs/math/defs.cc line 308, but it is already registered from file ./onnx/defs/math/defs.cc line 308
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name PRelu (domain:  version: 16) from file ./onnx/defs/math/defs.cc line 757, but it is already registered from file ./onnx/defs/math/defs.cc line 757
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LayerNormalization (domain:  version: 17) from file ./onnx/defs/nn/defs.cc line 2601, but it is already registered from file ./onnx/defs/nn/defs.cc line 2601
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SequenceMap (domain:  version: 17) from file ./onnx/defs/sequence/defs.cc line 761, but it is already registered from file ./onnx/defs/sequence/defs.cc line 761
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DFT (domain:  version: 17) from file ./onnx/defs/math/old.cc line 3948, but it is already registered from file ./onnx/defs/math/old.cc line 3948
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HannWindow (domain:  version: 17) from file ./onnx/defs/math/defs.cc line 3152, but it is already registered from file ./onnx/defs/math/defs.cc line 3152
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HammingWindow (domain:  version: 17) from file ./onnx/defs/math/defs.cc line 3190, but it is already registered from file ./onnx/defs/math/defs.cc line 3190
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BlackmanWindow (domain:  version: 17) from file ./onnx/defs/math/defs.cc line 3228, but it is already registered from file ./onnx/defs/math/defs.cc line 3228
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MelWeightMatrix (domain:  version: 17) from file ./onnx/defs/math/defs.cc line 3277, but it is already registered from file ./onnx/defs/math/defs.cc line 3277
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name STFT (domain:  version: 17) from file ./onnx/defs/math/defs.cc line 3387, but it is already registered from file ./onnx/defs/math/defs.cc line 3387
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 18) from file ./onnx/defs/tensor/old.cc line 5949, but it is already registered from file ./onnx/defs/tensor/old.cc line 5949
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CenterCropPad (domain:  version: 18) from file ./onnx/defs/tensor/defs.cc line 3757, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3757
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Resize (domain:  version: 18) from file ./onnx/defs/tensor/old.cc line 3202, but it is already registered from file ./onnx/defs/tensor/old.cc line 3202
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mish (domain:  version: 18) from file ./onnx/defs/math/old.cc line 846, but it is already registered from file ./onnx/defs/math/old.cc line 846
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OptionalGetElement (domain:  version: 18) from file ./onnx/defs/optional/defs.cc line 115, but it is already registered from file ./onnx/defs/optional/defs.cc line 115
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Split (domain:  version: 18) from file ./onnx/defs/tensor/defs.cc line 618, but it is already registered from file ./onnx/defs/tensor/defs.cc line 618
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OptionalHasElement (domain:  version: 18) from file ./onnx/defs/optional/defs.cc line 79, but it is already registered from file ./onnx/defs/optional/defs.cc line 79
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Col2Im (domain:  version: 18) from file ./onnx/defs/nn/defs.cc line 2373, but it is already registered from file ./onnx/defs/nn/defs.cc line 2373
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterND (domain:  version: 18) from file ./onnx/defs/tensor/defs.cc line 1324, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1324
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ScatterElements (domain:  version: 18) from file ./onnx/defs/tensor/defs.cc line 1432, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1432
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceSumSquare (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 34, but it is already registered from file ./onnx/defs/reduction/defs.cc line 34
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSum (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 50, but it is already registered from file ./onnx/defs/reduction/defs.cc line 50
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceLogSumExp (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 65, but it is already registered from file ./onnx/defs/reduction/defs.cc line 65
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL1 (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 77, but it is already registered from file ./onnx/defs/reduction/defs.cc line 77
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceL2 (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 92, but it is already registered from file ./onnx/defs/reduction/defs.cc line 92
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMax (domain:  version: 18) from file ./onnx/defs/reduction/old.cc line 444, but it is already registered from file ./onnx/defs/reduction/old.cc line 444
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMin (domain:  version: 18) from file ./onnx/defs/reduction/old.cc line 445, but it is already registered from file ./onnx/defs/reduction/old.cc line 445
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMean (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 39, but it is already registered from file ./onnx/defs/reduction/defs.cc line 39
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceProd (domain:  version: 18) from file ./onnx/defs/reduction/defs.cc line 41, but it is already registered from file ./onnx/defs/reduction/defs.cc line 41
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BitwiseAnd (domain:  version: 18) from file ./onnx/defs/logical/defs.cc line 291, but it is already registered from file ./onnx/defs/logical/defs.cc line 291
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BitwiseOr (domain:  version: 18) from file ./onnx/defs/logical/defs.cc line 308, but it is already registered from file ./onnx/defs/logical/defs.cc line 308
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BitwiseXor (domain:  version: 18) from file ./onnx/defs/logical/defs.cc line 325, but it is already registered from file ./onnx/defs/logical/defs.cc line 325
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name BitwiseNot (domain:  version: 18) from file ./onnx/defs/logical/defs.cc line 227, but it is already registered from file ./onnx/defs/logical/defs.cc line 227
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GroupNormalization (domain:  version: 18) from file ./onnx/defs/nn/old.cc line 3970, but it is already registered from file ./onnx/defs/nn/old.cc line 3970
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpPool (domain:  version: 18) from file ./onnx/defs/nn/old.cc line 1270, but it is already registered from file ./onnx/defs/nn/old.cc line 1270
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Equal (domain:  version: 19) from file ./onnx/defs/logical/defs.cc line 103, but it is already registered from file ./onnx/defs/logical/defs.cc line 103
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AveragePool (domain:  version: 19) from file ./onnx/defs/nn/old.cc line 1487, but it is already registered from file ./onnx/defs/nn/old.cc line 1487
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cast (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 181, but it is already registered from file ./onnx/defs/tensor/old.cc line 181
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CastLike (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 371, but it is already registered from file ./onnx/defs/tensor/old.cc line 371
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 19) from file ./onnx/defs/generator/old.cc line 407, but it is already registered from file ./onnx/defs/generator/old.cc line 407
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DeformConv (domain:  version: 19) from file ./onnx/defs/nn/old.cc line 763, but it is already registered from file ./onnx/defs/nn/old.cc line 763
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DequantizeLinear (domain:  version: 19) from file ./onnx/defs/quantization/old.cc line 92, but it is already registered from file ./onnx/defs/quantization/old.cc line 92
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Identity (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 3514, but it is already registered from file ./onnx/defs/tensor/old.cc line 3514
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name If (domain:  version: 19) from file ./onnx/defs/controlflow/old.cc line 32, but it is already registered from file ./onnx/defs/controlflow/old.cc line 32
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Loop (domain:  version: 19) from file ./onnx/defs/controlflow/old.cc line 264, but it is already registered from file ./onnx/defs/controlflow/old.cc line 264
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 3912, but it is already registered from file ./onnx/defs/tensor/old.cc line 3912
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QuantizeLinear (domain:  version: 19) from file ./onnx/defs/quantization/old.cc line 22, but it is already registered from file ./onnx/defs/quantization/old.cc line 22
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reshape (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 732, but it is already registered from file ./onnx/defs/tensor/old.cc line 732
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Resize (domain:  version: 19) from file ./onnx/defs/tensor/defs.cc line 2214, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2214
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scan (domain:  version: 19) from file ./onnx/defs/controlflow/old.cc line 494, but it is already registered from file ./onnx/defs/controlflow/old.cc line 494
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Shape (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 6179, but it is already registered from file ./onnx/defs/tensor/old.cc line 6179
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Size (domain:  version: 19) from file ./onnx/defs/tensor/old.cc line 6307, but it is already registered from file ./onnx/defs/tensor/old.cc line 6307
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AffineGrid (domain:  version: 20) from file ./onnx/defs/tensor/defs.cc line 2444, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2444
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConstantOfShape (domain:  version: 20) from file ./onnx/defs/generator/old.cc line 649, but it is already registered from file ./onnx/defs/generator/old.cc line 649
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DFT (domain:  version: 20) from file ./onnx/defs/math/defs.cc line 2895, but it is already registered from file ./onnx/defs/math/defs.cc line 2895
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Gelu (domain:  version: 20) from file ./onnx/defs/math/defs.cc line 603, but it is already registered from file ./onnx/defs/math/defs.cc line 603
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GridSample (domain:  version: 20) from file ./onnx/defs/tensor/old.cc line 37, but it is already registered from file ./onnx/defs/tensor/old.cc line 37
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ImageDecoder (domain:  version: 20) from file ./onnx/defs/image/defs.cc line 39, but it is already registered from file ./onnx/defs/image/defs.cc line 39
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name IsInf (domain:  version: 20) from file ./onnx/defs/tensor/defs.cc line 2973, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2973
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name IsNaN (domain:  version: 20) from file ./onnx/defs/tensor/defs.cc line 2957, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2957
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMax (domain:  version: 20) from file ./onnx/defs/reduction/defs.cc line 15, but it is already registered from file ./onnx/defs/reduction/defs.cc line 15
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ReduceMin (domain:  version: 20) from file ./onnx/defs/reduction/defs.cc line 20, but it is already registered from file ./onnx/defs/reduction/defs.cc line 20
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RegexFullMatch (domain:  version: 20) from file ./onnx/defs/text/defs.cc line 38, but it is already registered from file ./onnx/defs/text/defs.cc line 38
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name StringConcat (domain:  version: 20) from file ./onnx/defs/text/defs.cc line 10, but it is already registered from file ./onnx/defs/text/defs.cc line 10
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name StringSplit (domain:  version: 20) from file ./onnx/defs/text/defs.cc line 71, but it is already registered from file ./onnx/defs/text/defs.cc line 71
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cast (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 84, but it is already registered from file ./onnx/defs/tensor/defs.cc line 84
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CastLike (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 145, but it is already registered from file ./onnx/defs/tensor/defs.cc line 145
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Constant (domain:  version: 21) from file ./onnx/defs/generator/defs.cc line 18, but it is already registered from file ./onnx/defs/generator/defs.cc line 18
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConstantOfShape (domain:  version: 21) from file ./onnx/defs/generator/defs.cc line 67, but it is already registered from file ./onnx/defs/generator/defs.cc line 67
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DequantizeLinear (domain:  version: 21) from file ./onnx/defs/quantization/defs.cc line 148, but it is already registered from file ./onnx/defs/quantization/defs.cc line 148
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Flatten (domain:  version: 21) from file ./onnx/defs/nn/defs.cc line 1976, but it is already registered from file ./onnx/defs/nn/defs.cc line 1976
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GroupNormalization (domain:  version: 21) from file ./onnx/defs/nn/defs.cc line 2719, but it is already registered from file ./onnx/defs/nn/defs.cc line 2719
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Identity (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 2696, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2696
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name If (domain:  version: 21) from file ./onnx/defs/controlflow/defs.cc line 24, but it is already registered from file ./onnx/defs/controlflow/defs.cc line 24
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Loop (domain:  version: 21) from file ./onnx/defs/controlflow/defs.cc line 209, but it is already registered from file ./onnx/defs/controlflow/defs.cc line 209
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Pad (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 3669, but it is already registered from file ./onnx/defs/tensor/defs.cc line 3669
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QLinearMatMul (domain:  version: 21) from file ./onnx/defs/math/defs.cc line 1861, but it is already registered from file ./onnx/defs/math/defs.cc line 1861
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name QuantizeLinear (domain:  version: 21) from file ./onnx/defs/quantization/defs.cc line 38, but it is already registered from file ./onnx/defs/quantization/defs.cc line 38
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Reshape (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 223, but it is already registered from file ./onnx/defs/tensor/defs.cc line 223
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scan (domain:  version: 21) from file ./onnx/defs/controlflow/defs.cc line 386, but it is already registered from file ./onnx/defs/controlflow/defs.cc line 386
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Shape (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 412, but it is already registered from file ./onnx/defs/tensor/defs.cc line 412
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Size (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 478, but it is already registered from file ./onnx/defs/tensor/defs.cc line 478
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Squeeze (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 1703, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1703
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Transpose (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 1075, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1075
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Unsqueeze (domain:  version: 21) from file ./onnx/defs/tensor/defs.cc line 1812, but it is already registered from file ./onnx/defs/tensor/defs.cc line 1812
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name EyeLike (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 139, but it is already registered from file ./onnx/defs/generator/defs.cc line 139
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomUniform (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 192, but it is already registered from file ./onnx/defs/generator/defs.cc line 192
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomNormal (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 227, but it is already registered from file ./onnx/defs/generator/defs.cc line 227
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomUniformLike (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 262, but it is already registered from file ./onnx/defs/generator/defs.cc line 262
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RandomNormalLike (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 308, but it is already registered from file ./onnx/defs/generator/defs.cc line 308
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Multinomial (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 349, but it is already registered from file ./onnx/defs/generator/defs.cc line 349
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Bernoulli (domain:  version: 22) from file ./onnx/defs/generator/defs.cc line 537, but it is already registered from file ./onnx/defs/generator/defs.cc line 537
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ThresholdedRelu (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 339, but it is already registered from file ./onnx/defs/math/defs.cc line 339
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Selu (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 369, but it is already registered from file ./onnx/defs/math/defs.cc line 369
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Elu (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 417, but it is already registered from file ./onnx/defs/math/defs.cc line 417
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Mish (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 455, but it is already registered from file ./onnx/defs/math/defs.cc line 455
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HardSigmoid (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 822, but it is already registered from file ./onnx/defs/math/defs.cc line 822
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name HardSwish (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 858, but it is already registered from file ./onnx/defs/math/defs.cc line 858
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softsign (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1204, but it is already registered from file ./onnx/defs/math/defs.cc line 1204
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Softplus (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1239, but it is already registered from file ./onnx/defs/math/defs.cc line 1239
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sin (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1515, but it is already registered from file ./onnx/defs/math/defs.cc line 1515
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cos (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1538, but it is already registered from file ./onnx/defs/math/defs.cc line 1538
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Tan (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1561, but it is already registered from file ./onnx/defs/math/defs.cc line 1561
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Asin (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1584, but it is already registered from file ./onnx/defs/math/defs.cc line 1584
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Acos (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1607, but it is already registered from file ./onnx/defs/math/defs.cc line 1607
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Atan (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1630, but it is already registered from file ./onnx/defs/math/defs.cc line 1630
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Sinh (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1697, but it is already registered from file ./onnx/defs/math/defs.cc line 1697
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Cosh (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1720, but it is already registered from file ./onnx/defs/math/defs.cc line 1720
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Asinh (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1743, but it is already registered from file ./onnx/defs/math/defs.cc line 1743
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Acosh (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1766, but it is already registered from file ./onnx/defs/math/defs.cc line 1766
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Atanh (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 1789, but it is already registered from file ./onnx/defs/math/defs.cc line 1789
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Round (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 2100, but it is already registered from file ./onnx/defs/math/defs.cc line 2100
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Det (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 2118, but it is already registered from file ./onnx/defs/math/defs.cc line 2118
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name NegativeLogLikelihoodLoss (domain:  version: 22) from file ./onnx/defs/math/defs.cc line 2377, but it is already registered from file ./onnx/defs/math/defs.cc line 2377
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name AveragePool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 317, but it is already registered from file ./onnx/defs/nn/defs.cc line 317
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxPool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 338, but it is already registered from file ./onnx/defs/nn/defs.cc line 338
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxUnpool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 481, but it is already registered from file ./onnx/defs/nn/defs.cc line 481
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpPool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 635, but it is already registered from file ./onnx/defs/nn/defs.cc line 635
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name MaxRoiPool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 730, but it is already registered from file ./onnx/defs/nn/defs.cc line 730
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Conv (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 833, but it is already registered from file ./onnx/defs/nn/defs.cc line 833
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ConvTranspose (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1366, but it is already registered from file ./onnx/defs/nn/defs.cc line 1366
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DeformConv (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1373, but it is already registered from file ./onnx/defs/nn/defs.cc line 1373
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalAveragePool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1531, but it is already registered from file ./onnx/defs/nn/defs.cc line 1531
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalMaxPool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1535, but it is already registered from file ./onnx/defs/nn/defs.cc line 1535
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GlobalLpPool (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1584, but it is already registered from file ./onnx/defs/nn/defs.cc line 1584
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name InstanceNormalization (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1775, but it is already registered from file ./onnx/defs/nn/defs.cc line 1775
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LpNormalization (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1831, but it is already registered from file ./onnx/defs/nn/defs.cc line 1831
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Dropout (domain:  version: 22) from file ./onnx/defs/nn/defs.cc line 1865, but it is already registered from file ./onnx/defs/nn/defs.cc line 1865
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RoiAlign (domain:  version: 22) from file ./onnx/defs/object_detection/defs.cc line 24, but it is already registered from file ./onnx/defs/object_detection/defs.cc line 24
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name RNN (domain:  version: 22) from file ./onnx/defs/rnn/defs.cc line 218, but it is already registered from file ./onnx/defs/rnn/defs.cc line 218
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GRU (domain:  version: 22) from file ./onnx/defs/rnn/defs.cc line 315, but it is already registered from file ./onnx/defs/rnn/defs.cc line 315
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LSTM (domain:  version: 22) from file ./onnx/defs/rnn/defs.cc line 423, but it is already registered from file ./onnx/defs/rnn/defs.cc line 423
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name GridSample (domain:  version: 22) from file ./onnx/defs/tensor/defs.cc line 2340, but it is already registered from file ./onnx/defs/tensor/defs.cc line 2340
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ArrayFeatureExtractor (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 15, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 15
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Binarizer (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 79, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 79
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CastMap (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 99, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 99
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name CategoryMapper (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 159, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 159
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name DictVectorizer (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 224, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 224
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name FeatureVectorizer (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 269, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 269
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Imputer (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 293, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 293
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LabelEncoder (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/old.cc line 22, but it is already registered from file ./onnx/defs/traditionalml/old.cc line 22
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LinearClassifier (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 429, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 429
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LinearRegressor (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 531, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 531
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Normalizer (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 569, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 569
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name OneHotEncoder (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 593, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 593
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SVMClassifier (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 669, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 669
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name SVMRegressor (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 746, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 746
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name Scaler (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 641, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 641
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsembleClassifier (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/old.cc line 72, but it is already registered from file ./onnx/defs/traditionalml/old.cc line 72
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsembleRegressor (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/old.cc line 341, but it is already registered from file ./onnx/defs/traditionalml/old.cc line 341
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name ZipMap (domain: ai.onnx.ml version: 1) from file ./onnx/defs/traditionalml/defs.cc line 1209, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 1209
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LabelEncoder (domain: ai.onnx.ml version: 2) from file ./onnx/defs/traditionalml/old.cc line 561, but it is already registered from file ./onnx/defs/traditionalml/old.cc line 561
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsembleClassifier (domain: ai.onnx.ml version: 3) from file ./onnx/defs/traditionalml/old.cc line 175, but it is already registered from file ./onnx/defs/traditionalml/old.cc line 175
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsembleRegressor (domain: ai.onnx.ml version: 3) from file ./onnx/defs/traditionalml/old.cc line 422, but it is already registered from file ./onnx/defs/traditionalml/old.cc line 422
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name LabelEncoder (domain: ai.onnx.ml version: 4) from file ./onnx/defs/traditionalml/defs.cc line 332, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 332
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsemble (domain: ai.onnx.ml version: 5) from file ./onnx/defs/traditionalml/defs.cc line 1017, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 1017
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsembleRegressor (domain: ai.onnx.ml version: 5) from file ./onnx/defs/traditionalml/defs.cc line 917, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 917
+2637.809	out	
+2637.809	out	Schema error: Trying to register schema with name TreeEnsembleClassifier (domain: ai.onnx.ml version: 5) from file ./onnx/defs/traditionalml/defs.cc line 800, but it is already registered from file ./onnx/defs/traditionalml/defs.cc line 800
+2637.809	out	
+2637.809	out	{"pictures": 36, "cpu_ms": 7.0, "enemy": {"things": 29, "precision": 0.826, "recall": 0.655, "in_reach": 0.864}, "body": {"things": 32, "precision": 0.786, "recall": 0.688}, "weapon": {"things": 26, "precision": 0.833, "recall": 0.385}, "item": {"things": 24, "precision": 0.75, "recall": 0.625}, "door": {"things": 2, "precision": null, "recall": 0.0}}
+2946.509	cmd	the detector in the match (data: a frag is never a condition)
+2946.509	out	robot-b on the detector, 302 s, by the server: 7 frags, 3 deaths, 0 rocket suicides; it aimed 170 times
+2946.509	out	its pod: 258m of CPU, throttled 14.3% of the time
+2946.569	note	a visitor of the live page takes robot-a and drives it: the page gives keys held now, from a fixed list; the host's streamer pulls them and hands them to the robot
+2951.228	cmd	kubectl exec -n house doom-bot-a -- cat /tmp/drive   (what the streamer handed robot-a)
+2951.228	out	{"hold": ["fire", "up"]}
+2952.468	note	how long a visitor's key takes to reach the robot: the page holds the host's pull until it changes, one channel stays open to the robot
+3092.561	cmd	a visitor's key to the robot's pod, measured (#172; the target: under 500 ms)
+3092.561	out	key to robot, ms: 13, 37, 21, 25, 83, 12 | median 23 ms
+3092.561	out	what the driver sees (#180): turning left for 4 s, 11 new frames of 20 samples
+3092.561	out	where the robot is, as its driver is told (#177): [849, 804, 140]; without the driver's cookie: None
+3092.609	note	robot-a's 10-minute session runs out while someone drives it: it stays in the match, and leaves only a minute after the last key
+3336.161	cmd	robot-a's session, its time up while driven (#186)
+3336.161	out	no key held
+3336.161	out	25 s past its time the same brain (pid 1484) still plays
+3336.161	out	nobody drives: the session ended 71 s past its time
+3336.214	cmd	mesh host house close
+3345.109	out	party: house -> carmack: closed: the house match is closed
+3345.109	out	party: house -> petersen: closed: the house match is closed
+3345.109	out	party: house -> romero: closed: the house match is closed
+3345.109	out	party: petersen -> house: closed: the house match is closed; accept again to play when it reopens
+3351.098	out	house: eagle-eye left the house match: its view is off
+3351.355	out	house: closed - the offers are withdrawn and the parties with the house closed
+3366.954	note	panic: the house's broadcast stops at once with everything else
+3476.519	note	where am I: robot-a's own game says where it stands and faces; its brain finds the room on the map it read from the WAD
+3507.265	cmd	kubectl exec -n house doom-bot-a -- /tmp/where.json, once a second for 30 s
+3507.265	out	last: {"deg": 216, "px": 719, "py": 585, "sector": 38, "x": 784, "y": -143, "age": 0.2}
+3507.265	out	30 s: 25 places, 6 sectors, the oldest reading 1.0 s
+3507.315	note	a team match: robot-a and robot-b on one side, telling friend from foe by what they see and talking on the game's team chat; friendly fire is on
+3507.802	cmd	mesh host house mode team
+3507.803	out	house: the match is team from its next start
+3507.803	out	house: one runs now; to change it: mesh host house stop && mesh host house start
+3554.991	cmd	mesh host house start
+3554.991	out	house: its quota (3000m of CPU, 2560 MiB) is more than the machine it runs on can give (hostpc: 2000m, 2830 MiB allocatable). It runs while the pods use less than their limits; if the match stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has what each pod uses)
+3554.991	out	house: a team match: robot-a and robot-b are blue (a player who joins too), robot-c and robot-d red
+3554.991	out	house: the match runs (server, robots robot-a and robot-b, the spectators doom-watch-house following robot-a and doom-watch-house-b following robot-b; frames: mesh host house frame [b])
+3866.781	cmd	the team match, judged by the server's own obituaries (never an input to a brain)
+3866.781	out	robot-a: 6 frags, 13 deaths, 0 teammates killed
+3866.781	out	robot-b: 16 frags, 15 deaths, 1 teammates killed
+3866.781	out	robot-c: 13 frags, 7 deaths, 0 teammates killed
+3866.781	out	robot-d: 15 frags, 15 deaths, 3 teammates killed
+3866.781	out	robot-a and robot-b, the brain itself: 226 aims, 619 searches, 46 spared, 0 follows, 49 calls, 49 heard
+3912.627	note	the live page on its own: live auto keeps the house match on the air whenever the cluster is up, with nobody starting it
+3978.725	note	#152: live auto also syncs the players' views, with no tick typed: a view nobody accepted goes within a check
+3990.729	note	the host's bot switches the live page through the console's API: off is off the air, not down
+4061.288	note	the panel: what the proofs of concept under the game are doing now, read from the cluster (docs/PANEL.md)
+4072.371	note	what expires and when: the mesh's CAs, every node's certificate and every lease, soonest first; the tick warns a day ahead, once
+4072.713	cmd	mesh host expiries
+4072.713	out	3 certificate(s) within 1d00h: renew them before the end (leases end as the pool decides)
+4072.713	out	KIND   NAME                 ENDS                  LEFT
+4072.713	out	node   hostpc               2026-12-23T05:26:17Z  5h11m
+4072.713	out	node   cp                   2026-12-23T23:05:49Z  22h51m
+4072.713	out	node   lh                   2026-12-23T23:05:49Z  22h51m
+4072.713	out	ca     persistent           2027-12-22T23:05:49Z  364d22h
+4072.713	out	ca     pool                 2027-12-22T23:05:49Z  364d22h
+4073.092	cmd	the admission events: the tick's warnings (events.jsonl)
+4073.092	out	hostpc's mesh certificate expires at 2026-12-23T01:19:33Z (1h56m)
+4073.092	out	hostpc's mesh certificate expires at 2026-12-23T05:26:17Z (5h42m)

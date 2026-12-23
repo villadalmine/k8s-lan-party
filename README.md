@@ -69,6 +69,7 @@ The house's robots are the project's second subject: how a program that only see
 | v0.13 | they read their own status bar; tactics as a state machine; driving without lag |
 | v0.14 | they tell friends from foes, talk on the team chat and know where they stand |
 | v0.15 | a real rival: aim, items by the map, three difficulties, and a benchmark that decides what stays |
+| v0.16 | eyes that learned: a small neural network on CPU finds players, weapons, items and doors on the screen |
 
 The host picks one with `mesh host bot-profile robot-a tactical normal`. A change to a brain stays only if the benchmark shows it plays better,
 or shows it no worse and it fixes something seen.
@@ -215,11 +216,11 @@ Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
 **Next**, one release each, in this order and with no dates ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)):
 
-1. **v0.16** a small detector on CPU: a neural network that finds enemies, weapons and items on the robot's screen.
-2. **v0.17** a robot that learns: a small model on CPU decides where to go and when to fight, once the robots have been measured against a person.
-3. **v0.18** robots on real hardware: a player's robots on their own CPU, RAM or GPU, a video world model as an experiment, and the same benchmark on each.
-4. **v0.19** an LLM that plans a few times a minute, local or through OpenRouter, with a budget.
-5. **v0.20** the host's panel with actions.
+1. **v0.17** a robot that learns: a small model on CPU decides how to move in a fight, if it beats the rules; robots measured against a person; and
+   robots that talk on the chat, in character, through a small local language model.
+2. **v0.18** robots on real hardware: a player's robots on their own CPU, RAM or GPU, a video world model as an experiment, and the same benchmark on each.
+3. **v0.19** an LLM that plans a few times a minute, local or through OpenRouter, with a budget.
+4. **v0.20** the host's panel with actions.
 
 Not scheduled: public servers, and the platform's open questions (the backlog milestone).
 
