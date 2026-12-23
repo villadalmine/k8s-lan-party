@@ -201,8 +201,11 @@ def answer(text: str) -> str:
 
 
 # A robot that tells a player it is no robot, or that it is a person (a model said it: "no soy un bot"), says nothing instead. The text has been through plain(): no apostrophes.
-HUMAN = re.compile(r"\b(?:no soy|no somos|not|aren t|isn t)\s+(?:(?:un|una|unos|ningun|ninguna|a|an|any)\s+)?(?:bots?|robots?|maquinas?|machines?|ia|ai)\b"
-                   r"|\b(?:(?<!no )soy|i am|i m|im)\s+(?:(?:un|una|a|an)\s+)?(?:ser\s+)?(?:human[oa]?|persona|person)\b", re.I)
+# Up to two words may stand between ("no soy un simple bot", "I am a real person"): a line refused for nothing costs less than that lie. A list of
+# phrases, not a judge of meaning: another way to say it may pass.
+_FEW = r"(?:(?!not\b|no\b)[a-z]+\s+){0,2}"
+HUMAN = re.compile(r"\b(?:no soy|no somos|nunca fui|not|never|(?:aren|isn|ain) t|(?:am|m|im|are|re|is) no)\s+" + _FEW + r"(?:bots?|robots?|robotic[oa]?|maquinas?|machines?|ia|ai)\b"
+                   r"|\b(?:(?<!no )(?:soy|somos)|i am|i m|im|we are|we re)\s+" + _FEW + r"(?:human[oa]?s?|personas?|person|people)\b", re.I)
 
 # Its character says it never insults, and a model did ("eres un estupido", to a player). A short list of the plain ones: not a judge of tone.
 INSULT = re.compile(r"\b(?:estupid[oa]s?|idiotas?|imbecil(?:es)?|tarad[oa]s?|pelotud[oa]s?|bolud[oa]s?|inutil(?:es)?|tont[oa]s?|stupid|idiots?|morons?|dumb|losers?|retards?)\b", re.I)

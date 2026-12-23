@@ -389,8 +389,8 @@ The same model (Qwen3.5 4B) and the same 20 lines, one request at a time. One co
 - **To rent one by the minute** (Google Cloud): `examples/gcp/rent-gpu.sh plan` says the most it can cost; `run --yes-spend` creates it, measures and deletes it.
 - **What a GPU buys.** The answer comes 4 to 12 times sooner, so a player gets it while the moment lasts. It does not make it truer.
 - **Details made up** (a bomb, a grenade launcher) came with every GPU and are not counted: nothing in the text tells them from a figure of speech.
-- **A robot that says it is no robot**, or insults somebody (on the T4 one called a player stupid), is now refused, as an invented number is. The insults are a
-  short list of words: a rude line without them still passes.
+- **A robot that says it is no robot**, or insults somebody (on the T4 one called a player stupid), is now refused, as an invented number is. Both are
+  short lists of phrases: another way to say it still passes.
 - **Not the same program everywhere:** llama.cpp with Vulkan on the M4000 and the P4, with CUDA on the T4, and the board's own server on the NPU.
 - **A plain CPU is not in the table:** the two computers at hand were busy with other work, and the number would have been wrong. `poc/talk-bench.sh <model.gguf> cpu` measures it.
 - **What the rental cost:** two of about 6 minutes, the first one lost to a fault in our script; at the spot price, a few cents. Nothing was left in the project.

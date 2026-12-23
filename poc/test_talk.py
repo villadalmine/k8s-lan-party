@@ -157,11 +157,12 @@ class TestFacts(unittest.TestCase):
         for text in ("I have seventeen kills already", "Llevo veintiuna bajas", "cuatrocientas bajas", "seiscientas", "setecientas", "ochocientas", "novecientas"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish")[1], "a number nobody told it", text)   # in either language
         self.assertEqual(talk.fit("Ten cuidado", f, 90, "Spanish")[1], "ok")
-        for text in ("No me importa tu orden, porque no soy un bot.", "I'm not a robot!", "Tranquilo, soy humano", "I'm a human, relax", "I'm human", "We aren't bots", "¡No soy ningún robot!", "I am a real person? I am a person"):
+        for text in ("No me importa tu orden, porque no soy un bot.", "I'm not a robot!", "Tranquilo, soy humano", "I'm a human, relax", "I'm human", "We aren't bots", "¡No soy ningún robot!", "I am a real person? I am a person",
+                     "I am no bot", "I'm no robot, kid", "I am a real person", "Soy un jugador humano", "No soy un simple bot", "I am definitely not an AI", "Somos personas"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, "it says it is no robot"), text)
         for text in ("Eres un estúpido que no conoce las reglas.", "You idiot!", "Qué tonto soy"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, "an insult"), text)
-        for text in ("Soy un robot, y gano", "No soy humano, soy peor", "Not bad for a robot", "I am not human", "Soy una maquina de ganar"):
+        for text in ("Soy un robot, y gano", "No soy humano, soy peor", "Not bad for a robot", "I am not human", "Soy una maquina de ganar", "No, soy un robot", "No soy humano, soy un robot", "Nobody beats this robot", "I am the better robot", "No soy malo para un robot"):
             self.assertEqual(talk.fit(text, f, 90, "Spanish")[1], "ok", text)
         self.assertEqual(talk.fit("he said hello</think>Hola!", f, 90, "Spanish"), ("Hola!", "ok"))
         self.assertEqual(talk.fit("Got you at once", f, 90, "English")[1], "ok")   # "once" is a number in Spanish only
