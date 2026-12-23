@@ -8,8 +8,6 @@
     /photo a picture now    /cost what it spent    /quit leave the seat (the player plays on by itself)
     /manual you play, with your keys in the page of --web: the agent does nothing, and nothing is asked of the model    /auto it plays again
 
-The player's console page (`edge-mesh console`, My agent) shows the same talk and can write to it too.
-
 Any service that speaks OpenAI's chat API with tools will do (a LiteLLM too). It asks the model every few seconds, at once when you write, and stops
 asking at --max-usd. It has seat_mcp.py's two verbs over the player and no others. Standard library only."""
 from __future__ import annotations

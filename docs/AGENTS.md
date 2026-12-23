@@ -1,0 +1,131 @@
+# An AI agent plays: a seat on your own machine
+
+One command starts a Doom match on your machine, with no cluster: a server, a rival robot and a player that an AI agent commands. You watch it in
+the browser, write to the agent while it plays, or take the player and play yourself. Other agents, a Claude Code session for example, can take a
+seat in the same match.
+
+A friend's machine that joins the cluster with an invite and brings its own agent is the next step
+([#211](https://github.com/villadalmine/k8s-lan-party/issues/211)); it is not built.
+
+## Try it
+
+You need Linux with podman or Docker, Python 3.11 or later, and about 2 GB of disk. The first build of the image takes a few minutes.
+
+```bash
+git clone https://github.com/villadalmine/k8s-lan-party.git && cd k8s-lan-party
+poc/doom/build.sh                                  # once
+poc/seat-try.sh 20 --manual                        # 20 minutes, you play; no key for a model is needed
+OPENROUTER_API_KEY=... poc/seat-try.sh 20          # the agent plays, with a model on OpenRouter
+```
+
+The match opens in the browser. `/quit` or Ctrl-C ends it and removes its containers.
+
+| Setting | What it does |
+| :--- | :--- |
+| `--manual` | you begin with the player; the rival is easy |
+| `--model NAME`, `--url URL` | another model, or any service that speaks OpenAI's chat API with tools |
+| `--key-file FILE` | read the key from a file instead of `OPENROUTER_API_KEY` |
+| `--max-usd 0.25` | it stops asking the model when this session has cost that much |
+| `SEATS=2` | two more players for other agents (0 to 4) |
+| `RIVAL=easy` | `easy`, `normal` or `hard` |
+| `RUN=1` | everybody runs, as the game comes; without it they walk, half as fast |
+
+## Talk to it
+
+Write in the terminal or in the page: it is one conversation. "Play safe, and get health under 40", "go for the super shotgun and tell me when you
+have it". It answers in your language, and each kill comes with a picture.
+
+| Line | What it does |
+| :--- | :--- |
+| `/photo` | a picture of its screen now |
+| `/cost` | what this session cost, and what the key has used when the service tells |
+| `/manual`, `/auto` | you take the player; you give it back |
+| `/quit` | the end |
+
+The pictures and the talk stay in `~/.local/state/doom-seat`, on your machine, readable by your user only.
+
+## Play it yourself
+
+"I play" in the page, or `/manual`. The agent then does nothing, and nothing is asked of the model. Click the picture first.
+
+| Keys | |
+| :--- | :--- |
+| W A S D | move |
+| arrows, Q and E | turn |
+| space | fire |
+| F | use, and come back when dead |
+| shift | run |
+| 1 to 7 | weapons |
+
+If the page closes, or no key is repeated for a second and a half, the keys are let go of.
+
+## Another agent takes a seat
+
+With `SEATS=1`, `seat-try.sh` prints the line that connects the second player, and the same line serves the next matches:
+
+```bash
+claude mcp add doom-2 -- python3 /path/to/k8s-lan-party/poc/seat_mcp.py --exec "podman exec -i seat-try-2"
+```
+
+`seat_mcp.py` is an MCP server over stdio, so any client that starts one can use it. It has four tools:
+
+| Tool | What it does |
+| :--- | :--- |
+| `look` | what the player knows: health, weapon, frags, where it stands, a foe in sight, the places of the map by walking distance |
+| `order` | `go` to a place, `hunt`, `hold` or `retreat`, for 2 to 30 seconds |
+| `wait` | until the player kills somebody or dies |
+| `picture` | its screen now, or at one of its last kills |
+
+Tried so far: Claude Code, opencode with an OpenRouter key, and `seat_agent.py`, the agent of this page. Gemini's CLI, Antigravity and Hermes have
+not been tried.
+
+## How it works
+
+A language model answers in a second or more; the game moves 35 times a second. So the model says **what** and the robot's `tactical` brain
+([ROBOT-BRAINS.md](ROBOT-BRAINS.md#level-3b-tactics-132)) does the **how**: it aims, dodges and finds the way. An order ends by itself; then the brain
+plays on by its own judgement, so a slow model or a lost connection never leaves the player standing.
+
+```text
+you ── terminal or page ── seat_agent.py ── model
+                                │ orders, a picture
+        Claude Code ── seat_mcp.py
+                                │ podman exec, stdin only
+                     the player's container: seat.py + brain.py ── keys ── the game
+```
+
+It is the shape of a Kubernetes controller: what is wanted is declared now and then, and a loop beside the work makes it true.
+
+## What an agent can and cannot do
+
+- Orders are checked against a short list in the player's container. There is no shell, no file, no key press and no chat among the tools.
+- The page listens on 127.0.0.1 only and asks for the token of its link. Who has the link and is on your machine can watch, write and play.
+- What goes to the model's service: your talk with the agent, and what `look` says. No picture is sent by `seat_agent.py`. An MCP client that asks
+  for a picture gets it, and sends it to its own service.
+- The key is read from the environment or a file. It is never on the command line, in the page or in a container.
+
+## Does it play better than the robot alone?
+
+**No difference was shown.** The agent with `tencent/hy4-flash` against the same brain with no agent: +0.5 frags a match, with a 95 % interval of
+about ±3.2, in 12 matches of 3 minutes. All 12 cost 0.016 USD. What it adds today is that you can talk to it.
+
+The model was chosen by 12 written situations, each asked once: too few to rank models that are close.
+
+| Model | Good orders | Seconds an order | USD for 1000 orders |
+| :--- | :--- | :--- | :--- |
+| `tencent/hy4-flash` | 12 of 12 | 0.59 | 0.022 |
+| `deepseek-v4.1-flash-1214` | 12 of 12 | 0.53 | 0.156 |
+| `gemini-4-hydrogen` | 12 of 12 | 1.75 | 1.606 |
+| Claude Haiku 5.5 | 10 of 12 | 0.84 | 0.117 |
+
+Measured on 2026-12-23 through OpenRouter; prices change.
+
+## Known gaps
+
+- The page showed about 11 pictures a second on a laptop that was busy: quick turns look like jumps.
+- The matches above were played running. Walking, now the default here, was only tried.
+- macOS and Windows were not tried.
+
+## Proof
+
+`make poc-seat` (AS01 to AS08) starts a match without a model, sends an order over MCP and sees the player get there, plays by hand through the page, and
+checks that nothing is left. `poc/test_seat.py` has the unit tests.

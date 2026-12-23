@@ -62,6 +62,7 @@ suites:
   - {id: poc-party, script: poc/poc-party.sh, runtime: [incus]}
   - {id: poc-console, script: poc/poc-console.sh, runtime: [incus]}
   - {id: poc-player, script: poc/poc-player.sh, runtime: [none]}
+  - {id: poc-seat, script: poc/poc-seat.sh, runtime: [docker]}
   - {id: poc-doom, script: poc/poc-doom.sh, runtime: [incus]}
   - {id: poc-participants-e2e, script: poc/poc-participants-e2e.sh, runtime: [incus]}
   - {id: poc-page, script: poc/poc-page.sh, runtime: [incus]}
@@ -323,6 +324,22 @@ features:
     paths: [poc/brains.py, poc/brains.yaml, poc/talk.py, poc/talk.yaml, poc/talk-bench.sh, poc/doom/wadmap.py, poc/doom/perception.py, poc/doom/detector/*, poc/page/live.py, poc/page/drive.py, poc/page/streamer.py, poc/page/autolive.py, poc/page/static/live.js, poc/page/deploy/emesh-live-*.service]
     components: [Odamex, FreeDM, ffmpeg, Caddy, ONNX Runtime, Python stdlib]
     docs: [docs/LIVE-PAGE.md, docs/PUBLIC-PAGE.md, docs/CONSOLE-BOTS.md, docs/ROBOT-BRAINS.md]
+
+  - id: agent-seat
+    description: a seat for an AI agent on one machine (#210, docs/AGENTS.md) - one command starts a match in containers; an agent gives its player orders over MCP and the robot's reflexes carry them out, a person talks to it in the terminal or a local page, or takes the player and plays by hand
+    layer: admission
+    user_facing: true
+    releases: []
+    learn:
+      concept: "A slow planner over a fast controller: the model says what to do every few seconds, a small loop beside the game does it many times a second."
+      analogy: "A rally co-driver: they call the next turn, and the driver's hands do the steering."
+      real_world: "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true."
+      seen_in: "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed."
+    proven_by:
+      - {suite: poc-seat, steps: [AS01-AS08]}
+    paths: [poc/doom/seat.py, poc/seat_mcp.py, poc/seat_agent.py, poc/seat_talk.py, poc/seat_web.py, poc/seat-try.sh, poc/poc-seat.sh, poc/test_seat.py]
+    components: [Odamex, FreeDM, MCP, podman or Docker, Python stdlib]
+    docs: [docs/AGENTS.md, docs/ROBOT-BRAINS.md]
 
   - id: panel
     description: the panel (#119, docs/PANEL.md) - what the proofs of concept under the game are doing now (nodes on the mesh, the kubelets' CPU and memory, WireGuard, namespaces, parties, games, admission), read from the running cluster by mesh host panel as counts and states only, each next to its feature's learn block on /live; sent to the public page inside the puller's report only when the host's profile config publishes it; a profile is an allowlist that off only narrows

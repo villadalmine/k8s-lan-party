@@ -10,6 +10,11 @@
    "concept": "Admission control for a limited pool: people request, the host approves within a quota, leases end, the next in line enters.",
    "real_world": "Scarce shared capacity such as GPU nodes or partner access, handed out in turn."
   },
+  "agent-seat": {
+   "analogy": "A rally co-driver: they call the next turn, and the driver's hands do the steering.",
+   "concept": "A slow planner over a fast controller: the model says what to do every few seconds, a small loop beside the game does it many times a second.",
+   "real_world": "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true."
+  },
   "cilium-guard": {
    "analogy": "A player's badge opens his own seat; it cannot rewrite the seating chart.",
    "concept": "Least privilege for a node's own credentials: a node agent's token must not be able to forge another node's identity.",

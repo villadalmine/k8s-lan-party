@@ -203,7 +203,8 @@ class Seat:
                "foe_last_seen_s": round((brain.tick - brain.seen_at) / brain.fps, 1) if 0 <= brain.seen_at and brain.tick - brain.seen_at < 60 * brain.fps else None,
                "order": dict(self.order, left=round(self.until - now, 1)) if self.order else None, "last_order": self.last,
                "pictures": [{"id": n, "ago": round(now - t, 1)} for t, n in self.pictures],
-               "events": [{"ago": round(now - t, 1), "what": e} for t, e in self.events if now - t < 30], "places": []}
+               "events": [{"ago": round(now - t, 1), "what": e} for t, e in self.events if now - t < 30],
+               "here": [round(x) for x in at] if at is not None else None, "places": []}
         if at is not None:
             x, y, deg = at
             far, _ = self.guide.grid.costs(x, y)

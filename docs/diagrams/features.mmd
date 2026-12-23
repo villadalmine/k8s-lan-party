@@ -14,6 +14,7 @@ flowchart LR
     s_poc_player["poc-player"]
     s_poc_pool["poc-pool"]
     s_poc_party["poc-party"]
+    s_poc_seat["poc-seat"]
     s_poc_page["poc-page"]
     s_poc_lighthouse["poc-lighthouse"]
     s_poc_nat["poc-nat"]
@@ -42,6 +43,7 @@ flowchart LR
     f_party["party"]
     f_doom["doom"]
     f_live_page["live-page"]
+    f_agent_seat["agent-seat"]
     f_panel["panel"]
     f_public_page["public-page"]
     f_lighthouse_external["lighthouse-external"]
@@ -81,6 +83,8 @@ flowchart LR
     c_Python_stdlib["Python stdlib"]
     c_Caddy["Caddy"]
     c_ONNX_Runtime["ONNX Runtime"]
+    c_MCP["MCP"]
+    c_podman_or_Docker["podman or Docker"]
     c_kubelet_stats_summary["kubelet stats/summary"]
     c_page["page"]
     c_lighthouse["lighthouse"]
@@ -156,6 +160,14 @@ flowchart LR
     p_poc_page_autolive_py["poc/page/autolive.py"]
     p_poc_page_static_live_js["poc/page/static/live.js"]
     p_poc_page_deploy_emesh_live___service["poc/page/deploy/emesh-live-*.service"]
+    p_poc_doom_seat_py["poc/doom/seat.py"]
+    p_poc_seat_mcp_py["poc/seat_mcp.py"]
+    p_poc_seat_agent_py["poc/seat_agent.py"]
+    p_poc_seat_talk_py["poc/seat_talk.py"]
+    p_poc_seat_web_py["poc/seat_web.py"]
+    p_poc_seat_try_sh["poc/seat-try.sh"]
+    p_poc_poc_seat_sh["poc/poc-seat.sh"]
+    p_poc_test_seat_py["poc/test_seat.py"]
     p_poc_panel_py["poc/panel.py"]
     p_poc_panel_yaml["poc/panel.yaml"]
     p_poc_page_panelspec_py["poc/page/panelspec.py"]
@@ -348,6 +360,20 @@ flowchart LR
   f_live_page -.-> p_poc_page_autolive_py
   f_live_page -.-> p_poc_page_static_live_js
   f_live_page -.-> p_poc_page_deploy_emesh_live___service
+  s_poc_seat -->|"AS01-AS08"| f_agent_seat
+  f_agent_seat --> c_Odamex
+  f_agent_seat --> c_FreeDM
+  f_agent_seat --> c_MCP
+  f_agent_seat --> c_podman_or_Docker
+  f_agent_seat --> c_Python_stdlib
+  f_agent_seat -.-> p_poc_doom_seat_py
+  f_agent_seat -.-> p_poc_seat_mcp_py
+  f_agent_seat -.-> p_poc_seat_agent_py
+  f_agent_seat -.-> p_poc_seat_talk_py
+  f_agent_seat -.-> p_poc_seat_web_py
+  f_agent_seat -.-> p_poc_seat_try_sh
+  f_agent_seat -.-> p_poc_poc_seat_sh
+  f_agent_seat -.-> p_poc_test_seat_py
   s_poc_doom -->|"DM39"| f_panel
   f_panel --> c_Kubernetes_API
   f_panel --> c_kubelet_stats_summary
