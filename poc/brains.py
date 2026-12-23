@@ -29,12 +29,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROBOTS = ("robot-a", "robot-b")                      # the house's robots (poc/doom/pod.sh bot a, b)
 ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
-RUNS = ("random", "pattern", "reflex", "tactical", "team")   # what poc/doom/brain.py runs today
+RUNS = ("random", "pattern", "reflex", "tactical", "team", "detector")   # what poc/doom/brain.py runs today
 PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
-PERCEPTION = ("none", "screen", "screen-and-status-bar")
+PERCEPTION = ("none", "screen", "screen-and-status-bar", "detector")
 DECISION = ("random", "pattern", "rules", "state-machine")
 SKILLS = ("easy", "normal", "hard")                    # #190, poc/doom/brain.py: SKILLS
-SKILLED = ("tactical", "team")
+SKILLED = ("tactical", "team", "detector")
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 

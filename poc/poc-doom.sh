@@ -726,6 +726,35 @@ difficulty() { # #190: the host makes robot-b easier with one verb: only robot-b
   j=$(env -u HOUSE_BRAIN_A -u HOUSE_BRAIN_B "$MESH" host bots --json --read-only) && printf '%s' "$j" | python3 -c 'import json,sys
 b = {x["robot"]: x for x in json.load(sys.stdin)}["robot-b"]
 sys.exit(0 if (b["profile"], b["runs"], b["pod"]) == ("tactical:easy", "tactical:easy", "running") else 1)' || { echo "mesh host bots: $j"; return 1; }; }
+detects() { # #134: robot-b looks at its screen with the detector: a small neural network, in its pod, on its CPU. First what it finds in pictures it
+  # never learned from (each with what is really on it), then 5 minutes of a match with foes in their own colours: it aims, its time and CPU are shown
+  say host "robot-b gets better eyes: a small neural network that finds players, bodies, weapons, items and doors on its screen, whatever their colour"
+  local o t0 log c0 c1 T0 T1; o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b detector 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b detector"
+  printf '%s\n' "$o" | grep -q "robot-b starts again with detector" || return 1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || { echo "robot-b is not Ready again"; return 1; }
+  o=$(HouseK exec -i doom-bot-b -- sh -c 'cat >/tmp/held.xz && python3 /usr/local/bin/detector.py check /tmp/held.xz; rm -f /tmp/held.xz' <"$POC/doom/testdata/detector-held.xz" 2>&1)
+  printf '%s\n' "$o" | told host "kubectl exec -n house doom-bot-b -- detector.py check   (pictures of matches it never learned from)"
+  printf '%s' "$o" | python3 -c 'import json,sys
+d = json.loads(sys.stdin.read().strip().splitlines()[-1]); e = d["enemy"]
+sys.exit(0 if d["pictures"] >= 20 and e["things"] >= 10 and min(e["precision"], e["recall"]) >= 0.6 and d["cpu_ms"] < 100 else 1)' || { echo "the detector does not see: $o"; return 1; }
+  wait_for 90 sees doom-bot-b || { echo "nothing reads robot-b's screen"; return 1; }
+  wait_for 90 named b >/dev/null || { echo "robot-b is not in the game"; return 1; }
+  local nb; nb=$(named b); t0=$(date -u +%Y-%m-%dT%H:%M:%SZ); T0=$(date +%s)
+  c0=$(HouseK exec doom-bot-b -- cat /sys/fs/cgroup/cpu.stat | tr '\n' ' '); sleep 300; nb="$nb,$(named b)"
+  c1=$(HouseK exec doom-bot-b -- cat /sys/fs/cgroup/cpu.stat | tr '\n' ' '); T1=$(date +%s)
+  log=$(HouseK logs doom-server --since-time="$t0" 2>/dev/null) || { echo "no server log"; return 1; }
+  o=$(HouseK exec doom-bot-b -- cat /tmp/perception.json 2>/dev/null) || o='{}'
+  local out rc; out=$(printf '%s' "$log" | python3 -c 'import json,sys
+sys.path.insert(0, sys.argv[1]); import brains
+mind = (json.loads(sys.argv[2] or "{}").get("brain")) or {}
+frags, deaths, own, *_ = brains.tally(sys.stdin.read(), sys.argv[3])
+a, b = (dict(zip(w[::2], map(int, w[1::2]))) for w in (sys.argv[4].split(), sys.argv[5].split()))
+secs, periods = int(sys.argv[6]), b["nr_periods"] - a["nr_periods"]
+cpu, held, aims = (b["usage_usec"] - a["usage_usec"]) / secs / 1000, b["nr_throttled"] - a["nr_throttled"], mind.get("aims", 0)
+print(f"robot-b on the detector, {secs} s, by the server: {frags} frags, {deaths} deaths, {own} rocket suicides; it aimed {aims} times")
+print(f"its pod: {cpu:.0f}m of CPU, throttled {100 * held / max(1, periods):.1f}% of the time")
+sys.exit(0 if aims > 0 else 1)' "$POC" "$o" "$nb" "$c0" "$c1" $((T1 - T0))); rc=$?
+  printf '%s\n' "$out" | told host "the detector in the match (data: a frag is never a condition)"; return $rc; }
 where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving
   say host "where am I: robot-a's own game says where it stands and faces; its brain finds the room on the map it read from the WAD"
   local o rc=1 i; for i in 1 2; do   # twice: a session may end and the next begin right then (about 17 s without a game)
@@ -1125,6 +1154,7 @@ step DM48 "#132: robot-b plays tactical (a state machine on its screen and its s
 step DM35 "L3-L5: a page server and the streamer: the page shows the house's changing frames, one view per robot named robot-a and robot-b, and the broadcast notice; only the house's spectators are read, nothing is on the page's disk" dumped live_on
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM52 "#190: the host sets robot-b to easy with mesh host bot-profile robot-b tactical easy: only robot-b starts again, its brain runs with that difficulty, mesh host bots says so; a difficulty that is not one is refused" dumped difficulty
+step DM53 "#134: robot-b looks at its screen with a small neural network, on its pod's CPU: it finds the players in pictures of matches it never learned from (precision and recall of 0.6 or more, under 100 ms each), then plays 5 minutes against foes in their own colours and aims at them; its CPU and throttling are shown" dumped detects
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session

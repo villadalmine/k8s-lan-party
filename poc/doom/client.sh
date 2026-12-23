@@ -25,7 +25,7 @@ cd /opt/odamex || exit 4
 # with no teams every foe is drawn in magenta (#188), a colour nothing on the map has: green is the medikits' and armours' too
 TEAMARGS=(+r_forceenemycolor 1 +r_enemycolor "ff 00 ff")
 case "${TEAM:-}" in
-  "") ;;
+  "") [ "${BRAIN:-}" != detector ] || TEAMARGS=() ;;   # #134: the detector needs no colour: it sees the players as a person does
   blue|red) TEAMARGS=(+cl_team "$TEAM" +r_forceteamcolor 1 +r_teamcolor "ff 00 ff" +r_forceenemycolor 1 +r_enemycolor "40 cf 00"
                       +bind f9 "say_team enemy here" +bind f10 "say_team need help") ;;
   *) echo "client $NAME: TEAM is blue or red" >&2; exit 4 ;;

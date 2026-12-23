@@ -47,7 +47,7 @@ class File(unittest.TestCase):
         bad = {
             "an unknown top key": GOOD.replace("robots:", "extra:\n  x: 1\nrobots:"),
             "an unknown profile key": GOOD.replace("    fps: 5", "    fps: 5\n    gpu: 1"),
-            "a profile the brain does not run": GOOD.replace("  pattern:\n", "  detector:\n").replace("robot-b: pattern", "robot-b: detector"),
+            "a profile the brain does not run": GOOD.replace("  pattern:\n", "  llm:\n").replace("robot-b: pattern", "robot-b: llm"),
             "a robot that is not the house's": GOOD + "  robot-c: reflex\n",
             "a robot on a missing profile": GOOD.replace("robot-b: pattern", "robot-b: random"),
             "a level that needs a GPU": GOOD.replace("level: 1", "level: 5"),
@@ -83,7 +83,7 @@ class Effective(unittest.TestCase):
         self.assertEqual(brains.effective(self.cfg, self.tmp, {})["robot-a"], ("reflex", "brains.yaml"), "the other robot unchanged")
 
     def test_a_choice_must_name_a_robot_and_a_profile_and_a_stale_one_is_ignored(self):
-        for robot, prof in (("robot-c", "reflex"), ("robot-a", "detector")):
+        for robot, prof in (("robot-c", "reflex"), ("robot-a", "llm")):
             with self.assertRaises(brains.BrainsError):
                 brains.set_choice(self.tmp, robot, prof, self.cfg)
         (self.tmp / "house").mkdir(exist_ok=True)
@@ -106,7 +106,7 @@ class Difficulty(unittest.TestCase):
             with self.assertRaises(brains.BrainsError, msg=bad):
                 brains.set_choice(self.tmp, "robot-a", bad, self.cfg)
         got = brains.effective(brains.load(HERE / "brains.yaml"), None, {})   # the file's own robots: one easier, one at its best
-        self.assertEqual((got["robot-a"][0], got["robot-b"][0]), ("tactical:normal", "tactical"))
+        self.assertEqual((got["robot-a"][0], got["robot-b"][0]), ("tactical:normal", "detector"))
 
     def test_the_hosts_choice_reaches_the_pod_and_the_status(self):
         brains.set_choice(self.tmp, "robot-a", "tactical:easy", self.cfg)

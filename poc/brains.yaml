@@ -27,6 +27,11 @@ profiles:
     perception: screen-and-status-bar   # and its teammates' colour, and what they say on the team chat
     decision: state-machine # tactical, with friends: never fire at or through one, follow, split the map, call (#133)
     fps: 5
-robots:                      # by the benchmark of docs/ROBOT-BRAINS.md "A real rival"
+  detector:
+    level: 4
+    perception: detector    # a small neural network on its screen: a player in any colour, a body, a weapon, an item, a door (#134)
+    decision: state-machine # tactical's
+    fps: 5
+robots:                      # by the benchmark of docs/ROBOT-BRAINS.md: "A real rival" and "Level 4"
   robot-a: tactical:normal   # one a person can beat
-  robot-b: tactical          # hard, the best there is
+  robot-b: detector          # hard, the best there is

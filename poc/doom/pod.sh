@@ -11,7 +11,7 @@
 #     from her browser (#102): frames and keys on 17777, behind the token; the server owner's own game is `pod.sh player "$IMAGE" romero romero`
 #     (<server owner> <watcher> [<player to follow>, default the server owner]; the host's watcher is `host`: Odamex name watch-host, D6)
 #   poc/doom/pod.sh bot "$IMAGE" a [reflex] | kubectl -n house apply -f -    # doom-bot-a: a robot that plays the house match (docs/LIVE-PAGE.md)
-#     for ever, 10 minutes at a time (robot a to d); its brain (#121, brain.py): reflex (the default), pattern, random, tactical or team; then its side in a team match, blue or red (#133); the house's
+#     for ever, 10 minutes at a time (robot a to d); its brain (#121, brain.py): reflex (the default), pattern, random, tactical, team or detector; then its side in a team match, blue or red (#133); the house's
 #     server and spectator are `server` and `watcher ... house host <bot>`
 #   poc/doom/pod.sh probe "$AGNHOST_IMAGE" | ...                       # doom-probe (only the suite): answers UDP on 10666 with its name, so
 #                                                                       # `client.sh --probe` tells an open party from a closed one without joining the game
@@ -40,8 +40,8 @@ case "${1:-}" in
     port=17777; pull=Never; cpu=400m; mem=384Mi ;;   # 400m: the player's quota (1000m) also holds the robot and the probe
   bot)
     pat="${3:?robot a, b, c or d}"; [[ "$pat" =~ ^[abcd]$ ]] || { echo "a bot is a, b, c or d" >&2; exit 2; }
-    brain="${4:-reflex}"; skill=""; case "$brain" in tactical:*|team:*) skill=${brain#*:}; brain=${brain%%:*} ;; esac   # tactical:easy (#190)
-    [[ "$brain" =~ ^(pattern|random|reflex|tactical|team)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical or team" >&2; exit 2; }   # #121
+    brain="${4:-reflex}"; skill=""; case "$brain" in tactical:*|team:*|detector:*) skill=${brain#*:}; brain=${brain%%:*} ;; esac   # tactical:easy (#190)
+    [[ "$brain" =~ ^(pattern|random|reflex|tactical|team|detector)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical, team or detector" >&2; exit 2; }   # #121
     [[ "$skill" =~ ^(easy|normal|hard)?$ ]] || { echo "a bot's difficulty is easy, normal or hard" >&2; exit 2; }; [ "$skill" != hard ] || skill=""
     side="${5:-}"; [[ "$side" =~ ^(blue|red)?$ ]] || { echo "a bot's side is blue or red" >&2; exit 2; }   # #133
     name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do ${side:+TEAM=$side }${skill:+SKILL=$skill }BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""

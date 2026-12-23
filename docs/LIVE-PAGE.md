@@ -145,8 +145,9 @@ rung of the robot brains ladder (#128): every later level changes only its decis
 | Brain | What it does |
 | :--- | :--- |
 | `reflex` | it looks at its screen: pressed forward and the picture barely changed, it is at a wall and turns; a player's green near the middle of the view, it turns toward it and fires (centred: fires); the view turns redder at once (a hit), it strafes firing; dead (the red death screen), it presses Use, the only key that respawns (before the server's own 3 s); otherwise it runs forward, sweeping now and then |
-| `tactical` (#132; the default since v0.15: robot-a on `normal`, robot-b on `hard`) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
+| `tactical` (#132; robot-a plays it on `normal` by default) | on top of reflex's screen, it reads its own status bar (#130: health, ammo, the weapon, frags) and runs a state machine: explore, fight, search (an enemy just lost: it turns to the side it was last seen), flee (health under 30 in danger: it backs away sidestepping), dead (Use). Its weapon is chosen by a score (ammo, the target's distance, safety), and it **never fires a rocket at a wall or at a point-blank target** (switching to the shotgun, the chaingun or the pistol): reflex's rockets at the walls next to it are what killed it most |
 | `team` (#133) | `tactical` in a team match: it tells a teammate from a foe by colour, never fires at or through one, follows a teammate for a while and then splits the map, and calls "enemy here" or "need help" on the game's own team chat |
+| `detector` (#134; robot-b plays it on `hard` by default since v0.16) | `tactical` with other eyes: a small neural network, on the pod's CPU, finds players, bodies, weapons, items and doors on the robot's own screen, whatever colour a player wears (its game does not paint foes magenta for it) |
 | `pattern` | the fixed patterns the robots played before #121: spin firing, run a little (a, b, c) |
 | `random` | a random key set every 3 ticks |
 
@@ -168,7 +169,7 @@ that would need a GPU is refused). The host changes a robot's brain without edit
 The effective profile is `HOUSE_BRAIN_A` / `HOUSE_BRAIN_B` when set at `mesh host house start` (the lab uses them), else the host's
 choice, else the file's. The host console has the same: `GET /api/v1/bots` and the verb `bot-profile` (a click to confirm); the public
 panel shows only counts: `house_robots`, `house_robots_seeing` (those whose brain reads its own screen) and `house_robots_easier` (those
-set to play easy or normal). Difficulty is for the brains that aim (`tactical`, `team`): how soon the robot reacts to a foe, how exact its
+set to play easy or normal). Difficulty is for the brains that aim (`tactical`, `team`, `detector`): how soon the robot reacts to a foe, how exact its
 aim is, and whether it goes after one it lost. Never its health or damage: every robot plays by the same rules. `NOW F/D` is the current
 session's frags and deaths, the server's own count (its playerlist); `LOG F/D` counts the obituaries in the server log's last 2 MB.
 The brain's thresholds were set on recorded frames of the house match (`poc/doom/testdata/`); one decision costs about 3 ms
