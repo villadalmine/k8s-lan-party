@@ -31,7 +31,9 @@ from urllib.parse import parse_qs
 HERE = Path(__file__).resolve().parent
 POC = HERE.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(1, str(POC))
 import actions  # noqa: E402
+import seat_talk  # noqa: E402
 import server  # noqa: E402
 
 NAME = re.compile(r"[a-z][a-z0-9-]{1,19}")
@@ -238,6 +240,7 @@ class Player:
         self.clock = clock
         self.runner = runner
         self._endpoints: dict = {}
+        self.talk = seat_talk.Talk()   # #210: the agent that plays for this person, when they run one
         self.namespace, self.name = namespace_from_kubeconfig(kubeconfig)
         claims = token_claims(kubeconfig)
         self.expires_at = claims["exp"]
@@ -271,6 +274,8 @@ class Player:
         now = int(self.clock())
         if route == "health":
             return {"ok": True, "role": "player", "name": self.name}
+        if route == "agent":
+            return {"running": self.talk.alive(), "talk": self.talk.last()}
         if route == "status":
             # The player RBAC is intentionally namespace-only. Show the local Nebula link and own namespace API reachability,
             # never query cluster-scoped Nodes.
@@ -626,6 +631,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if query_text:
                         return self.send(400, {"error": "query", "message": "the frame route takes no query parameters"})
                     return self.send(200, self.player.frame(match.group(1), match.group(2)), ctype="image/jpeg")
+                if route.startswith("agent/picture/"):
+                    png = self.player.talk.picture(route[len("agent/picture/"):])
+                    return self.send(200, png, ctype="image/png") if png else self.send(404, {"error": "not-found", "message": "no such picture"})
                 query = parse_qs(query_text, keep_blank_values=True, strict_parsing=bool(query_text), max_num_fields=4)
                 return self.send(200, self.player.get(route, query))
             n = int(self.headers.get("Content-Length", "0"))
@@ -635,6 +643,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             match = re.fullmatch(r"play/([a-z][a-z0-9-]{1,19})/input", route)
             if match:
                 return self.send(200, self.player.keys(match.group(1), body))
+            if route == "agent":
+                text = body.get("text") if isinstance(body, dict) and set(body) == {"text"} else None
+                if not isinstance(text, str) or not text.strip() or len(text) > seat_talk.MOST:
+                    return self.send(400, {"error": "bad-body", "message": f"send text, up to {seat_talk.MOST} characters"})
+                if not self.player.talk.alive():
+                    return self.send(409, {"error": "no-agent", "message": "no agent is playing for you: start seat_agent.py on this machine"})
+                self.player.talk.leave(text)
+                return self.send(202, {"ok": True})
             if not route.startswith("actions/"):
                 return self.send(403, {"error": "role", "message": "the player console has no host actions"})
             return self.send(202, self.player.act(route[len("actions/"):], body))

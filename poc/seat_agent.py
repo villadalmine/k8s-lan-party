@@ -7,6 +7,8 @@
     you> play safe and tell me when you find a plasma rifle
     /photo a picture now    /quit leave the seat (the player plays on by itself)
 
+The player's console page (`edge-mesh console`, My agent) shows the same talk and can write to it too.
+
 Any service that speaks OpenAI's chat API with tools will do (a LiteLLM too). It asks the model every few seconds, at once when you write, and stops
 asking at --max-usd. It has seat_mcp.py's two verbs over the player and no others. Standard library only."""
 from __future__ import annotations
@@ -24,6 +26,7 @@ import urllib.request
 from pathlib import Path
 
 import seat_mcp
+import seat_talk
 
 EVERY = 4.0       # s between two questions to the model when nothing happens
 SYSTEM = (seat_mcp.HOW + " You play for a person, who writes to you while you play: follow what they ask (it stays in force until they change it), and win. You need "
@@ -133,17 +136,22 @@ def main() -> int:
     ap.add_argument("--url", default="https://openrouter.ai/api/v1")
     ap.add_argument("--key-file", type=Path)
     ap.add_argument("--max-usd", type=float, default=0.25)
-    ap.add_argument("--pictures", default=os.path.expanduser("~/.local/state/doom-seat"))
+    ap.add_argument("--pictures", default=os.path.expanduser(seat_talk.FOLDER))
     a = ap.parse_args()
     key = a.key_file.read_text().strip() if a.key_file else os.environ.get("OPENROUTER_API_KEY", "")
     if not key:
         print("no key: export OPENROUTER_API_KEY, or --key-file", file=sys.stderr)
         return 2
     draws = sys.stdout.isatty() and any(x in (os.environ.get("TERM", "") + os.environ.get("TERM_PROGRAM", "")).lower() for x in ("ghostty", "kitty", "wezterm"))
-    tell = lambda s: print(f"\r{time.strftime('%H:%M:%S')} agent> {s}", flush=True)  # noqa: E731
+    talk = seat_talk.Talk(a.pictures)
+    talk.start()
+
+    def tell(s: str, picture: str = "") -> None:
+        print(f"\r{time.strftime('%H:%M:%S')} agent> {s}" + (f"  [{picture}]" if picture else ""), flush=True)
+        talk.say("agent", s, picture)
 
     def show(s: str, b64: str, path: str) -> None:
-        tell(f"{s}  [{path}]")
+        tell(s, path)
         if draws:
             print(inline(b64), flush=True)
     seat = seat_mcp.Seat(shlex.split(a.exec), folder=a.pictures)
@@ -164,6 +172,13 @@ def main() -> int:
                     wrote.append(lines.get_nowait())
             except queue.Empty:
                 pass
+            talk.beat()
+            for w in talk.inbox():
+                print(f"\r{time.strftime('%H:%M:%S')} you (page)> {w}", flush=True)
+                wrote.append(w)
+            for w in wrote:
+                if w and w != "/quit":
+                    talk.say("you", w)
             if "/photo" in wrote:
                 try:
                     show("now", *seat.picture("now"))
@@ -174,6 +189,7 @@ def main() -> int:
             player.once([w for w in wrote if w and not w.startswith("/")])
     except KeyboardInterrupt:
         pass
+    talk.stop()
     tell(f"bye. Spent {player.model.spent:.4f} USD.")
     return 0
 

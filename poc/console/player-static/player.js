@@ -211,3 +211,26 @@ document.addEventListener("DOMContentLoaded", () => {
   $("houseleave").addEventListener("click", () => action("party-leave", "house"));
   showHostVerbs(); poll();
 });
+
+// #210: the talk with the agent that plays for this person (seat_agent.py on this machine; its key never comes here)
+let agentShown = "";
+async function agentPicture(name, into) {
+  const r = await fetch("/api/v1/agent/picture/" + name, { cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + token() } });
+  if (!r.ok) return;
+  const img = el("img"); img.alt = "the player's screen"; img.width = 320; img.src = URL.createObjectURL(await r.blob());
+  img.addEventListener("load", () => URL.revokeObjectURL(img.src)); into.append(img);
+}
+async function pollAgent() {
+  let r; try { r = await api("GET", "agent"); } catch (_) { return; }
+  if (r.status !== 200) return;
+  $("agentstate").textContent = r.data.running ? "Your agent is playing: what you write reaches it in a second."
+    : "No agent plays for you now. Start one on this machine: seat_agent.py (docs/AGENTS.md).";
+  $("agentsend").disabled = $("agentphoto").disabled = !r.data.running;
+  const now = JSON.stringify(r.data.talk); if (now === agentShown) return; agentShown = now;
+  $("agenttalk").replaceChildren(...r.data.talk.slice(-20).map((m) => {
+    const p = el("p", `${m.who === "you" ? "You" : "Agent"}: ${m.text}`); if (m.picture) agentPicture(m.picture, p); return p; }));
+}
+async function toAgent(text) { const r = await api("POST", "agent", { text }); if (r.status !== 202) banner(r.data.message || "not sent"); pollAgent(); return r.status === 202; }
+$("agentform").addEventListener("submit", async (e) => { e.preventDefault(); const t = $("agenttext").value.trim(); if (t && await toAgent(t)) $("agenttext").value = ""; });
+$("agentphoto").addEventListener("click", () => toAgent("/photo"));
+setInterval(pollAgent, 1500); pollAgent();

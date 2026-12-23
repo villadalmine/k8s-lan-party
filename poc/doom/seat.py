@@ -71,7 +71,7 @@ def png(frame: bytes, w: int = 320, h: int = 200, times: int = 2) -> bytes:
 
 class Seat:
     def __init__(self, guide, order_file: str = "/tmp/order", say_file: str = "/tmp/seat.json", clock=time.time, shots: str = "/tmp/shots"):
-        self.shots, self.recent, self.pictures, self.kills = shots, [], [], 0
+        self.shots, self.recent, self.pictures, self.kills, self.counts = shots, [], [], 0, []
         self.guide, self.order_file, self.say_file, self.clock = guide, order_file, say_file, clock
         self.places = names(guide.items)
         self.ids = {k: i for i, k in self.places.items()}
@@ -140,10 +140,14 @@ class Seat:
             pass
         self.pictures = self.pictures[-SHOTS:]
 
-    def hear(self, events: list) -> None:
+    def hear(self, events: list, frags: int | None = None) -> None:
+        """`frags`: the count now. One misread for a moment and read well again looks like a kill: it is not above what it was seconds ago."""
         now = self.clock()
-        if "frag" in events:
+        before = [n for t, n in self.counts if now - t < 4]
+        if "frag" in events and (frags is None or not before or frags > max(before)):
             self.snap(now)
+        if frags is not None and events is not None:
+            self.counts = [(t, n) for t, n in self.counts if now - t < 4] + [(now, frags)]
         self.events = (self.events + [(now, e) for e in events])[-KEEP:]
 
     def tell(self, brain, at: tuple | None, seen: dict | None, foes: int, force: bool = False) -> dict | None:
