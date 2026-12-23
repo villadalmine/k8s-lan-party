@@ -71,6 +71,7 @@ The house's robots are the project's second subject: how a program that only see
 | v0.15 | a real rival: aim, items by the map, three difficulties, and a benchmark that decides what stays |
 | v0.16 | eyes that learned: a small neural network on CPU finds players, weapons, items and doors on the screen |
 | v0.17 | the robots talk on the game's chat, with a language model the host chooses, and answer a player who greets them |
+| v0.18 | what a player's own hardware changes for the robots, measured: a joined machine declares its NVIDIA card, and the model that talks was timed on four kinds of hardware |
 
 The host picks one with `mesh host bot-profile robot-a tactical normal`. A change to a brain stays only if the benchmark shows it plays better,
 or shows it no worse and it fixes something seen.
@@ -217,9 +218,8 @@ Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
 **Next**, one release each, in this order and with no dates ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)):
 
-1. **v0.18** robots on real hardware: a player's robots on their own CPU, RAM or GPU, a video world model as an experiment, and the same benchmark on each.
-2. **v0.19** an LLM that plans a few times a minute, local or through OpenRouter, with a budget.
-3. **v0.20** the host's panel with actions.
+1. **v0.19** an LLM that plans a few times a minute, local or through OpenRouter, with a budget.
+2. **v0.20** the host's panel with actions.
 
 Not scheduled: public servers, and the platform's open questions (the backlog milestone).
 

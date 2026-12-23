@@ -423,3 +423,4 @@ commit that was merged. The pull request of each has the full evidence, its gaps
 | v0.15.0-poc | the same ten suites: PASS (`poc-console` in its second run: K01 got no answer where it asks for a refusal, while the lab's host stalled); `poc-golden` and `poc-player` not run ([#197](https://github.com/villadalmine/k8s-lan-party/pull/197)) | 52 of 52 |
 | v0.16.0-poc | none of the others: `poc/mesh` did not change ([#200](https://github.com/villadalmine/k8s-lan-party/pull/200)) | 53 of 53 |
 | v0.17.0-poc | every suite that uses the changed scripts, on `56940ee`: poc-host 14, poc-join 17, poc-ca 13, poc-revoke 10 (each on incus and on docker), poc-lighthouse 23, poc-admission 31, poc-admission-auto 37, poc-party 17, poc-console 19, poc-page 31, poc-nat 26 ([#203](https://github.com/villadalmine/k8s-lan-party/pull/203)) | 54 of 54 |
+| v0.18.0-poc | @@SUITES@@ ([#206](https://github.com/villadalmine/k8s-lan-party/pull/206)) | 54 of 54 |
