@@ -10,6 +10,7 @@
   ],
   "collapse": [
     {"match": "^E\\d{4} \\d{2}:\\d{2}:\\d{2}\\.\\d+ +\\d+ \\S+\\.go:\\d+\\]", "min": 4, "keep": 1,
-     "say": "... ({n} lines of the expelled node's k3s retrying)"}
+     "say": "... ({n} lines of the expelled node's k3s retrying)"},
+    {"match": "^Schema error: Trying to register schema|^\\s*$", "min": 20, "keep": 1, "say": "... ({n} lines more: the neural network's library repeats, as it loads, that it knew an operation already; harmless, silenced in the next release)"}
   ]
 }
