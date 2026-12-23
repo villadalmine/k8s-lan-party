@@ -18,11 +18,15 @@ import struct
 import sys
 import time
 import zlib
+from pathlib import Path
 
 DO = ("go", "hunt", "hold", "retreat")
 SHORT, LONG = 2, 30      # s: an order's life
 KEEP = 20                # events remembered
 SHOTS = 8                # pictures of kills kept
+MANUAL = "/tmp/manual"   # fresh while a person plays: the brain presses nothing at all
+KEYS = {"forward": "Up", "back": "Down", "left": "Left", "right": "Right", "side-left": "a", "side-right": "d", "fire": "Control_L", "use": "space",
+        "run": "Shift_L", **{f"weapon-{n}": str(n) for n in range(1, 8)}}
 SIDE = ("ahead", "ahead left", "left", "behind left", "behind", "behind right", "right", "ahead right")
 
 
@@ -67,6 +71,43 @@ def png(frame: bytes, w: int = 320, h: int = 200, times: int = 2) -> bytes:
     part = lambda kind, d: struct.pack(">I", len(d)) + kind + d + struct.pack(">I", zlib.crc32(kind + d))  # noqa: E731
     return (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w * times, h * times, 8, 2, 0, 0, 0))
             + part(b"IDAT", zlib.compress(b"".join(rows), 6)) + part(b"IEND", b""))
+
+
+def by_hand(path: str = MANUAL) -> bool:
+    """A person plays now. The flag goes stale by itself: whoever held the keys is gone, and the brain plays on."""
+    try:
+        return time.time() - os.stat(path).st_mtime < 2
+    except OSError:
+        return False
+
+
+def hand(lines, run, path: str = MANUAL, clock=time.monotonic) -> None:
+    """A person's keys (#210): `lines` gives a JSON list of the keys held, or None when a quarter of a second went by without one; run(argv) is
+    xdotool. Keys nobody repeats for 1.5 s are let go of. When the lines end everything is let go of and the brain plays on."""
+    held, heard = set(), clock()
+    def to(new: set) -> set:
+        args = [a for k in sorted(held - new) for a in ("keyup", KEYS[k])] + [a for k in sorted(new - held) for a in ("keydown", KEYS[k])]
+        if args:
+            run(["xdotool", *args])
+        return new
+    Path(path).touch()
+    time.sleep(0.3)           # a look of the brain: it lets go of its own keys first
+    try:
+        for line in lines:
+            Path(path).touch()
+            if line is None:
+                if held and clock() - heard > 1.5:
+                    held = to(set())
+                continue
+            try:
+                want = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(want, list):
+                heard, held = clock(), to({k for k in want if isinstance(k, str) and k in KEYS})
+    finally:
+        to(set())
+        Path(path).unlink(missing_ok=True)
 
 
 class Seat:
@@ -158,7 +199,7 @@ class Seat:
         self.told = now
         s = seen or {}
         out = {"at": round(now, 1), "health": s.get("health"), "armour": s.get("armour"), "ammo": s.get("ammo"), "weapon": s.get("weapon"),
-               "frags": s.get("frags"), "dead": bool(s.get("dead")), "doing": brain.state, "foe_in_sight": foes > 0,
+               "frags": s.get("frags"), "dead": bool(s.get("dead")), "doing": brain.state, "person_plays": by_hand(), "foe_in_sight": foes > 0,
                "foe_last_seen_s": round((brain.tick - brain.seen_at) / brain.fps, 1) if 0 <= brain.seen_at and brain.tick - brain.seen_at < 60 * brain.fps else None,
                "order": dict(self.order, left=round(self.until - now, 1)) if self.order else None, "last_order": self.last,
                "pictures": [{"id": n, "ago": round(now - t, 1)} for t, n in self.pictures],
@@ -188,14 +229,33 @@ class Seat:
 
 if __name__ == "__main__":
     import brain
+    import select
+    if sys.argv[1:] == ["keys"]:
+        import subprocess
+        env = {"DISPLAY": ":" + os.environ.get("DISPLAY_NUM", "99"), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+
+        def lines():
+            left = b""
+            while True:
+                if not select.select([0], [], [], 0.25)[0]:
+                    yield None
+                    continue
+                got = os.read(0, 65536)
+                if not got:
+                    return
+                *whole, left = (left + got).split(b"\n")
+                yield from whole[-20:]
+                left = left[-4096:]
+        hand(lines(), lambda argv: subprocess.run(argv, env=env, check=False))
+        sys.exit(0)
     if sys.argv[1:] not in (["now"], ["stream"]):
-        sys.exit("seat.py now       a PNG of the player's screen on stdout\nseat.py stream    8 a second, each after its length (4 bytes), until stdin ends")
+        sys.exit("seat.py now       a PNG of the player's screen on stdout\nseat.py stream    up to 25 a second, each after its length (4 bytes), until stdin ends\n"
+                 "seat.py keys      a person plays: the keys held, a JSON list a line on stdin, until it ends")
     screen = brain.Screen(os.environ.get("OUT", "/tmp/doom") + "/fb/Xvfb_screen0")
     if sys.argv[1] == "now":
         sys.stdout.buffer.write(png(screen.frame()))
         sys.exit(0)
-    import select
-    while not select.select([sys.stdin], [], [], 0.125)[0]:   # whoever watches went away: stdin ends, and so does this
+    while not select.select([sys.stdin], [], [], 1 / 25)[0]:   # whoever watches went away: stdin ends, and so does this
         shot = png(screen.frame(), times=1)
         sys.stdout.buffer.write(struct.pack(">I", len(shot)) + shot)
         sys.stdout.buffer.flush()

@@ -233,6 +233,38 @@ class Agent(unittest.TestCase):
         self.assertNotIn('"--key"', (HERE / "seat_agent.py").read_text())
 
 
+class ByHand(unittest.TestCase):
+    """seat.py keys: a person's keys, and nothing left pressed."""
+
+    def run_it(self, lines, times):
+        flag, did, clock = Path(tempfile.mkdtemp()) / "manual", [], iter(times)
+        seen = []
+        def feed():
+            for l in lines:
+                seen.append(seat.by_hand(str(flag)))
+                yield l
+        seat.hand(feed(), lambda argv: did.append(" ".join(argv[1:])), str(flag), lambda: next(clock))
+        self.assertTrue(all(seen))
+        self.assertFalse(flag.exists())
+        return did
+
+    def test_presses_what_is_held_and_lets_go_at_the_end(self):
+        self.assertEqual(self.run_it([b'["forward", "fire"]', b'["forward"]', b"x", b'["rm -rf", 5, "forward"]'], range(9)),
+                         ["keydown Control_L keydown Up", "keyup Control_L", "keyup Up"])
+
+    def test_keys_nobody_repeats_are_let_go(self):
+        self.assertEqual(self.run_it([b'["left"]', None, None], [0, 0, 1, 2]), ["keydown Left", "keyup Left"])
+
+    def test_the_flag_goes_stale(self):
+        import os
+        f = Path(tempfile.mkdtemp()) / "m"
+        self.assertFalse(seat.by_hand(str(f)))
+        f.touch()
+        self.assertTrue(seat.by_hand(str(f)))
+        os.utime(f, (1, 1))
+        self.assertFalse(seat.by_hand(str(f)))
+
+
 class Web(unittest.TestCase):
     """seat_web.py: the page on this machine, behind the token of its link."""
 
@@ -248,7 +280,11 @@ class Web(unittest.TestCase):
         self.talk = seat_talk.Talk(self.d)
         self.talk.start()
         fake = "import struct,sys,select\nwhile not select.select([sys.stdin],[],[],0.05)[0]: sys.stdout.buffer.write(struct.pack('>I',3)+b'PNG'); sys.stdout.flush()"
-        link = seat_web.serve([sys.executable, "-c", fake], self.talk)
+        out = self.d / "keys"
+        keys = f"import sys\nwith open({str(out)!r},'w') as f:\n  for l in sys.stdin: f.write(l); f.flush()"
+        self.hand = seat_web.Hand([sys.executable, "-c", keys])
+        self.addCleanup(self.hand.give)
+        link = seat_web.serve([sys.executable, "-c", fake], self.talk, self.hand)
         self.port, self.token = int(link.split(":")[2].split("/")[0]), link.split("#")[1]
 
     def test_it_shows_the_screen_and_takes_a_line(self):
@@ -265,9 +301,23 @@ class Web(unittest.TestCase):
             self.assertEqual(self.ask("POST", "/talk", bad)[0], 400, bad)
         self.assertEqual(self.ask("GET", "/picture/talk.jsonl")[0], 404)
 
+    def test_a_person_plays_with_their_keys(self):
+        self.assertEqual(self.ask("POST", "/keys", '{"hold": ["fire"]}')[0], 409)      # not theirs yet
+        self.assertEqual(self.ask("POST", "/mode", '{"manual": true}')[0], 202)
+        self.assertEqual(self.talk.inbox(), ["/manual"])
+        self.assertTrue(self.hand.take())
+        self.assertTrue(json.loads(self.ask("GET", "/talk")[1])["manual"])
+        self.assertEqual(self.ask("POST", "/keys", '{"hold": ["forward", "fire"]}')[0], 202)
+        for bad in ('{"hold": "fire"}', '{"hold": [1]}', '{"hold": ["a-very-long-name"]}'):
+            self.assertEqual(self.ask("POST", "/keys", bad)[0], 400, bad)
+        self.assertEqual(self.ask("POST", "/mode", '{"manual": 1}')[0], 400)
+        self.hand.give()
+        self.assertEqual((self.d / "keys").read_text(), '["forward", "fire"]\n')
+        self.assertFalse(json.loads(self.ask("GET", "/talk")[1])["manual"])
+
     def test_nobody_without_the_link_nor_through_another_name(self):
         self.assertEqual(self.ask("GET", "/")[0], 200)
-        for method, path in (("GET", "/screen"), ("GET", "/talk"), ("POST", "/talk")):
+        for method, path in (("GET", "/screen"), ("GET", "/talk"), ("POST", "/talk"), ("POST", "/keys"), ("POST", "/mode")):
             self.assertEqual(self.ask(method, path, token="x")[0], 401, path)
         self.assertEqual(self.ask("GET", "/talk", host="evil.example")[0], 403)
         self.assertNotIn(self.token.encode(), self.ask("GET", "/")[1])

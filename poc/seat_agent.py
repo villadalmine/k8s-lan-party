@@ -6,6 +6,7 @@
 
     you> play safe and tell me when you find a plasma rifle
     /photo a picture now    /cost what it spent    /quit leave the seat (the player plays on by itself)
+    /manual you play, with your keys in the page of --web: the agent does nothing, and nothing is asked of the model    /auto it plays again
 
 The player's console page (`edge-mesh console`, My agent) shows the same talk and can write to it too.
 
@@ -39,8 +40,12 @@ PLAY = [{"type": "function", "function": {"name": "play", "description": seat_mc
 
 
 # what the game itself says happened, in the person's language (LANG)
-WORDS = {"en": {"bye": "bye", "kill": "I killed one! {n} in this match", "gone": "I killed one! (its picture is gone)", "died": "They killed me; I am coming back.", "now": "My screen now"},
-         "es": {"bye": "chau", "kill": "¡Maté a uno! Van {n} en esta partida", "gone": "¡Maté a uno! (la foto ya no está)", "died": "Me mataron; ya vuelvo.", "now": "Mi pantalla ahora"}}
+WORDS = {"en": {"bye": "bye", "yours": "You play: I do nothing until /auto.", "mine": "I play again.", "yourkill": "You killed one! {n} in this match",
+               "youdied": "They killed you: F brings you back.", "nokey": "I have no key for the model: only /manual.", "nohand": "I cannot reach the player's keys now.",
+               "kill": "I killed one! {n} in this match", "gone": "I killed one! (its picture is gone)", "died": "They killed me; I am coming back.", "now": "My screen now"},
+         "es": {"bye": "chau", "yours": "Jugás vos: yo no hago nada hasta /auto.", "mine": "Vuelvo a jugar yo.", "yourkill": "¡Mataste a uno! Van {n} en esta partida",
+               "youdied": "Te mataron: con F volvés.", "nokey": "No tengo clave para el modelo: solo /manual.", "nohand": "Ahora no llego a las teclas del jugador.",
+               "kill": "¡Maté a uno! Van {n} en esta partida", "gone": "¡Maté a uno! (la foto ya no está)", "died": "Me mataron; ya vuelvo.", "now": "Mi pantalla ahora"}}
 W = WORDS["es" if os.environ.get("LC_ALL", os.environ.get("LANG", "")).startswith("es") else "en"]
 
 
@@ -86,6 +91,7 @@ class Player:
     def __init__(self, seat, model, tell, show, max_usd: float = 0.25, clock=time.monotonic):
         self.seat, self.model, self.tell, self.show, self.max_usd, self.clock = seat, model, tell, show, max_usd, clock
         self.talk: list = []        # the last lines between the person and the agent
+        self.manual = False         # a person plays: nothing is asked and nothing ordered
         self.asked, self.pictures, self.dead, self.broke, self.trouble = -1e9, None, False, False, ""
 
     def once(self, wrote: list[str]) -> None:
@@ -100,6 +106,10 @@ class Player:
             return
         self.trouble = ""
         self.news(v)
+        if self.manual:
+            if wrote:
+                self.tell(W["yours"])
+            return
         busy = v.get("order") and self.clock() - self.asked < EVERY
         if not wrote and (v.get("dead") or busy or self.clock() - self.asked < 1):
             return
@@ -134,12 +144,12 @@ class Player:
             for n in [i for i in ids if i not in self.pictures]:
                 try:
                     b64, path = self.seat.picture(n)
-                    self.show(W["kill"].format(n=v.get("frags")), b64, path)
+                    self.show(W["yourkill" if self.manual else "kill"].format(n=v.get("frags")), b64, path)
                 except (RuntimeError, ValueError, OSError):
                     self.tell(W["gone"])
         self.pictures = ids
         if v.get("dead") and not self.dead:
-            self.tell(W["died"])
+            self.tell(W["youdied" if self.manual else "died"])
         self.dead = bool(v.get("dead"))
 
 
@@ -155,12 +165,14 @@ def main() -> int:
     ap.add_argument("--model", default="tencent/hy4-flash")
     ap.add_argument("--url", default="https://openrouter.ai/api/v1")
     ap.add_argument("--key-file", type=Path)
+    ap.add_argument("--manual", action="store_true", help="begin with you playing, in the page; no key for a model is needed")
     ap.add_argument("--web", action="store_true", help="also a page on this machine: the screen as it moves, and the talk; it opens in the browser")
     ap.add_argument("--max-usd", type=float, default=0.25)
     ap.add_argument("--pictures", default=os.path.expanduser(seat_talk.FOLDER))
     a = ap.parse_args()
+    a.web = a.web or a.manual
     key = a.key_file.read_text().strip() if a.key_file else os.environ.get("OPENROUTER_API_KEY", "")
-    if not key:
+    if not key and not a.manual:
         print("no key: export OPENROUTER_API_KEY, or --key-file", file=sys.stderr)
         return 2
     draws = sys.stdout.isatty() and any(x in (os.environ.get("TERM", "") + os.environ.get("TERM_PROGRAM", "")).lower() for x in ("ghostty", "kitty", "wezterm"))
@@ -183,11 +195,14 @@ def main() -> int:
             lines.put(line.strip())
         lines.put("/quit")
     threading.Thread(target=read, daemon=True).start()
+    hand = seat_web.Hand(shlex.split(a.exec))
+    if a.manual:
+        lines.put("/manual")
     if a.web:
-        link = seat_web.serve(shlex.split(a.exec), talk)
+        link = seat_web.serve(shlex.split(a.exec), talk, hand)
         print(f"The match in your browser: {link}", flush=True)
         seat_web.browse(link)
-    tell(f"I play with {a.model}. Write to me; /photo, /cost, /quit.")
+    tell(("" if a.manual else f"I play with {a.model}. Write to me; ") + "/photo, /cost, /manual, /auto, /quit.")
     try:
         while True:
             wrote = []
@@ -211,11 +226,23 @@ def main() -> int:
                     tell(f"(no picture: {e})")
             if "/cost" in wrote:
                 tell(account(player.model))
+            for w in wrote:
+                if w == "/manual" and not player.manual:
+                    player.manual = hand.take()
+                    tell(W["yours" if player.manual else "nohand"])
+                elif w == "/auto" and player.manual:
+                    if key:
+                        hand.give()
+                        player.manual = False
+                    tell(W["mine" if key else "nokey"])
+            if player.manual and not hand.on():      # the channel broke: opened again, the player is still the person's
+                hand.take()
             if "/quit" in wrote:
                 break
             player.once([w for w in wrote if w and not w.startswith("/")])
     except KeyboardInterrupt:
         pass
+    hand.give()
     talk.stop()
     tell(f"{W['bye']}: {account(player.model)}")
     return 0
