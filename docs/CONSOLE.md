@@ -209,6 +209,7 @@ simulation of a player's machine, not host actions.
 | `host live off` | mutates: the page says offline and stays so; the match and the demo keep running | none: going off the air is always safe | `live-off` | none | local, console |
 | `host bot-profile <robot> <profile>` | mutates: the host's choice of a house robot's brain (#129) and its difficulty (`tactical:easy`, #190); that robot alone starts again with it | low: the robot leaves the match for a few seconds | `bot-profile` | click | local, console |
 | `host bots --json --read-only` | read: each house robot's brain, pod, frags and deaths | | `GET /bots` | | local, console |
+| `host talk on`, `off`, `status`, `try`, `run` | the robots talk on the game's chat with a model the host names (#201, [ROBOT-BRAINS.md](ROBOT-BRAINS.md)) | medium: what players say to a robot goes to that model | **never**: typed on the host, for it takes an address and a key's file | | |
 | `host live status --json` | read: the switch and whether the streamer runs | | `GET /live` | | local, console |
 | `host panel --json` | read: the panel, counts and states only, with the host's profile config ([PANEL.md](PANEL.md)) | | `GET /panel` | | local, console |
 | `host game start <owner>` | mutates: a Doom server (pod and UDP Service) in the owner's namespace, on the owner's node (#102) | medium: a new workload on a player's machine | `game-start` | click | local, console |

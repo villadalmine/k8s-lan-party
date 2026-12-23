@@ -44,7 +44,7 @@ NEBULA_PATH = re.compile(r"(?<![\w.-])/etc/nebula(?:/[^\s\"'<>]*)?")
 DOOM_IMAGE = re.compile(r"localhost/emesh-doom:12\.3\.0-[a-f0-9]{12}")
 DEFAULT_PORTS = ["10666/UDP"]
 # the keys the tab may send (poc/doom/watch_stream.py KEYS): no console key, no Enter, no letters
-PLAY_KEYS = {"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", " ", "Alt", "Shift", ",", ".", "1", "2", "3", "4", "5", "6", "7"}
+PLAY_KEYS = {"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", " ", "Alt", "Shift", ",", ".", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
 MAX_BODY = 4096
 STATIC = HERE / "player-static"
 STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8"),

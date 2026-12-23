@@ -416,13 +416,20 @@ play_keys() { # #102 (WB07, WB08, the spike's numbers): from her node her keys m
   c=$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"down":["Return"]}'); echo "Enter: $c"; [ "$c" = 400 ] || return 1
   c=$(play_post carmack "$PLAY_TOKEN" "$url/input" '{"down":["ArrowLeft"]}'); echo "from carmack's node: $c (000: no answer)"; [ "$c" = 000 ] || return 1
   watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/c.jpg" && sleep 1.5 && watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/d.jpg" || return 1   # no keys
-  watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/a.jpg" &&
-  [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"down":["ArrowLeft"]}')" = 204 ] && sleep 1.5 &&
-  [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"up":["ArrowLeft"]}')" = 204 ] && sleep 0.3 &&
-  watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/b.jpg" || return 1
   diff_of() { cat "$1" "$2" | K petersen exec -i doom-play-romero -- ffmpeg -hide_banner -f image2pipe -c:v mjpeg -i - \
     -vf "tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | sed -n 's/.*YAVG=\([0-9.]*\).*/\1/p' | tail -1; }
-  local idle moved; idle=$(diff_of "$d/c.jpg" "$d/d.jpg"); moved=$(diff_of "$d/a.jpg" "$d/b.jpg")
+  # what a turn changes depends on what is in front of her (one wall for another: 7.97 once, 16 to 24 as a rule): up to three turns, one must
+  # pass; keys that do nothing give about 0 in all three
+  local idle moved turn ok=1; idle=$(diff_of "$d/c.jpg" "$d/d.jpg")
+  for turn in 1 2 3; do
+    watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/a.jpg" &&
+    [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"down":["ArrowLeft"]}')" = 204 ] && sleep 1.5 &&
+    [ "$(play_post petersen "$PLAY_TOKEN" "$url/input" '{"up":["ArrowLeft"]}')" = 204 ] && sleep 0.3 &&
+    watch_frame petersen "$PLAY_TOKEN" "$url/frame" >"$d/b.jpg" || return 1
+    moved=$(diff_of "$d/a.jpg" "$d/b.jpg")
+    echo "mean luma difference: without keys $idle, after 1.5 s of ArrowLeft $moved (turn $turn)"
+    python3 -c 'import sys; i,m=float(sys.argv[1] or 0),float(sys.argv[2] or 0); sys.exit(0 if m >= 8 and m > 2*i else 1)' "$idle" "$moved" && { ok=0; break; }
+  done
   # the spike's numbers: the round trip of one key and of one frame, from her node to her pod (median of 10)
   printf '%s\n' "$PLAY_TOKEN" | incus exec emesh-petersen -- python3 -c 'import sys,time,statistics,urllib.request; t=sys.stdin.readline().strip(); u=sys.argv[1]
 h={"Authorization":"Bearer "+t,"Content-Type":"application/json"}
@@ -431,8 +438,7 @@ def ms(f):
 k=[ms(lambda: urllib.request.urlopen(urllib.request.Request(u+"/input",data=b"{\"down\":[\"1\"],\"up\":[\"1\"]}",method="POST",headers=h),timeout=5).read()) for _ in range(10)]
 f=[ms(lambda: urllib.request.urlopen(urllib.request.Request(u+"/frame",headers=h),timeout=5).read()) for _ in range(10)]
 print("spike: key round trip %.1f ms, frame round trip %.1f ms (median of 10, from her node); frames at 10 per second" % (statistics.median(k), statistics.median(f)))' "$url"
-  echo "mean luma difference: without keys $idle, after 1.5 s of ArrowLeft $moved"
-  python3 -c 'import sys; i,m=float(sys.argv[1] or 0),float(sys.argv[2] or 0); sys.exit(0 if m >= 8 and m > 2*i else 1)' "$idle" "$moved"; }
+  return $ok; }
 host_game() { # #102, host mode: game stop ends romero's server (typed confirmation on the web); game start brings it back, on his node
   out_has "game: romero's server stopped" show host "mesh host game stop romero" "$MESH" host game stop romero &&
   wait_for 60 sh -c "[ -z \"\$(\"$POC/kc\" get pod doom-server -n play-romero --ignore-not-found -o name)\" ]" &&
@@ -713,6 +719,42 @@ goals, reached, stuck = mind.get("goals", 0), mind.get("reached", 0), mind.get("
 print(f"tactical goes for things by the map: {goals} goals, {reached} reached, {mind.get('"'"'chases'"'"', 0)} chases, stuck {stuck} times")
 sys.exit(0 if reads > 0 and b <= max(a, 1) and plays > 0 and reached >= 5 and reached > stuck else 1)' "$POC" "$o" "$na" "$nb"); rc=$?
   printf '%s\n' "$out" | told host "tactical against reflex, judged by the server's own obituaries (never an input to a brain)"; return $rc; }
+talks() { # #201: a player speaks to a robot on the chat and it answers; the model is a stand-in on this machine: it answers a player, and
+  # to a kill or a death it says a number nobody told it, which must never be said
+  say host "the robots can talk: the host names a language model (any with the usual address), and robot-a answers whoever speaks to it on the game's chat"
+  local d port o i ok=1 fake run; d=$(mktemp -d) || return 1
+  cat >"$d/model.py" <<'PY'
+import http.server, json, sys
+class M(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        good = self.headers.get("Authorization") == "Bearer lab-talk-key" and b["stream"] is True
+        t = "Hola! Te escucho, buena partida." if "says to you" in b["messages"][-1]["content"] else "Ya llevo 98765 bajas!"
+        self.send_response(200 if good else 401); self.end_headers()
+        if good: self.wfile.write(("data: " + json.dumps({"choices": [{"delta": {"content": t}}]}) + "\n\ndata: [DONE]\n\n").encode())
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), M); print(s.server_port, flush=True); s.serve_forever()
+PY
+  python3 "$d/model.py" >"$d/port" 2>/dev/null & fake=$!
+  for i in 1 2 3 4 5 6 7 8 9 10; do port=$(cat "$d/port"); [ -z "$port" ] || break; sleep 1; done
+  (umask 077; echo lab-talk-key >"$d/key")
+  "$MESH" host talk on --url "http://127.0.0.1:$port/v1" --model stand-in --key-file "$d/key" >/dev/null &&
+  out_has "talk: on, model stand-in, with a key" show host "mesh host talk status" "$MESH" host talk status || { kill "$fake"; rm -rf "$d"; return 1; }
+  "$MESH" host talk run >"$d/run.log" 2>&1 & run=$!
+  sleep 5
+  local url; url="http://$(K petersen get pod doom-play-house -o jsonpath='{.status.podIP}'):17777/input"
+  for i in 1 2 3; do   # the key 8 of her tab, by the way a tab's keys take: a fixed greeting
+    [ "$(play_post petersen "$PLAY_TOKEN" "$url" '{"down":["8"]}')" = 204 ] && sleep 0.3 && [ "$(play_post petersen "$PLAY_TOKEN" "$url" '{"up":["8"]}')" = 204 ] || echo "her key did not get through"
+    wait_for 20 talked && { ok=0; break; }
+  done
+  house_log | grep -E "<CHAT> eagle-eye: |\[console\]: robot-" | tail -4 | told host "kubectl logs -n house doom-server   (the game's chat)"
+  sleep 30   # kills and deaths go on: what the model says of them has a number nobody told it
+  "$MESH" host talk off >/dev/null; wait "$run"; kill "$fake"; o=$(cat "$d/run.log"); printf '%s\n' "$o"
+  ! house_log | grep -q "98765" || { echo "a line with an invented number was said"; ok=1; }
+  ! { cat "$d/run.log"; house_log; HouseK get pods -o yaml; } | grep -q "lab-talk-key\|127.0.0.1:$port/v1" || { echo "the model's key or address is where it must not be"; ok=1; }
+  out_has "talk: off" "$MESH" host talk status || ok=1
+  rm -rf "$d"; return "$ok"; }
+talked() { house_log | grep -q "\[console\]: robot-a: Hola! Te escucho, buena partida."; }
 difficulty() { # #190: the host makes robot-b easier with one verb: only robot-b starts again, its brain says easy, and mesh host bots says so
   say host "a rival that always wins is no fun: the host sets robot-b to easy (it reacts later and aims worse; its health and damage are everybody's)"
   local a0 o j; a0=$(HouseK get pod doom-bot-a -o jsonpath='{.metadata.uid}') || return 1
@@ -749,10 +791,10 @@ sys.path.insert(0, sys.argv[1]); import brains
 mind = (json.loads(sys.argv[2] or "{}").get("brain")) or {}
 frags, deaths, own, *_ = brains.tally(sys.stdin.read(), sys.argv[3])
 a, b = (dict(zip(w[::2], map(int, w[1::2]))) for w in (sys.argv[4].split(), sys.argv[5].split()))
-secs, periods = int(sys.argv[6]), b["nr_periods"] - a["nr_periods"]
-cpu, held, aims = (b["usage_usec"] - a["usage_usec"]) / secs / 1000, b["nr_throttled"] - a["nr_throttled"], mind.get("aims", 0)
+secs = int(sys.argv[6])
+cpu, held, aims = (b["usage_usec"] - a["usage_usec"]) / secs / 1000, (b["throttled_usec"] - a["throttled_usec"]) / secs / 1e6, mind.get("aims", 0)
 print(f"robot-b on the detector, {secs} s, by the server: {frags} frags, {deaths} deaths, {own} rocket suicides; it aimed {aims} times")
-print(f"its pod: {cpu:.0f}m of CPU, throttled {100 * held / max(1, periods):.1f}% of the time")
+print(f"its pod: {cpu:.0f}m of CPU, throttled {100 * held:.1f}% of the time")
 sys.exit(0 if aims > 0 else 1)' "$POC" "$o" "$nb" "$c0" "$c1" $((T1 - T0))); rc=$?
   printf '%s\n' "$out" | told host "the detector in the match (data: a frag is never a condition)"; return $rc; }
 where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving
@@ -1155,6 +1197,7 @@ step DM35 "L3-L5: a page server and the streamer: the page shows the house's cha
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM52 "#190: the host sets robot-b to easy with mesh host bot-profile robot-b tactical easy: only robot-b starts again, its brain runs with that difficulty, mesh host bots says so; a difficulty that is not one is refused" dumped difficulty
 step DM53 "#134: robot-b looks at its screen with a small neural network, on its pod's CPU: it finds the players in pictures of matches it never learned from (precision and recall of 0.6 or more, under 100 ms each), then plays 5 minutes against foes in their own colours and aims at them; its CPU and throttling are shown" dumped detects
+step DM54 "#201: petersen greets robot-a from her tab (the key 8, a fixed line on the game's chat) and robot-a answers there, in words of a model the host chose (here a stand-in on the host, one request at a time); a line with a number nobody told it is not said; switched off, it is silent, and neither the model's address nor its key is in a log or a pod" dumped talks
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session

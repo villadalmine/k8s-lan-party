@@ -178,9 +178,9 @@ checked, no network at run time).
 
 **As built (#102): A, our own.** `poc/doom/play-client.sh` is the player's own game client: Odamex on the pod's virtual screen, joined as a
 player (the same `join` the robots type), then `watch_stream.py` with `PLAY_INPUT=1` serves its frames (10 a second) and `POST /input`. The
-input takes Doom's controls only, by the browser's key names (arrows, Control, space, Alt, Shift, 1-7, comma, period), as keydown and
+input takes Doom's controls only, by the browser's key names (arrows, Control, space, Alt, Shift, 1-9, comma, period), as keydown and
 keyup, and sends them with `xdotool` to `DISPLAY=:99`, fixed in the code: no console key, no Enter, no letters, so a tab cannot type a
-command or a chat line (WB07); without the per-pod secret it is a 401 (WB08); at most 60 a second. The player's console (`edge-mesh
+command or a line of its own on the chat (WB07; 8 and 9 say two fixed greetings to the house's robots, #201); without the per-pod secret it is a 401 (WB08); at most 60 a second. The player's console (`edge-mesh
 console`) has **Play** and **Leave the game** per game (a game with an active party, or the player's own server): `play-start` renders
 `pod.sh player` (`doom-play-<owner>`, private, so admission pins it to the player's node; 400m, inside the player's quota) and the page
 shows the picture and sends the keys while the picture has the focus (a held key is sent once; leaving the picture releases every key).

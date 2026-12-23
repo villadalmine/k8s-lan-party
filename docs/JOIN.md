@@ -237,7 +237,7 @@ Before the party (or after `edge-mesh party leave`) the robot prints `no server 
 not a failure. It is a deathmatch: romero's own robot (`poc/doom/pod.sh client "$IMAGE" doom-bot`, in his namespace) plays too. The whole run is `poc/poc-doom.sh` (DM01-DM52, with the spectators of carmack and of the host, petersen playing from her browser's path, the house match on the live page, the live page on its own with its switch in the console's API, and the panel of what runs under the game); `make poc-doom` does it on Incus VMs.
 
 **Playing from your browser (#102).** `edge-mesh console` (on your machine, as yourself) shows each game you have an active party with:
-type the image tag `poc/doom/build.sh` printed, press **Play**, click the picture and play (arrows, Control fires, space opens, 1-7 weapons;
+type the image tag `poc/doom/build.sh` printed, press **Play**, click the picture and play (arrows, Control fires, space opens, 1-7 weapons, 8 and 9 greet the house's robots;
 no mouse, no sound). Play runs your own game client as a pod on your machine, inside your quota (400m CPU and 384Mi of your 1000m):
 **Leave the game** stops it. Your keys go only to that pod's own screen, never through the host. The console listens on your machine's loopback; to open it from another device of yours, use an SSH tunnel or a local ingress (`docs/CONSOLE.md`, "Reaching the consoles").
 
