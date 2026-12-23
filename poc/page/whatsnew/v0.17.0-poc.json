@@ -88,7 +88,7 @@
    "name": "A game to keep is not a test's to delete",
    "what": "A lab started with the wrong variables wiped the state of our own demo: its match went on, and nobody could be admitted again. Now a game meant to last carries a mark, and no test suite and no teardown touches it.",
    "why": "The tool that cleans up should refuse what it was not given to clean.",
-   "command": "touch <your game's state>/keep",
+   "command": "touch <your game's state>/keep\nincus project set <your project> user.emesh-keep=true",
    "issues": [
     201
    ]
