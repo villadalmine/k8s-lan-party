@@ -19,7 +19,9 @@ IP=$(getent ahostsv4 "$HOST" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ]
 cd /opt/odamex
 # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
 # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
-./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
+# #201: two keys of the tab greet a robot of the house on the game's chat, in words fixed here: a tab still types no text of its own
+HELLO=(+bind 8 "say robot-a, how is it going?" +bind 9 "say robot-b, how is it going?")
+./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join "${HELLO[@]}" -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
 STREAM= JOIN=
 cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$JOIN" ] || kill "$JOIN" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM

@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const views = { status: "Status", events: "My events", parties: "Parties", games: "Games I can join" };
 let view = "status", timer = null, expiresAt = null, watchTimer = null, watchUrl = null;
 // #102: the keys the game takes (the pod checks them again); no console key, no Enter, no letters
-const PLAY_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", " ", "Alt", "Shift", ",", ".", "1", "2", "3", "4", "5", "6", "7"]);
+const PLAY_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", " ", "Alt", "Shift", ",", ".", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 let playTimer = null, playUrl = null, playPeer = null;
 
 function token() {
@@ -131,7 +131,7 @@ function playing(peer, card) {   // the game in the tab: frames from your own po
   screen.setAttribute("aria-label", `Your game in ${peer}'s match: click, then arrows move, Control fires, space opens`);
   const img = el("img"); img.alt = `Your game in ${peer}'s match`;
   const state = el("p", "starting your game client…", "muted");
-  screen.append(img, state, el("p", "Click the picture, then: arrows move and turn, Control fires, space opens doors, Alt strafes, Shift runs, 1-7 weapons.", "muted"));
+  screen.append(img, state, el("p", "Click the picture, then: arrows move and turn, Control fires, space opens doors, Alt strafes, Shift runs, 1-7 weapons, 8 and 9 greet robot-a and robot-b.", "muted"));
   card.appendChild(screen);
   const held = new Set();
   const key = (down) => (e) => {

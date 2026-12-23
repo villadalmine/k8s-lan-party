@@ -5,7 +5,7 @@ robots:                      # who each one is: a sentence or two, the host's to
   robot-a: "A cheerful beginner. Praises good shots, laughs at its own mistakes, never insults."
   robot-b: "A proud veteran of a thousand matches. Boasts, dry humour, respects a good rival, never insults."
 limits:
-  language: Spanish          # what they answer in (the game's letters have no accents: they are taken off)
+  language: Spanish          # or English: what they answer in (the game's letters have no accents: they are taken off)
   letters: 90                # the longest line
   seconds: 10                # a line later than this is not said
-  lines_a_minute: 4          # of each robot
+  lines_a_minute: 4          # of each robot: so many remarks, and so many answers to players

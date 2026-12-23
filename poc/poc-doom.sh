@@ -736,8 +736,9 @@ PY
   out_has "talk: on, model stand-in, with a key" show host "mesh host talk status" "$MESH" host talk status || { kill "$fake"; rm -rf "$d"; return 1; }
   "$MESH" host talk run >"$d/run.log" 2>&1 & run=$!
   sleep 5
-  for i in 1 2 3; do   # her game's own chat key, as a person types it; again if a death swallowed the keys
-    K petersen exec doom-play-house -- sh -c 'export DISPLAY=:99; xdotool key space; sleep 1; xdotool key t; sleep 0.5; xdotool type --delay 40 "robot-a hello"; xdotool key Return' >/dev/null 2>&1
+  local url; url="http://$(K petersen get pod doom-play-house -o jsonpath='{.status.podIP}'):17777/input"
+  for i in 1 2 3; do   # the key 8 of her tab, by the way a tab's keys take: a fixed greeting
+    [ "$(play_post petersen "$PLAY_TOKEN" "$url" '{"down":["8"]}')" = 204 ] && sleep 0.3 && [ "$(play_post petersen "$PLAY_TOKEN" "$url" '{"up":["8"]}')" = 204 ] || echo "her key did not get through"
     wait_for 20 talked && { ok=0; break; }
   done
   house_log | grep -E "<CHAT> eagle-eye: |\[console\]: robot-" | tail -4 | told host "kubectl logs -n house doom-server   (the game's chat)"
@@ -1190,7 +1191,7 @@ step DM35 "L3-L5: a page server and the streamer: the page shows the house's cha
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM52 "#190: the host sets robot-b to easy with mesh host bot-profile robot-b tactical easy: only robot-b starts again, its brain runs with that difficulty, mesh host bots says so; a difficulty that is not one is refused" dumped difficulty
 step DM53 "#134: robot-b looks at its screen with a small neural network, on its pod's CPU: it finds the players in pictures of matches it never learned from (precision and recall of 0.6 or more, under 100 ms each), then plays 5 minutes against foes in their own colours and aims at them; its CPU and throttling are shown" dumped detects
-step DM54 "#201: petersen writes to robot-a on the game's chat and robot-a answers there, in words of a model the host chose (here a stand-in on the host, one request at a time); a line with a number nobody told it is not said; switched off, it is silent, and neither the model's address nor its key is in a log or a pod" dumped talks
+step DM54 "#201: petersen greets robot-a from her tab (the key 8, a fixed line on the game's chat) and robot-a answers there, in words of a model the host chose (here a stand-in on the host, one request at a time); a line with a number nobody told it is not said; switched off, it is silent, and neither the model's address nor its key is in a log or a pod" dumped talks
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag
 step DM49 "#186: robot-a's 10-minute session runs out while it is driven: the same brain plays on in the same game, also between two keys; a minute after the last key the session ends" dumped drive_session

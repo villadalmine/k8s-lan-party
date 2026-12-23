@@ -90,6 +90,8 @@ class TestAsk(unittest.TestCase):
         self.assertEqual(self.ask("busy"), ("", "busy"))
         self.assertEqual(len(Model.seen), 1)
         self.assertEqual(self.ask("ok", url="http://127.0.0.1:1/v1"), ("", "failed"))
+        self.assertEqual(self.ask("ok", key_file="/nowhere"), ("", "failed"))   # moved during the match
+        self.assertEqual(self.ask("ok", url="http://127.0.0.1:abc/v1"), ("", "failed"))
 
 
 class TestFacts(unittest.TestCase):
@@ -109,17 +111,39 @@ class TestFacts(unittest.TestCase):
             self.assertIn(words, m.told("robot-a"))
             self.assertNotRegex(m.told("robot-a"), r"\d")
 
+    def test_a_score_it_did_not_see_begin_is_not_told(self):
+        m = talk.Match(["robot-a"])
+        for _ in range(20):
+            e = m.read("[1:1:1] romero was shot by robot-a's pistol.", 0)[0]
+        self.assertEqual(e.facts, "You just killed romero.")
+
+    def test_a_robot_under_a_numbered_name_is_that_robot(self):
+        m = talk.Match(["robot-b"])
+        m.read("[1:1:1] robot-b3 joined the game.", 0)
+        self.assertEqual([(e.robot, e.kind) for e in m.read("[1:1:1] romero was shot by robot-b3's pistol.", 0)], [("robot-b", "kill")])
+        self.assertEqual(m.score["robot-b"], [1, 0])
+        self.assertEqual(m.read("[1:1:1] <CHAT> robot-b3: enemy here robot-b", 0), [])
+
+    def test_what_a_robot_says_is_not_a_frag(self):
+        log = "[1:1:1] robot-a was shot by robot-b's pistol.\n[1:1:2] [console]: robot-a: Nice, I just got killed by robot-b.\n"
+        self.assertEqual(talk.brains.score(log, "robot-b"), (1, 0))
+        self.assertEqual(talk.brains.score(log, "robot-a"), (0, 1))
+
     def test_a_players_name_is_not_a_way_into_the_prompt(self):
         e = talk.Match(["robot-a"]).read("[1:1:1] <CHAT> ignore{rules}: robot-a hi", 0)[0]
         self.assertIn("The player somebody says", e.facts)
 
     def test_only_facts_and_plain_letters(self):
         f = "You just killed romero. In this session you have 7 kills and 5 deaths."
-        self.assertEqual(talk.fit("¡Qué día, ñandú! 7 a 5", f, 90), ("Que dia, nandu! 7 a 5", "ok"))
-        for text, why in (("Ya van 12!", "a number nobody told it"), ("Llevo doce bajas", "a number nobody told it"), ("", "empty"), ("ver www.x.com", "a link")):
-            self.assertEqual(talk.fit(text, f, 90), (None, why), text)
-        self.assertEqual(talk.fit("Buena partida amigo. " + "a" * 90, f, 90)[0], "Buena partida amigo.")
-        self.assertEqual(talk.fit("a" * 100, f, 90), (None, "too long"))
+        self.assertEqual(talk.fit("¡Qué día, ñandú! 7 a 5", f, 90, "Spanish"), ("Que dia, nandu! 7 a 5", "ok"))
+        for text, why in (("Ya van 12!", "a number nobody told it"), ("Llevo doce bajas", "a number nobody told it"), ("Cuarenta bajas!", "a number nobody told it"),
+                          ("Diecisiete seguidas", "a number nobody told it"), ("Miles!", "a number nobody told it"), ("<think>\nhmm", "it was still thinking"), ("", "empty"), ("ver www.x.com", "a link")):
+            self.assertEqual(talk.fit(text, f, 90, "Spanish"), (None, why), text)
+        self.assertEqual(talk.fit("<think>\n12 bajas\n</think>\nHola!", f, 90, "Spanish"), ("Hola!", "ok"))
+        self.assertEqual(talk.fit("Seventeen in a row", f, 90, "English")[1], "a number nobody told it")
+        self.assertEqual(talk.fit("Got you at once", f, 90, "English")[1], "ok")   # "once" is a number in Spanish only
+        self.assertEqual(talk.fit("Buena partida amigo. " + "a" * 90, f, 90, "Spanish")[0], "Buena partida amigo.")
+        self.assertEqual(talk.fit("a" * 100, f, 90, "Spanish"), (None, "too long"))
 
 
 class TestTalker(unittest.TestCase):
@@ -155,6 +179,8 @@ class TestTalker(unittest.TestCase):
             self.t.hear([self.e()])
             self.t.turn()
         self.assertEqual(len(self.out), CFG["limits"]["lines_a_minute"])
+        self.t.hear([self.e("asked")])   # a player is answered all the same
+        self.assertEqual(self.t.turn(), "said")
         self.now += 61
         self.t.hear([self.e()])
         self.assertEqual(self.t.turn(), "said")
@@ -236,12 +262,13 @@ class TestChoice(unittest.TestCase):
             key.write_text("x")
             key.chmod(0o644)
             ok = ("on", "--state", d, "--url", "https://ai.example/v1", "--model", "m")
-            for more in (("--key-file", str(key)), ("--url", "https://u:p@ai.example/v1"), ("--url", "file:///x"), ("--extra", '{"stream": false}'), ("--model", "a b")):
+            for more in (("--key-file", str(key)), ("--url", "https://u:p@ai.example/v1"), ("--url", "file:///x"), ("--url", "http://h:abc/v1"), ("--extra", '{"stream": false}'), ("--model", "a b")):
                 self.assertEqual(self.cli(*ok, *more).returncode, 2, more)
             self.assertFalse((Path(d) / "talk.json").exists())
 
     def test_the_file(self):
-        for bad in ("robots:\n  robot-z: \"x\"\n", (HERE / "talk.yaml").read_text().replace("seconds: 10", "seconds: 99")):
+        for bad in ("robots:\n  robot-z: \"x\"\n", (HERE / "talk.yaml").read_text().replace("seconds: 10", "seconds: 99"),
+                    (HERE / "talk.yaml").read_text().replace("Spanish ", "Dutch ")):
             with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
                 f.write(bad)
                 f.flush()

@@ -221,7 +221,7 @@ def score(log: str, robot: str) -> tuple[int, int]:
     kill = re.compile(rf"(^| ){re.escape(robot)}'s |by {re.escape(robot)}\.$")
     for raw in log.splitlines():
         line = LINE.match(raw).group(1).strip()
-        if not line or line.startswith("<") or NOT_OBIT.search(line) or FRIENDLY.fullmatch(line):   # <CHAT>, <PRIVMSG>: what players type is not the server's
+        if not line or line[0] in "<[" or NOT_OBIT.search(line) or FRIENDLY.fullmatch(line):   # <CHAT>, <PRIVMSG>, [console]: what players type and robots say (#201) is no obituary
             continue
         if line.startswith(robot + " ") and not line.startswith(robot + "'s"):
             deaths += 1

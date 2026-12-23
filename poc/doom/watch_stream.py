@@ -26,7 +26,7 @@ PLAY = os.environ.get("PLAY_INPUT", "") == "1"
 FPS = max(1, min(int(os.environ.get("WATCH_FPS", "3")), 12 if PLAY else 5))
 # the browser's KeyboardEvent.key -> the X keysym; Doom's default controls only (Odamex 12.3.0): move, turn, fire, use, strafe, run, weapons
 KEYS = {"ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left", "ArrowRight": "Right", "Control": "Control_L", " ": "space",
-        "Alt": "Alt_L", "Shift": "Shift_L", ",": "comma", ".": "period", **{str(n): str(n) for n in range(1, 8)}}
+        "Alt": "Alt_L", "Shift": "Shift_L", ",": "comma", ".": "period", **{str(n): str(n) for n in range(1, 10)}}   # 8 and 9 say hello to a robot (#201): play-client.sh's own words
 MAX_INPUT = 512
 INPUTS_PER_SECOND = 60
 TOKEN_RE = re.compile(r"[a-f0-9]{64}")

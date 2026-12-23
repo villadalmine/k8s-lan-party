@@ -42,9 +42,18 @@ import brains  # noqa: E402
 
 LIMITS = {"language": str, "letters": int, "seconds": int, "lines_a_minute": int}
 RANGE = {"letters": (20, 120), "seconds": (2, 30), "lines_a_minute": (1, 20)}
-NUMBER = {w: str(n) for n, ws in enumerate(("cero zero", "", "dos two", "tres three", "cuatro four", "cinco five", "seis six", "siete seven", "ocho eight",
-          "nueve nine", "diez ten", "once eleven", "doce twelve", "trece thirteen", "catorce fourteen", "quince fifteen")) for w in ws.split()}
-NUMBER.update({"veinte": "20", "twenty": "20", "treinta": "30", "thirty": "30", "cien": "100", "hundred": "100", "mil": "1000", "thousand": "1000"})
+MANY = "a number"   # a word that counts without saying how much: never among the facts
+NUMBER = {   # each language's words for a number (accents already off); "un", "una" and "one" are left out: they are articles too
+    "spanish": {**{w: str(n) for n, w in enumerate("cero . dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete "
+                                                   "dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete "
+                                                   "veintiocho veintinueve".split()) if w != "."},
+                **{w: str(10 * n) for n, w in enumerate("treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(), 3)}, "cien": "100", "veintiun": "21",
+                **dict.fromkeys("ciento cientos centenar centenares doscientos doscientas trescientos trescientas cuatrocientos quinientos quinientas seiscientos "
+                                "setecientos ochocientos novecientos mil miles millon millones docena docenas decena decenas".split(), MANY)},
+    "english": {**{w: str(n) for n, w in enumerate("zero . two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+                                                   "eighteen nineteen".split()) if w != "."},
+                **{w: str(10 * n) for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)},
+                **dict.fromkeys("hundred hundreds thousand thousands million millions dozen dozens".split(), MANY)}}
 KILL = re.compile(r"(?:(?:^| )(?P<a>\S+)'s |by (?P<b>\S+?)\.$)")
 
 
@@ -64,8 +73,8 @@ def load(path: Path) -> dict:
     for k, (lo, hi) in RANGE.items():
         if not lo <= lim[k] <= hi:
             raise TalkError(f"limits: {k} goes from {lo} to {hi}")
-    if not re.fullmatch(r"[A-Za-z ]{2,30}", lim["language"]):
-        raise TalkError("limits: language is a word")
+    if lim["language"].lower() not in NUMBER:   # without its words for numbers, an invented score in words would be said
+        raise TalkError(f"limits: language is one of {', '.join(sorted(NUMBER))}")
     return cfg
 
 
@@ -82,7 +91,11 @@ def chosen(state: Path) -> dict | None:
 
 def choose(state: Path, url: str, model: str, key_file: str | None, extra: str | None) -> None:
     u = urllib.parse.urlsplit(url)
-    if u.scheme not in ("http", "https") or not u.hostname or u.username or u.query or u.fragment:
+    try:
+        port = u.port != 0
+    except ValueError:
+        port = False
+    if not port or u.scheme not in ("http", "https") or not u.hostname or u.username or u.query or u.fragment:
         raise TalkError("--url is http(s)://<host>[:port]/<path>, without a user or a key in it")
     if not re.fullmatch(r"[A-Za-z0-9._:/@-]{1,120}", model):
         raise TalkError("--model is a name")
@@ -115,14 +128,21 @@ def name(raw: str) -> str:
 
 
 class Match:
-    """The house server's log, line by line: what happened to a robot. The count is of what it saw since that robot came in."""
+    """The house server's log, line by line: what happened to a robot. The score is known only from the moment that robot comes in: one that
+    was playing already (this began later, or the log broke off) has none until it joins again, and nothing is said of it."""
 
     def __init__(self, robots):
         self.robots, self.score = tuple(robots), {}
 
+    def robot(self, shown: str) -> str:
+        """The robot behind the server's name for it: robot-b is robot-b3 while its old connection is still there (joined.py). Else as it is."""
+        return next((r for r in self.robots if re.fullmatch(re.escape(r) + r"[0-9]{0,2}", shown)), shown)
+
     def told(self, robot: str) -> str:
         """In words, never the count: a small model given "7 kills and 5 deaths" said "7 deaths and 5 wins" in half of its lines."""
-        kills, deaths = self.score.get(robot, (0, 0))
+        if robot not in self.score:
+            return ""
+        kills, deaths = self.score[robot]
         if kills + deaths < 3:
             return " The match has just begun for you."
         return " You are winning so far." if kills > deaths + 1 else (" You are losing so far." if deaths > kills + 1 else " It is an even match so far.")
@@ -132,18 +152,18 @@ class Match:
         m = re.fullmatch(r"<CHAT> (\S+): (.{1,200})", line)
         if m:
             who, text = m.groups()
-            if who in self.robots:
+            if self.robot(who) in self.robots:
                 return []
             low = text.lower()
             to = [r for r in self.robots if r in low or r.replace("-", " ") in low] or (list(self.robots[:1]) if re.search(r"\brobots?\b", low) else [])
             return [Event(r, "asked", f'The player {name(who)} says to you on the chat: "{plain(text)[:120]}".' + self.told(r), now) for r in to[:1]]
-        for r in self.robots:
-            if line == f"{r} joined the game.":
-                self.score[r] = [0, 0]
+        m = re.fullmatch(r"(\S+) joined the game\.", line)
+        if m and self.robot(m.group(1)) in self.robots:
+            self.score[self.robot(m.group(1))] = [0, 0]
         if not line or line[0] in "<[" or brains.NOT_OBIT.search(line) or brains.FRIENDLY.fullmatch(line):
             return []
         out, k = [], KILL.search(line)
-        killer, dead = (k.group("a") or k.group("b")) if k else None, line.split(" ", 1)[0]
+        killer, dead = self.robot(k.group("a") or k.group("b")) if k else None, self.robot(line.split(" ", 1)[0])
         if not k and dead not in self.robots:
             return []
         for r in self.robots:
@@ -165,8 +185,11 @@ def plain(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 .,:!?()-]", " ", t)).strip()
 
 
-def fit(text: str, facts: str, letters: int) -> tuple[str | None, str]:
+def fit(text: str, facts: str, letters: int, language: str) -> tuple[str | None, str]:
     """The line as it is said, or None and why not."""
+    text = re.sub(r"^\s*<think(?:ing)?>.*?</think(?:ing)?>", "", text, flags=re.S)
+    if re.search(r"</?think", text):
+        return None, "it was still thinking"
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
     t = plain(first)
     if len(t) > letters:   # up to the last whole sentence that fits
@@ -177,7 +200,7 @@ def fit(text: str, facts: str, letters: int) -> tuple[str | None, str]:
     if re.search(r"https?:|www\.", t, re.I):
         return None, "a link"
     known = set(re.findall(r"\d+", facts))
-    said = set(re.findall(r"\d+", t)) | {NUMBER[w] for w in re.findall(r"[a-z]+", t.lower()) if w in NUMBER}
+    said = set(re.findall(r"\d+", t)) | {n for w in re.findall(r"[a-z]+", t.lower()) if (n := NUMBER[language.lower()].get(w))}
     if said - known:
         return None, "a number nobody told it"
     return t, "ok"
@@ -194,6 +217,15 @@ def prompt(who: str, event: Event, lim: dict) -> list:
 
 def ask(c: dict, messages: list, until: float, clock=time.monotonic) -> tuple[str, str]:
     """(the text, how it went): ok, busy, late or failed. Streamed, and left at `until`."""
+    try:
+        return _ask(c, messages, until, clock)
+    except TimeoutError:
+        return "", "late"
+    except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError):   # the key's file too
+        return "", "failed"
+
+
+def _ask(c: dict, messages: list, until: float, clock) -> tuple[str, str]:
     u = urllib.parse.urlsplit(c["url"])
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
     if c.get("key_file"):
@@ -224,10 +256,6 @@ def ask(c: dict, messages: list, until: float, clock=time.monotonic) -> tuple[st
             out += (choice.get("delta") or {}).get("content") or ""
             if len(out) > 400:
                 return out, "ok"
-    except TimeoutError:
-        return "", "late"
-    except (OSError, http.client.HTTPException, ValueError, AttributeError, TypeError):
-        return "", "failed"
     finally:
         con.close()
 
@@ -255,7 +283,7 @@ class Talker:
             e, self.next = self.next, None
         if e is None:
             return None
-        lim, now, mine = self.cfg["limits"], self.clock(), self.said[e.robot]
+        lim, now, mine = self.cfg["limits"], self.clock(), self.said[e.robot, e.kind == "asked"]   # answers are counted apart: remarks never use them up
         while mine and now - mine[0] > 60:
             mine.popleft()
         until = e.at + lim["seconds"]
@@ -266,7 +294,7 @@ class Talker:
         else:
             text, how = self.ask(self.choice, prompt(self.cfg["robots"][e.robot], e, lim), until)
             if how == "ok":
-                line, how = fit(text, e.facts, lim["letters"])
+                line, how = fit(text, e.facts, lim["letters"], lim["language"])
                 if line and self.clock() >= until:
                     how = "late"
                 elif line:
@@ -356,7 +384,7 @@ def attempt(cfg: dict, choice: dict, runs: int, robots=None) -> dict:
                 text, how = ask(choice, prompt(cfg["robots"][robot], e, cfg["limits"]), t0 + cfg["limits"]["seconds"])
                 line = None
                 if how == "ok":
-                    line, how = fit(text, facts, cfg["limits"]["letters"])
+                    line, how = fit(text, facts, cfg["limits"]["letters"], cfg["limits"]["language"])
                 took.append(time.monotonic() - t0)
                 ways[how] += 1
                 lines.append({"robot": robot, "facts": facts, "line": line, "how": how, "seconds": round(took[-1], 1)})

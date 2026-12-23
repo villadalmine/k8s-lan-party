@@ -274,7 +274,7 @@ above, robots against robots.
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
-  (`robot-a hello`). Each has a character of its own, one sentence in `poc/talk.yaml`.
+  (`robot-a hello`). In the player's tab, which types no text, the keys 8 and 9 greet robot-a and robot-b with a fixed line. Each has a character of its own, one sentence in `poc/talk.yaml`.
 - **Why.** A match against somebody who answers is more fun. It is not an intelligence for the fight: a language model takes seconds, a fight does not wait.
 - **Idea.** The host listens to its own game server's log, gives a language model the fact and the character, and says the answer through the server's
   console. The model is any behind an OpenAI-compatible address, the host's choice. It is off until the host names one.
@@ -290,11 +290,11 @@ above, robots against robots.
 
 **What it may do.** Write a line, nothing else: the model gives no order to a robot. What a player types reaches it as something said, and the line that
 comes back is letters, digits and plain marks before it gets to the server's console. A line with a number that is not among the facts, or with a link, is
-not said. The key and the address stay in the game's state on the host: not in a pod, the page or a log, which has counts only.
+not said (it knows the number words of Spanish and English, the two languages it takes). The key and the address stay in the game's state on the host: not in a pod, the page or a log, which has counts only.
 **What players type to a robot goes to that model.** With one on your own network it stays there; with a provider it goes to them: tell your players.
 
 **A small, slow model is enough, if nobody waits for it.** One request at a time and no queue: while one is answered only the newest event waits, and a
-player goes before a kill. A line more than 10 seconds late is not said. The answer is read as a stream and dropped at that moment; without a stream, a
+player goes before a kill; remarks never use up the answers to players. A line more than 10 seconds late is not said. The answer is read as a stream and dropped at that moment; without a stream, a
 small server went on writing an answer nobody wanted, and the next one waited 20 seconds instead of 2.
 
 **Measured** on a 2-billion-parameter model on the NPU of a small ARM board: 20 lines, about 5 seconds each (5.7 the longest), none contrary to its facts
