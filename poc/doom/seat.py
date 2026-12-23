@@ -146,7 +146,7 @@ class Seat:
         before = [n for t, n in self.counts if now - t < 4]
         if "frag" in events and (frags is None or not before or frags > max(before)):
             self.snap(now)
-        if frags is not None and events is not None:
+        if frags is not None:
             self.counts = [(t, n) for t, n in self.counts if now - t < 4] + [(now, frags)]
         self.events = (self.events + [(now, e) for e in events])[-KEEP:]
 

@@ -12,6 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "doom")]
 import seat  # noqa: E402
+os.environ["LC_ALL"] = "C"   # the words of the tests, whatever the machine speaks
 import seat_agent  # noqa: E402
 import seat_mcp  # noqa: E402
 
@@ -108,6 +109,15 @@ class Orders(unittest.TestCase):
         self.assertEqual(len(list((self.d / "shots").iterdir())), seat.SHOTS)
 
 
+    def test_a_count_misread_for_a_moment_is_not_another_kill(self):
+        self.s.shots = str(self.d / "shots")
+        self.s.look(bytes(320 * 200 * 3), 1)
+        for frags, events in ((12, []), (13, ["frag"]), (12, ["self-kill"]), (13, ["frag"]), (14, ["frag"])):
+            self.t[0] += 1
+            self.s.hear(events, frags)
+        self.assertEqual(self.s.kills, 2)
+
+
 class Mcp(unittest.TestCase):
     def setUp(self):
         self.ran = []
@@ -202,6 +212,9 @@ class Agent(unittest.TestCase):
         self.p.once([])
         self.assertEqual([x[2] for x in self.shown], ["/x/frag-1.png"])
         self.assertIn("1 in this match", self.shown[0][0])
+
+    def test_it_speaks_of_kills_in_two_languages(self):
+        self.assertEqual(set(seat_agent.WORDS["en"]), set(seat_agent.WORDS["es"]))
 
     def test_it_stops_asking_at_its_limit_and_says_so_once(self):
         self.model.spent = 0.1

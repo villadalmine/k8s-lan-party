@@ -5,7 +5,7 @@
     seat_agent.py --exec "edge-mesh kubectl exec -i doom-client --" [--model tencent/hy4-flash] [--url https://openrouter.ai/api/v1]
 
     you> play safe and tell me when you find a plasma rifle
-    /photo a picture now    /quit leave the seat (the player plays on by itself)
+    /photo a picture now    /cost what it spent    /quit leave the seat (the player plays on by itself)
 
 The player's console page (`edge-mesh console`, My agent) shows the same talk and can write to it too.
 
@@ -37,6 +37,12 @@ PLAY = [{"type": "function", "function": {"name": "play", "description": seat_mc
                                                                     "say": {"type": "string", "description": "to your person, only when there is something to say"}}}}}]
 
 
+# what the game itself says happened, in the person's language (LANG)
+WORDS = {"en": {"bye": "bye", "kill": "I killed one! {n} in this match", "gone": "I killed one! (its picture is gone)", "died": "They killed me; I am coming back.", "now": "My screen now"},
+         "es": {"bye": "chau", "kill": "¡Maté a uno! Van {n} en esta partida", "gone": "¡Maté a uno! (la foto ya no está)", "died": "Me mataron; ya vuelvo.", "now": "Mi pantalla ahora"}}
+W = WORDS["es" if os.environ.get("LC_ALL", os.environ.get("LANG", "")).startswith("es") else "en"]
+
+
 class Model:
     def __init__(self, url: str, name: str, key: str):
         self.url, self.name, self.key, self.spent = url.rstrip("/"), name, key, 0.0
@@ -58,6 +64,19 @@ class Model:
         if not isinstance(a, dict):
             raise RuntimeError("no order from the model")
         return a
+
+
+def account(model: Model) -> str:
+    """What this session spent, and what the key has, when the service tells (OpenRouter does)."""
+    out = f"{model.spent:.4f} USD in this session"
+    if "openrouter.ai" in model.url:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(model.url + "/key", headers={"Authorization": f"Bearer {model.key}"}), timeout=8) as r:
+                d = json.load(r)["data"]
+            out += f"; the key: {float(d['usage']):.4f} USD" + (f" of {d['limit']:g}" if d.get("limit") else "")
+        except (OSError, ValueError, LookupError, TypeError):
+            pass
+    return out
 
 
 class Player:
@@ -114,12 +133,12 @@ class Player:
             for n in [i for i in ids if i not in self.pictures]:
                 try:
                     b64, path = self.seat.picture(n)
-                    self.show(f"I killed one! {v.get('frags')} in this match", b64, path)
+                    self.show(W["kill"].format(n=v.get("frags")), b64, path)
                 except (RuntimeError, ValueError, OSError):
-                    self.tell("I killed one! (its picture is gone)")
+                    self.tell(W["gone"])
         self.pictures = ids
         if v.get("dead") and not self.dead:
-            self.tell("They killed me; I am coming back.")
+            self.tell(W["died"])
         self.dead = bool(v.get("dead"))
 
 
@@ -162,7 +181,7 @@ def main() -> int:
             lines.put(line.strip())
         lines.put("/quit")
     threading.Thread(target=read, daemon=True).start()
-    tell(f"I play with {a.model}. Write to me; /photo, /quit.")
+    tell(f"I play with {a.model}. Write to me; /photo, /cost, /quit.")
     try:
         while True:
             wrote = []
@@ -181,16 +200,18 @@ def main() -> int:
                     talk.say("you", w)
             if "/photo" in wrote:
                 try:
-                    show("now", *seat.picture("now"))
+                    show(W["now"], *seat.picture("now"))
                 except (RuntimeError, ValueError, OSError) as e:
                     tell(f"(no picture: {e})")
+            if "/cost" in wrote:
+                tell(account(player.model))
             if "/quit" in wrote:
                 break
             player.once([w for w in wrote if w and not w.startswith("/")])
     except KeyboardInterrupt:
         pass
     talk.stop()
-    tell(f"bye. Spent {player.model.spent:.4f} USD.")
+    tell(f"{W['bye']}: {account(player.model)}")
     return 0
 
 
