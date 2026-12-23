@@ -11,6 +11,7 @@ FIELDS: dict[str, tuple[str, type]] = {
     "nodes_total": ("join", int),                    # machines in the cluster, every one joined over the Nebula mesh
     "nodes_ready": ("join", int),
     "player_nodes": ("pool", int),                   # players' machines: every node without node-restriction trust=own
+    "gpu_nodes": ("join", int),                      # #139: of the ready ones, those whose owner declared an NVIDIA GPU
     "player_namespaces": ("pool", int),              # play-<name>: one per player, quota and NetworkPolicy
     "pods_running": ("placement", int),
     "player_pods_running": ("placement", int),       # in the players' namespaces, on their own machines
@@ -38,6 +39,7 @@ MAX_INT = 10 ** 12
 # what the page writes next to each value (an integer, or yes/no)
 LABELS = {
     "nodes_total": "machines in the cluster", "nodes_ready": "of them ready", "player_nodes": "players' own machines",
+    "gpu_nodes": "of the ready ones, machines with a GPU",
     "wireguard": "pod traffic encrypted (WireGuard)", "node_encryption": "node traffic encrypted too", "mutual_auth": "mutual authentication (SPIRE)",
     "player_namespaces": "players' namespaces", "player_pods_running": "pods running in them", "pods_running": "pods running in all",
     "cpu_used_millicores": "CPU in use (millicores)", "cpu_total_millicores": "CPU available (millicores)",
@@ -52,7 +54,7 @@ LABELS = {
 assert set(LABELS) == set(FIELDS)
 # the page's sections, in order: a title and the fields under it
 GROUPS = (
-    ("The mesh: machines that joined from anywhere", ("nodes_total", "nodes_ready", "player_nodes")),
+    ("The mesh: machines that joined from anywhere", ("nodes_total", "nodes_ready", "player_nodes", "gpu_nodes")),
     ("Encryption between pods", ("wireguard", "node_encryption", "mutual_auth")),
     ("The pool: one namespace and one machine per player", ("player_namespaces", "player_pods_running", "pods_running")),
     ("What the machines are doing", ("cpu_used_millicores", "cpu_total_millicores", "memory_used_mib", "memory_total_mib")),

@@ -86,7 +86,7 @@ features:
       - {suite: poc-join, runtime: docker, steps: [J01-J07, J15-J16]}
       - {suite: poc-join, runtime: incus, steps: [J01-J07, J15-J16]}
       - {suite: poc-vm, steps: [V01, V04]}
-    paths: [poc/edge-mesh, poc/up.sh, poc/vm/up.sh, poc/vm/lib-vm.sh, poc/lib.sh, poc/issue.sh, poc/stack.env, poc/pool-lease.sh]
+    paths: [poc/edge-mesh, poc/hardware.py, poc/up.sh, poc/vm/up.sh, poc/vm/lib-vm.sh, poc/lib.sh, poc/issue.sh, poc/stack.env, poc/pool-lease.sh]
     components: [Nebula, k3s, edge-mesh]
     docs: [docs/JOIN.md, docs/REQUIREMENTS.md, docs/TROUBLESHOOTING.md]
     diagrams: [docs/diagrams/layers-endpoints-join.mmd]

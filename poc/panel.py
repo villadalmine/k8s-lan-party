@@ -36,6 +36,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "page"))
+import hardware  # noqa: E402
 from panelspec import FIELDS, MAX_INT  # noqa: E402  (the page checks with the same list)
 
 PROFILES = {"public": tuple(FIELDS), "self-hosted": tuple(FIELDS), "host": tuple(FIELDS)}
@@ -153,6 +154,7 @@ def snapshot(r: Reader) -> dict:
     # host's nodes; a player's kubelet cannot set that label on itself, the NodeRestriction admission refuses it)
     f["player_nodes"] = sum(1 for n in items
                             if (n.get("metadata", {}).get("labels") or {}).get("node-restriction.kubernetes.io/trust") != "own")
+    f["gpu_nodes"] = sum(1 for m in hardware.machines({"items": ready}) if m["gpu"])   # #139: as their owners declared; no model, no name
     # the machines that are up: the totals and the use are both over the Ready nodes (the kubelet's working set includes its system)
     cpu_total = [cpu_millicores(n.get("status", {}).get("allocatable", {}).get("cpu", "")) for n in ready]
     mem_total = [mib(n.get("status", {}).get("allocatable", {}).get("memory", "")) for n in ready]

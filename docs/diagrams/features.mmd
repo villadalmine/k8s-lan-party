@@ -100,6 +100,7 @@ flowchart LR
   end
   subgraph Files
     p_poc_edge_mesh["poc/edge-mesh"]
+    p_poc_hardware_py["poc/hardware.py"]
     p_poc_up_sh["poc/up.sh"]
     p_poc_vm_up_sh["poc/vm/up.sh"]
     p_poc_vm_lib_vm_sh["poc/vm/lib-vm.sh"]
@@ -199,6 +200,7 @@ flowchart LR
   f_join --> c_k3s
   f_join --> c_edge_mesh
   f_join -.-> p_poc_edge_mesh
+  f_join -.-> p_poc_hardware_py
   f_join -.-> p_poc_up_sh
   f_join -.-> p_poc_vm_up_sh
   f_join -.-> p_poc_vm_lib_vm_sh

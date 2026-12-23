@@ -187,6 +187,10 @@ case "$1 ${2:-}" in
     [ "$age" -le 90 ] || echo "note: nothing rewrote the node guard in the last 90 s; while invites are open run './mesh host reap' (or 'burn') every minute from a timer (docs/HOST-YOUR-OWN.md)" >&2
     echo "bundle: $STATE/bundles/$name  (send it privately; it holds the player's key and a join token that works until the node registers or 8 min pass)"
     echo "namespace: play-$name  (the bundle's kubeconfig works there only, until $ttl from now)" ;;
+  "host hardware")   # #139: what each machine has: CPU, memory, and the GPU its owner declared
+    shift 2; args=(); for x in "$@"; do case "$x" in --read-only) ;; --json) args+=("$x") ;; *) usage ;; esac; done
+    nodes=$(k get nodes -o json) || exit 1
+    printf '%s' "$nodes" | python3 "$POC/hardware.py" ${args[@]+"${args[@]}"} ;;
   "host expiries")   # #162: what expires and when: the CAs, every node's mesh certificate, every lease; soonest first
     shift 2; args=(); for x in "$@"; do [ "$x" = --read-only ] || args+=("$x"); done   # it only reads: --read-only is accepted
     lf=$(mktemp); trap 'rm -f "$lf"' EXIT

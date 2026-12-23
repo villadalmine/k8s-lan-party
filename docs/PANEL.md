@@ -12,7 +12,7 @@ the feature's learn block of [FEATURES.yml](FEATURES.yml) (concept, analogy, whe
 
 | Group | Fields | Feature |
 | :--- | :--- | :--- |
-| The mesh | `nodes_total`, `nodes_ready`, `player_nodes` | `join`, `pool` |
+| The mesh | `nodes_total`, `nodes_ready`, `player_nodes`, `gpu_nodes` (#139: of the ready ones, those whose owner declared an NVIDIA GPU; no model, no name) | `join`, `pool` |
 | Encryption between pods | `wireguard`, `node_encryption`, `mutual_auth` | `encrypted-pod-network`, `mutual-auth` |
 | The pool | `player_namespaces`, `player_pods_running`, `pods_running` | `pool`, `placement` |
 | What the machines are doing | `cpu_used_millicores`, `cpu_total_millicores`, `memory_used_mib`, `memory_total_mib` | `placement` |
