@@ -318,7 +318,7 @@ not said (it knows the number words of Spanish and English, the two languages it
 player goes before a kill; remarks never use up the answers to players. A line more than 10 seconds late is not said. The answer is read as a stream and dropped at that moment; without a stream, a
 small server went on writing an answer nobody wanted, and the next one waited 20 seconds instead of 2.
 
-**Measured** on a 2-billion-parameter model on the NPU of a small ARM board: 20 lines, about 5 seconds each (5.7 the longest), none contrary to its facts
+**Measured** on a 4-billion-parameter model on the NPU of a small ARM board: 20 lines, about 5 seconds each (5.7 the longest), none contrary to its facts
 by our reading. Given the score as numbers, the same model had told it wrong in 5 of 10 lines (seven kills became "seven deaths"), so it now gets it in
 words: winning, losing, even. The 20 were 10 situations asked twice, and the answers were the same both times: a small sample.
 

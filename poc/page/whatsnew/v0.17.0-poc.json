@@ -1,0 +1,97 @@
+{
+ "version": "v0.17.0-poc",
+ "date": "2026-12-23",
+ "title": "the robots talk: a line in character on the game's chat, and an answer when you greet them",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.17.0-poc",
+ "summary": "v0.17.0-poc gives the house's robots a voice. They say a line in character when they kill or die, and answer a player who greets them with a key. The words come from a language model the host chooses, a small one at home is enough, and it decides nothing in the fight: it is told what happened and writes one sentence. A line that comes late, or with a number nobody told it, is not said. It is off until the host names a model. This release also tried a network that learned by itself how to move in a fight: in 48 simulated matches it played no better than the rules, so it is not in the game, and the numbers are written down. The release before, v0.16.0-poc, gave a robot new eyes; every release has its own page below. What follows is a real poc-doom run of this release.",
+ "issues": [
+  201,
+  135
+ ],
+ "story": {
+  "player": {
+   "title": "The players: say hello",
+   "steps": [
+    "In the game's tab, the key 8 greets robot-a and 9 greets robot-b, with a fixed line on the game's chat. A tab still cannot type text of its own into the game.",
+    "The robot answers on the same chat, for everybody in the match to read."
+   ]
+  },
+  "host": {
+   "title": "The host: names a model, or nothing changes",
+   "steps": [
+    "mesh host talk on names the model's address and the file with its key; mesh host talk run listens to the match. Neither the address nor the key is in a pod or a log.",
+    "In this run the model is a stand-in on the host's machine: it answers the greeting, and to every kill it says an invented number, which is never said on the chat.",
+    "mesh host talk off: silent again."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "The players' screens",
+   "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+  },
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's screen",
+   "caption": "the same run from the host's machine; its new chapter is the robots on the chat."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "carmack's screen during the match",
+   "alt": "A first-person view of a small FreeDM deathmatch map with a super shotgun in hand: dark grey halls and stone walls, one frag on the counter, with Doom's ammo, health and armour below.",
+   "caption": "captured by carmack's robot under a virtual screen (Xvfb + ffmpeg) in this run's match: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "A voice that never gets in the way",
+   "what": "talk.py reads the house server's own log and asks the model for one line. One request at a time and no queue: while one is answered only the newest event waits, and a player goes before a kill. A line more than 10 seconds late is dropped (#201).",
+   "why": "A small model takes seconds, and a fight does not wait. A late answer is worse than none.",
+   "command": "mesh host talk on --url https://<your model>/v1 --model <name>\nmesh host talk run",
+   "issues": [
+    201
+   ]
+  },
+  {
+   "name": "Facts first",
+   "what": "With a 4-billion-parameter model on a small ARM board's NPU, 20 lines took about 5 seconds each and none went against its facts, by our reading. Given the score in numbers, the same model had told it wrong in 5 of 10 lines, so now it is told in words: winning, losing or even. A line with a number that is not among the facts is not said (#201).",
+   "why": "A model that writes well can still be wrong. Give it less to get wrong, and check what can be checked.",
+   "command": "mesh host talk try --runs 2",
+   "issues": [
+    201
+   ]
+  },
+  {
+   "name": "What a player says stays a sentence",
+   "what": "The text reaches the model as something a player said, and what comes back is reduced to letters, digits and plain marks before the server's console sees it. With a model from a provider, what players say to a robot goes to that provider: the host should tell them (#201).",
+   "why": "Text from outside that meets a model and a console is where an injection would try to get in.",
+   "command": "poc-doom DM54",
+   "issues": [
+    201
+   ]
+  },
+  {
+   "name": "A policy that learned, and stayed out",
+   "what": "A small network trained for 90 minutes to choose its moves in a fight: -0.10 points a match against the rules, give or take 0.52, in 48 simulated matches. Moving at random gave -0.12. It is not in the game; the recipe is in the issue (#135).",
+   "why": "An experiment that shows no gain is a result: it says where not to spend the next month.",
+   "command": "docs/ROBOT-BRAINS.md, Level 5",
+   "issues": [
+    135
+   ]
+  },
+  {
+   "name": "A game to keep is not a test's to delete",
+   "what": "A lab started with the wrong variables wiped the state of our own demo: its match went on, and nobody could be admitted again. Now a game meant to last carries a mark, and no test suite and no teardown touches it.",
+   "why": "The tool that cleans up should refuse what it was not given to clean.",
+   "command": "touch <your game's state>/keep\nincus project set <your project> user.emesh-keep=true",
+   "issues": [
+    201
+   ]
+  }
+ ]
+}
