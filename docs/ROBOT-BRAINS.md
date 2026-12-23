@@ -53,7 +53,7 @@ wadmap.py svg --out map15.svg
 ```
 
 **Limits.** A waypoint is the mean of a sector's line ends, not its true centre; a sector drawn as separate pieces is one node; a
-locked door counts as open (no key logic). Where the robot is on it: the next section. Since v0.15 `tactical` goes for its items along this graph.
+locked door counts as open (no key logic). Where the robot is on it: the next section. This graph is not what moves the robot: since v0.15 `tactical` finds its way on a finer grid made from the same map (`poc/doom/routes.py`).
 
 ## Where am I (#177)
 
@@ -429,4 +429,4 @@ how a fight went. A model can still say something silly or untrue without a numb
 | 5 | a small policy that learns to move: tried, no gain, left out | v0.17 (#135) |
 | - | measured against a person | when a person can play the matches (#198) |
 | 4-5 | GPU nodes and the benchmark | v0.18 |
-| 6 | an LLM that plans a few times a minute | v0.19 |
+| 6 | an LLM that plans a few times a minute | later (#138) |

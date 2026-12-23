@@ -73,8 +73,8 @@ The house's robots are the project's second subject: how a program that only see
 | v0.17 | the robots talk on the game's chat, with a language model the host chooses, and answer a player who greets them |
 | v0.18 | what a player's own hardware changes for the robots, measured: a joined machine declares its NVIDIA card, and the model that talks was timed on four kinds of hardware |
 
-The host picks one with `mesh host bot-profile robot-a tactical normal`, lets them talk with `mesh host talk on`, and may let one insult its rivals with
-`mesh host talk gore robot-b` (nobody does until then). A change to a brain stays only if the benchmark shows it plays better,
+The host picks one with `mesh host bot-profile robot-a tactical normal`, lets them talk with a model of their choice ([how](docs/ROBOT-BRAINS.md#the-robots-talk-201)), and may let
+one insult its rivals with `mesh host talk gore robot-b` (nobody does until then). A change to a brain stays only if the benchmark shows it plays better,
 or shows it no worse and it fixes something seen.
 
 ## Known open items

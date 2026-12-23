@@ -583,7 +583,7 @@ One test per row, deterministic. **Step 1** means the local PoC tests it now; **
 | 3 | Nebula certificate expired or not yet valid (clock skew) | Nebula refuses the certificate; check NTP | step 1: J15 (expiry) |
 | 4 | Certificate revoked or blocklisted (after a kick) | handshake refused: "certificate is in the block list" | step 1: J17 |
 | 5 | MTU or fragmentation: handshake works, big packets hang | pod network MTU fixed at 1250 (Nebula 1300 minus 50) | step 1: J08 |
-| 6 | The kubeconfig server is unreachable because Nebula is down | a clear error, not a generic timeout: "Nebula is down; run `edge-mesh join`" | step 3: `edge-mesh kubectl` exit 10, PL16 |
+| 6 | The kubeconfig server is unreachable because Nebula is down | a clear error, not a generic timeout: "Nebula is down; run `edge-mesh join`" (not after a renewal: it puts the first certificate back, #204) | step 3: `edge-mesh kubectl` exit 10, PL16 |
 | 7 | x509 CA mismatch (wrong bundle or a man in the middle) | `x509: certificate signed by unknown authority`; re-download your bundle | step 3: exit 11, PL15 |
 | 8 | The token expired at the end of the lease, mid-session (401) | friendly message and how to rejoin | step 5: exit 12, PL23 |
 | 9 | RBAC forbidden outside your namespace (403) | `forbidden`; use your namespace | step 3: exit 13, PL10-PL12 |

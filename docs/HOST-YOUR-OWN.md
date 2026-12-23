@@ -289,8 +289,9 @@ without it every command works as before.
 
 ![The web console's status view](images/console-status.png)
 
-**The house's match, from the shell.** With the house started (`./mesh host house init`, `start`, `open`), these are the verbs for its robots; each is explained in
-[ROBOT-BRAINS.md](ROBOT-BRAINS.md):
+**The house's match, from the shell.** It needs a machine of your own joined with trust `own` (not the control plane), with the game's image built (`poc/doom/build.sh`) and
+imported on it: [LIVE-PAGE.md](LIVE-PAGE.md) has the steps. With the house started (`./mesh host house init`, `start`, `open`), these are the verbs for its robots; each is
+explained in [ROBOT-BRAINS.md](ROBOT-BRAINS.md):
 
 ```bash
 ./mesh host bots                                      # each robot: its brain, its level, its frags

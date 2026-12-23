@@ -244,8 +244,9 @@ it**. `poc/.state/poc.log` has the detail of the last run of any PoC script (`/t
 
 ### A machine that had joined was restarted, and its node stays `NotReady`
 - **Cause:** `edge-mesh join` starts Nebula and the k3s agent itself, not as services: nothing starts them at boot (issue #204, not fixed yet).
-- **Fix:** ask the host for a new invite, under a new name (a name is used once), and join with that bundle. Do not run `join` again with the old bundle if your certificate was
-  renewed since: it puts the first certificate back over the renewed one.
+- **Fix:** ask the host for a new invite, under a new name (a name is used once), and join with that bundle.
+- **With the old bundle:** `edge-mesh kubectl` (exit 10) tells you to run `join` again. Never do it if your certificate was renewed since: it puts the first certificate back over the
+  renewed one. If nothing was renewed and the lease has not ended it may work, but no suite has tried it after a reboot.
 
 ### `VM limit reached (MAX_VMS=4)`
 - **Cause:** the VM flow keeps at most 4 machines (lighthouse, control plane and two players on a small host).

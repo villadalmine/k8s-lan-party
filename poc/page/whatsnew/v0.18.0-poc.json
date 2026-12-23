@@ -3,7 +3,7 @@
  "date": "2026-12-23",
  "title": "what a player's own hardware is worth to the robots, measured",
  "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.18.0-poc",
- "summary": "v0.18.0-poc asks what a graphics card changes for the house's robots, and measures it. For their eyes and their moves: nothing yet, they run on a processor. For the model that puts words in their mouths: a line takes 4.9 seconds on a small board and 0.4 on a rented card. A machine that joins now says which NVIDIA card it has, and the host sees it. Two ideas were tried and left out, a video model and a planner, because they did not play or see better. The release before, v0.17.0-poc, gave the robots a voice; every release has its own page below. What follows is a real poc-doom run of this release.",
+ "summary": "v0.18.0-poc asks what a graphics card changes for the house's robots, and measures it. For their eyes and their moves: nothing yet, they run on a processor. For the model that puts words in their mouths: a line takes 4.9 seconds on a small board and 0.4 on a rented card. A machine that joins now says which NVIDIA card it has, and the host sees it. Two ideas were tried and left out, a video model and a planner, because they did not play or see better. The release before, v0.17.0-poc, gave the robots a voice; every release has its own page below. What follows is a real poc-doom run of the same day, before the last changes to what the robots say and to how a card is declared; the final code passed the same 54 steps.",
  "issues": [
   139,
   142,
@@ -25,7 +25,7 @@
    "steps": [
     "mesh host hardware lists each machine's processor, memory and declared card. It is the player's word, never a permission.",
     "The public panel may show how many machines have a card: no model and no name.",
-    "The screens below are the whole match of this release. No machine in it has a card."
+    "The screens below are the whole match. No machine in it has a card, and no robot is in gore."
    ]
   }
  },
@@ -34,7 +34,7 @@
    "file": "player.cast",
    "side": "player",
    "title": "The players' screens",
-   "caption": "a real poc-doom run of this release, recorded the way make showcase-doom does in Incus VMs."
+   "caption": "a real poc-doom run, on commit faaab77, recorded the way make showcase-doom does in Incus VMs."
   },
   {
    "file": "host.cast",
