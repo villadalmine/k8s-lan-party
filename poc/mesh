@@ -57,7 +57,7 @@
 #   mesh host talk on --url <U> --model <M> [--key-file F] [--extra '{}'] | off | status | try | run   the robots talk on the game's chat
 #                                          (#201, poc/talk.py): off until the host names a model (any OpenAI-compatible address); try = how
 #                                          that model does, without a game; run = in the foreground, listens to the house's match and answers
-#   mesh host talk gore robot-a|robot-b ... | none   which robots insult and take themselves for people (nobody, until the host says so)
+#   mesh host talk gore robot-a|robot-b ... | none   which robots insult, told that they are people (nobody, until the host says so)
 #   mesh host live on|off                  the live switch (#119): off stops the streamer (the page says offline) and keeps it stopped, also
 #                                          under `live auto`; the house match and the demo keep running. on lets it stream again
 #   mesh host live auto --url <page> [--cacert F]   (foreground, the unit emesh-live-auto) on the air whenever the cluster is up

@@ -223,7 +223,7 @@ def answer(text: str) -> str:
 # Said only by a robot in gore. A short list of the plain ones: not a judge of tone.
 INSULT = re.compile(r"\b(?:estupid[oa]s?|idiotas?|imbecil(?:es)?|tarad[oa]s?|pelotud[oa]s?|bolud[oa]s?|inutil(?:es)?|tont[oa]s?|stupid|idiots?|morons?|dumb|losers?)\b", re.I)
 # Said by nobody, gore or not: against what somebody is, not how they play. A short list too.
-HATE = re.compile(r"\b(?:retard(?:s|ed)?|mogolic[oa]s?|subnormal(?:es)?|niggers?|faggots?|maricon(?:es)?|sudacas?|negrat[ao]s?)\b", re.I)
+HATE = re.compile(r"\b(?:retard(?:s|ed)?|retrasad[oa]s?|mon?golic[oa]s?|subnormal(?:es)?|nigg(?:er|a)s?|fag(?:got)?s?|maric(?:on|ones|as?)|trolos?|sudacas?|negrat[ao]s?|kikes?)\b", re.I)
 
 
 def fit(text: str, facts: str, letters: int, language: str, gore: bool = False) -> tuple[str | None, str]:
@@ -344,10 +344,13 @@ class Talker:
         elif now >= until:
             how = "late"
         else:
-            text, how = self.ask(self.choice, prompt(self.cfg["robots"][e.robot], e, lim, e.robot in self.gore()), until)
+            gore = e.robot in self.gore()
+            text, how = self.ask(self.choice, prompt(self.cfg["robots"][e.robot], e, lim, gore), until)
             if how == "ok":
-                line, how = fit(text, e.facts, lim["letters"], lim["language"], e.robot in self.gore())   # again: it may be off by now
-                if line and self.clock() >= until:
+                line, how = fit(text, e.facts, lim["letters"], lim["language"], gore)
+                if gore and e.robot not in self.gore():
+                    how = "gore is off"   # it was written for a robot in gore
+                elif line and self.clock() >= until:
                     how = "late"
                 elif line:
                     mine.append(self.clock())
@@ -476,10 +479,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "off":
             (state / "talk.json").unlink(missing_ok=True)
+            (state / "talk-gore.json").unlink(missing_ok=True)   # the next `on` starts with nobody in it
             print("talk: off: the robots are silent")
             return 0
         if a.cmd == "gore":
             print("talk: gore: " + (", ".join(sorted(set_rough(state, a.robots))) or "nobody") + "; from their next line")
+            if rough(state):
+                print("talk: the players of the match read them, and maybe whoever watches /live")
             return 0
         c = chosen(state)
         if a.cmd == "status":
