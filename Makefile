@@ -9,7 +9,7 @@ PR_TITLE ?=
 ONLY     ?=
 NAME     ?=
 
-.PHONY: regression features-check learn learn-check diagrams poc-lighthouse poc-cilium help labels-check test verify-ci pr-check install-hooks uninstall-hooks poc-join poc-host poc-weakness poc-down poc-ca poc-placement poc-kind poc-vm poc-revoke poc-admission poc-admission-auto poc-participants poc-participants-e2e poc-nat poc-bgp poc-golden poc-pool poc-party poc-console poc-player poc-doom poc-page showcase showcase-doom showcase-console showcase-build
+.PHONY: regression features-check learn learn-check diagrams poc-lighthouse poc-cilium help labels-check test verify-ci pr-check install-hooks uninstall-hooks poc-join poc-host poc-weakness poc-down poc-ca poc-placement poc-kind poc-vm poc-revoke poc-admission poc-admission-auto poc-participants poc-participants-e2e poc-nat poc-bgp poc-golden poc-pool poc-party poc-console poc-player poc-seat poc-doom poc-page showcase showcase-doom showcase-console showcase-build
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -97,6 +97,9 @@ poc-admission-auto: ## the automatic pool (phase B1, docs/ADMISSION.md): one tic
 
 poc-console: ## issue #88: the host console's daemon with the CLI as its client (docs/CONSOLE.md): the same output through the API, the audit, a lease's end and panic without it; needs Incus
 	poc/poc-console.sh
+
+poc-seat: ## issue #210: a match on this machine with one command; orders over MCP, a person's keys, the page behind its token, nothing left; needs podman or docker
+	poc/poc-seat.sh
 
 poc-player: ## issue #100: player console's loopback, RBAC scope, lease countdown, party actions, redaction and credential installation
 	poc/poc-player.sh

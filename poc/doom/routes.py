@@ -227,6 +227,7 @@ class Guide:
         self.still, self.still_at, self.avoid = None, 0.0, set()
         self.led_at, self.blocked = 0.0, False
         self.chasing = 0.0
+        self.order: tuple | None = None       # #210: what an agent told it: (go|hunt|hold|retreat, the item to go to)
         self.count = {"goals": 0, "reached": 0, "stuck": 0, "chases": 0}
 
     def reborn(self) -> None:
@@ -235,6 +236,16 @@ class Guide:
 
     def worth(self, k: int, seen: dict, now: float) -> float:
         gone = now - self.left.get(k, -1e9)
+        if self.order is not None:            # #210: an agent's order decides what is worth going to
+            do, to = self.order
+            if do == "go":
+                return 1.0 if k == to else 0.0
+            if do == "retreat" and k < len(self.items):   # only what the game would give it: a medikit at full health stays on the floor
+                return 1.0 if self.items[k]["kind"] in ("health", "armour") and gone >= GONE and self.given(k, seen) else 0.0
+            if do == "retreat":                   # nothing to pick up: it keeps moving
+                return 0.001 + 0.02 * min(1.0, gone / GONE)
+            if do == "hunt" and k < len(self.items):
+                return 0.0                    # the round of the posts, nothing on the way
         if k >= len(self.items):              # a post is always worth a little: the one not seen for longest
             return 0.01 + 0.6 * min(1.0, gone / GONE)
         if gone < GONE:
@@ -320,6 +331,9 @@ class Guide:
         self.blocked = bool(self.points) and now - self.still_at > 0.5   # about to be stuck: face the way, for Use to open what is there
         if len(self.avoid) > 60:
             self.avoid = set()
+        if self.order is not None and self.order[0] == "retreat" and self.goal is not None and self.goal >= len(self.items) \
+                and any(self.worth(k, seen or {}, now) for k in range(len(self.items))):
+            self.goal, self.points = None, []     # on its way to nowhere in particular, and now something would help it
         if not self.points:
             self.choose(x, y, seen or {}, now)
         if not self.points:

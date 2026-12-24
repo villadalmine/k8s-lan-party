@@ -34,7 +34,7 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 
 COPY --from=build /opt/odamex /opt/odamex
 COPY --from=build /opt/wad /opt/wad
 COPY --from=build /opt/licenses /opt/licenses
-COPY server.sh client.sh watch-client.sh play-client.sh watch_stream.py brain.py wadmap.py perception.py routes.py joined.py detector/detector.py detector/detector.onnx detector/detector.json /usr/local/bin/
-RUN chmod 755 /usr/local/bin/server.sh /usr/local/bin/client.sh /usr/local/bin/watch-client.sh /usr/local/bin/play-client.sh /usr/local/bin/wadmap.py /usr/local/bin/perception.py /usr/local/bin/watch_stream.py /usr/local/bin/brain.py /usr/local/bin/routes.py /usr/local/bin/joined.py
+COPY server.sh client.sh watch-client.sh play-client.sh watch_stream.py brain.py wadmap.py perception.py routes.py seat.py joined.py detector/detector.py detector/detector.onnx detector/detector.json /usr/local/bin/
+RUN chmod 755 /usr/local/bin/server.sh /usr/local/bin/client.sh /usr/local/bin/watch-client.sh /usr/local/bin/play-client.sh /usr/local/bin/wadmap.py /usr/local/bin/perception.py /usr/local/bin/watch_stream.py /usr/local/bin/brain.py /usr/local/bin/routes.py /usr/local/bin/seat.py /usr/local/bin/joined.py
 ENV HOME=/tmp
 USER 65534:65534
