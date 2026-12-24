@@ -107,6 +107,16 @@ class WatchClientFollowsAgain(unittest.TestCase):
             self.assertEqual(runs, 2, out)
             self.assertIn("robot-a joined the game; connecting again", out)
 
+    def test_it_connects_again_when_the_match_is_a_new_one(self):
+        with tempfile.TemporaryDirectory() as d:   # joined.py says once that the server does not have it (#207)
+            ask = Path(d) / "bin2/joined.py"
+            ask.parent.mkdir()
+            ask.write_text('#!/bin/sh\n[ ! -e "$WATCH_HOME/said" ] || exec sleep 60\n: >"$WATCH_HOME/said"; sleep 1; : >"$2"\n')
+            ask.chmod(0o755)
+            out, runs = self.run_client(Path(d), 8, PATH=f"{ask.parent}:{d}/bin:/usr/bin:/bin")
+            self.assertEqual(runs, 2, out)
+            self.assertIn("does not have it any more", out)
+
     def test_a_first_join_connects_again_too(self):
         # Odamex says "Following player" before the target is in the game, and does not always follow it when it first joins
         with tempfile.TemporaryDirectory() as d:

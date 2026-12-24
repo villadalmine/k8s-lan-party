@@ -37,6 +37,8 @@ The first measurements are in [#207](https://github.com/villadalmine/k8s-lan-par
 
 A new version also needs its image on the machine, because the pods never pull. Without it `house start` says so and the match stays as it is.
 The robots are not people: a match with only robots in it is Ready, and may be replaced. They come back by themselves.
+Whoever was in a match that was replaced, robot, view or player, joins the new one within about a minute: Doom's client does not notice that its
+server is another one, so ours asks the server whether it is still in.
 Once the new version runs, the robots and the views start again on it: `live auto` does it, or the next `mesh host house start`.
 
 ## What you accept

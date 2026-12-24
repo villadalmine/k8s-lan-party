@@ -22,8 +22,8 @@ cd /opt/odamex
 # #201: two keys of the tab greet a robot of the house on the game's chat, in words fixed here: a tab still types no text of its own
 HELLO=(+bind 8 "say robot-a, how is it going?" +bind 9 "say robot-b, how is it going?")
 ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join "${HELLO[@]}" -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
-STREAM= JOIN=
-cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$JOIN" ] || kill "$JOIN" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
+STREAM= JOIN= ASK=
+cleanup() { [ -z "$ASK" ] || kill "$ASK" 2>/dev/null || true; [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$JOIN" ] || kill "$JOIN" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 t=0
 until grep -q 'Requesting server state' /tmp/.odamex/odamex.log 2>/dev/null && grep -q '^MAP[0-9][0-9]:' /tmp/.odamex/odamex.log 2>/dev/null; do
@@ -43,6 +43,9 @@ sleep 1
   echo "play client $NAME: joined the game" ) & JOIN=$!
 PLAY_INPUT=1 WATCH_FPS="${PLAY_FPS:-10}" python3 /usr/local/bin/watch_stream.py & STREAM=$!
 echo "play client $NAME: connected; frames and keys on pod port 17777"
-while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do sleep 2; done
-echo "play client $NAME: the game or the stream exited"
+# #207: a new match at the same address does not have this player, and the game does not notice: ended here, the pod starts it again, and it joins
+joined.py --gone /tmp/doom/gone "$IP" "$PORT" "$NAME" >/dev/null 2>&1 & ASK=$!
+while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null && [ ! -e /tmp/doom/gone ]; do sleep 2; done
+if [ -e /tmp/doom/gone ]; then echo "play client $NAME: the server does not have it any more (a new match?): starting again"
+else echo "play client $NAME: the game or the stream exited"; fi
 exit 1
