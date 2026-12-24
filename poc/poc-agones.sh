@@ -33,7 +33,7 @@ left_over() { k get customresourcedefinitions,clusterroles,clusterrolebindings,a
 dumped() { "$@" || { echo "---- the house when the step failed"; matches; H get pods,services -o wide; H get events --sort-by=.lastTimestamp | tail -15; k get pods -n agones-system -o wide
   H logs "$(match)" -c hook --tail=15; tail -5 "$STATE/eagle.out"; return 1; }; }
 
-image() { local out; out=$("$POC/doom/build.sh") || { echo "$out"; return 1; }; IMG=$(echo "$out" | tail -2 | head -1); TAR=$(echo "$out" | tail -1); [ -s "$TAR" ] && [ -n "$IMG" ]; }
+image() { local out; out=$("$POC/doom/build.sh") || { echo "$out"; return 1; }; DOOM_IMG=$(echo "$out" | tail -2 | head -1); TAR=$(echo "$out" | tail -1); [ -s "$TAR" ] && [ -n "$DOOM_IMG" ]; }
 load() { incus file push -q "$TAR" "emesh-$1/root/doom.tar" && incus exec "emesh-$1" -- sh -c 'k3s ctr -n k8s.io images import /root/doom.tar >/dev/null && rm -f /root/doom.tar'; }
 game_up() { image && "$MESH" host init && { [ "$CNI" != cilium ] || "$POC/cilium.sh"; } || return 1
   "$POC/issue.sh" "$OWN" "${LH_NEB%.*}.60" own 24h && node_guard && vm_new "$OWN" && incus exec "emesh-$OWN" -- edge-mesh join /bundle --accept-golden-rule &&
@@ -57,25 +57,32 @@ print(p["nodeName"], [c["name"] for c in cs]); sys.exit(0 if p["nodeName"] == sy
 eagle() { C kubectl exec doom-client -- env PATTERN=a CONNECT_WAIT=60 client.sh doom.house.svc.cluster.local 10666 "$1" "$NICK" >"$STATE/eagle.out" 2>&1 & }
 plays() { "$MESH" host house open >/dev/null; C party accept house --nick "$NICK" >/dev/null || return 1
   local o; o=$("$MESH" host house sync); echo "$o"; echo "$o" | grep -q "carmack -> house: active" && ! echo "$o" | grep -q "did not answer" || return 1
-  "$POC/doom/pod.sh" client "$IMG" | incus exec emesh-carmack -- edge-mesh kubectl apply -f - && C kubectl wait --for=condition=Ready pod/doom-client --timeout=180s || return 1
+  "$POC/doom/pod.sh" client "$DOOM_IMG" | incus exec emesh-carmack -- edge-mesh kubectl apply -f - && C kubectl wait --for=condition=Ready pod/doom-client --timeout=180s || return 1
   [ "$(C kubectl auth can-i create gameservers.agones.dev 2>/dev/null | head -1)" = no ] || { echo "a player may make matches"; return 1; }
   eagle 240; wait_for 90 in_state Allocated && out_has "somebody plays" "$MESH" host house status; }
 # another version of the match: the same tools with one line more in server.sh, so its image has another name
 next_version() { local n="$STATE/next"; rm -rf "$n"; mkdir -p "$n" && tar -C "$POC" --exclude=.cache --exclude=.state --exclude=page/whatsnew -cf - . | tar -C "$n" -xf - &&
-  echo "# the next version" >>"$n/doom/server.sh" && NEXT=$("$n/doom/build.sh" --name) && [ "$NEXT" != "$IMG" ]; }
+  echo "# the next version" >>"$n/doom/server.sh" && NEXT=$("$n/doom/build.sh" --name) && [ "$NEXT" != "$DOOM_IMG" ]; }
 start_next() { EMESH_STATE="$STATE" EMESH_CACHE="$CACHE" "$STATE/next/mesh" host house start; }
 update_waits() { local m; m=$(match); in_state Allocated && next_version || return 1
   out_has "is not on $OWN" start_next && ! matches | grep -qF "$NEXT" || return 1                          # no image there: the match stays
-  incus exec "emesh-$OWN" -- k3s ctr -n k8s.io images tag "$IMG" "$NEXT" >/dev/null || return 1
+  incus exec "emesh-$OWN" -- k3s ctr -n k8s.io images tag "$DOOM_IMG" "$NEXT" >/dev/null || return 1
   listed() { k get nodes -o json | python3 "$POC/agones.py" lacks --image "$NEXT" | grep -q . && return 1; return 0; }
   wait_for 120 listed && out_has "goes to $NEXT when nobody plays" start_next || return 1
-  sleep 20; matches; matches | grep -q "^$m Allocated $IMG\$" && ! H exec "$m" -c c -- grep -E "$NICK (disconnected|timed out)" /tmp/server.log || return 1
+  sleep 20; matches; matches | grep -q "^$m Allocated $DOOM_IMG\$" && ! H exec "$m" -c c -- grep -E "$NICK (disconnected|timed out)" /tmp/server.log || return 1
   updated() { matches | grep -q " Ready $NEXT\$"; }
-  wait_for 300 updated && grep "left the game" "$STATE/eagle.out"; }                                       # eagle played to the end
+  wait_for 300 updated && grep "left the game" "$STATE/eagle.out" || return 1                              # eagle played to the end
+  EMESH_STATE="$STATE" EMESH_CACHE="$CACHE" "$STATE/next/mesh" host house sync || return 1                 # what live auto runs: the robots and views follow
+  [ "$(H get pods doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b -o jsonpath='{.items[*].spec.containers[0].image}' | tr ' ' '\n' | sort -u)" = "$NEXT" ]; }
 hung() { local m t; m=$(match); answers "$m" && sig "$m" STOP && t=$(date +%s) && ! answers "$m" || return 1
   [ "$(H get pod "$m" -o jsonpath='{.status.phase}')" = Running ] && wait_for 90 other_ready "$m" && echo "another match Ready $(($(date +%s) - t)) s after the server hung" && answers "$(match)"; }
 killed() { local m; m=$(match); sig "$m" KILL && wait_for 60 other_ready "$m" && answers "$(match)" &&
   robots_back() { [ "$(H exec "$(match)" -c c -- grep -cE 'robot-[ab] joined the game' /tmp/server.log)" -ge 2 ]; } && wait_for 240 robots_back; }
+machine_off() { # the host's machine without power: no match, and yet a player can be removed (an API of Agones's there would hold it); then all is back
+  incus stop -f "emesh-$OWN" && sleep 5 && "$MESH" host kick carmack && [ -z "$(k get namespace play-carmack --ignore-not-found -o name)" ] || { incus start "emesh-$OWN"; return 1; }
+  incus start "emesh-$OWN" && wait_for 240 incus exec "emesh-$OWN" -- true && incus exec "emesh-$OWN" -- edge-mesh start || return 1
+  playable() { local m; m=$(match); [ -n "$m" ] && answers "$m"; }
+  wait_for 420 playable; }
 taken_back() { local rc; "$MESH" host house engine pod; rc=$?; [ "$rc" -eq 3 ] || { echo "exit $rc with a match running"; return 1; }
   "$MESH" host house stop && out_has "Agones is not installed" "$MESH" host house engine pod && [ -z "$(left_over | tee /dev/stderr)" ] || return 1
   "$MESH" host house start && H wait --for=condition=Ready pod/doom-server --timeout=60s && wait_for 60 answers doom-server && "$MESH" host house stop; }
@@ -90,8 +97,9 @@ step AG05 "a player joins it through a party: the match is Allocated and the hos
 step AG06 "a new version with the player inside: without its image the match stays; with it, the player plays to the end and then the new version is Ready" dumped update_waits
 step AG07 "the server hangs while its pod says Running: another match is Ready and answers" dumped hung
 step AG08 "the server is killed: another match is Ready, and the robots are back in it" dumped killed
-step AG09 "taken back: refused while a match runs; then nothing of Agones is left, and the match runs as a plain pod" taken_back
-step AG10 "mesh host house down with Agones on removes the match, the house and Agones" house_down
+step AG09 "the host's machine loses its power: a player is still removed from the game; back on, there is a match again" dumped machine_off
+step AG10 "taken back: refused while a match runs; then nothing of Agones is left, and the match runs as a plain pod" taken_back
+step AG11 "mesh host house down with Agones on removes the match, the house and Agones" house_down
 
 [ "${KEEP:-0}" = 1 ] || { "$POC/vm/down.sh" >/dev/null 2>&1; }
 if [ "$FAILS" -eq 0 ]; then echo "RESULT PASS"; else echo "RESULT FAIL ($FAILS) - log: $LOG"; fi

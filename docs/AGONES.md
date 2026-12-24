@@ -37,6 +37,7 @@ The first measurements are in [#207](https://github.com/villadalmine/k8s-lan-par
 
 A new version also needs its image on the machine, because the pods never pull. Without it `house start` says so and the match stays as it is.
 The robots are not people: a match with only robots in it is Ready, and may be replaced. They come back by themselves.
+Once the new version runs, the robots and the views start again on it: `live auto` does it, or the next `mesh host house start`.
 
 ## What you accept
 
@@ -45,6 +46,7 @@ The robots are not people: a match with only robots in it is Ready, and may be r
 - **The match's pod may reach the API server.** Agones's own container needs it, and the containers of a pod share one network. The account's
   token is in Agones's container only: Agones hides it from the server's, and we hide it from our hook's.
 - **That account may list and change every match in the house.** So a match never runs on another player's machine.
+- **While your own machine is off there is no match,** and nothing else of the game waits for Agones: it adds no API that the cluster needs.
 - **Draining the machine waits for ever while there is a match**, with people in it or not. Stop the house first.
 
 What is left out: Agones's ping and allocator services, each a port open on the machine; its 10 GB of logs; its cleanup job, which
@@ -64,5 +66,5 @@ Not here: matches on players' machines, more than one match, asking for a match 
 
 ## The proof
 
-`make poc-agones` (AG01 to AG10, Incus): refused without the flag, installed on the host's machine only, a player joins through a party, a new version waits
+`make poc-agones` (AG01 to AG11, Incus): refused without the flag, installed on the host's machine only, a player joins through a party, a new version waits
 for them, a server that hangs and one that dies are replaced, and nothing is left when it is taken back. `poc/test_agones.py` has the parts that need no cluster.

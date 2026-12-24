@@ -46,6 +46,22 @@ class Hook(unittest.TestCase):
     def test_what_somebody_types_changes_nothing(self):
         self.assertEqual(self.play("eagle joined the game.", "<CHAT> owl: eagle disconnected. (0 FRAGS)", "<CHAT> owl: fox joined the game."), {"eagle"})
 
+    def test_a_line_still_being_written_waits_for_its_end(self):
+        import io
+        log, s = io.StringIO(), set()
+
+        def says(text, rest):
+            at = log.tell()
+            log.write(text)
+            log.seek(at)
+            lines, rest = hook.whole_lines(log, rest)
+            for x in lines:
+                hook.follow(s, x)
+            return rest
+        rest = says("[20:00:01] robot-a joined the game.\n[20:00:02] eagle joi", "")
+        self.assertEqual((s, rest), ({"robot-a"}, "[20:00:02] eagle joi"))
+        self.assertEqual((says("ned the game.\n", rest), s), ("", {"robot-a", "eagle"}))
+
     def test_it_asks_the_game_itself(self):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.bind(("127.0.0.1", 0))
@@ -120,6 +136,13 @@ class Fleet(unittest.TestCase):
         self.assertEqual((hard()["limits.cpu"], hard(agones=True)["limits.cpu"]), ("3000m", "3600m"))
         self.assertEqual((hard()["limits.memory"], hard(agones=True)["limits.memory"], hard(agones=True)["pods"]), ("2560Mi", "3072Mi", "11"))
 
+    def test_the_match_moved_on_only_when_no_older_one_is_played(self):
+        def gs(state, image):
+            return {"status": {"state": state}, "spec": {"template": {"spec": {"containers": [{"image": image}]}}}}
+        self.assertEqual(agones.runs({"items": [gs("Ready", "b"), gs("Shutdown", "a")]}), "b")
+        self.assertEqual(agones.runs({"items": [gs("Ready", "b"), gs("Allocated", "a")]}), "")
+        self.assertEqual(agones.runs({"items": [gs("Scheduled", "b")]}), "")
+
     def test_the_state_is_said_in_words_and_an_absent_image_is_named(self):
         self.assertEqual(agones.state({"items": [{"metadata": {"name": "doom-x"}, "status": {"state": "Allocated"}}, {"metadata": {"name": "doom-y"}}]}),
                          ["doom-x Allocated: somebody plays: a new version waits until they leave", "doom-y Creating: starting"])
@@ -132,14 +155,15 @@ STUB = r"""#!/bin/bash
 [ "$1 $2 $3" = "exec emesh-cp --" ] || exit 0
 shift 3; args="$*"; echo "$args" >>"$FAKE/log"
 case "$args" in
+  *" apply --dry-run"*) cat >/dev/null ;;
   *" apply "*) cat >>"$FAKE/applied"; echo >>"$FAKE/applied" ;;
-  *"get namespace house"*) echo namespace/house ;;
-  *"get customresourcedefinitions"*) cat "$FAKE/crd" 2>/dev/null ;;
-  *"get apiservice"*) printf True ;;
+  *"get namespace house"*) [ -e "$FAKE/nohouse" ] || echo namespace/house ;;
+  *"get customresourcedefinitions"*) [ ! -e "$FAKE/silent" ] || exit 1; cat "$FAKE/crd" 2>/dev/null ;;
   *"get fleets.agones.dev doom"*image}*) cat "$FAKE/fimg" 2>/dev/null ;;
   *"get fleets.agones.dev doom"*command}*) [ ! -s "$FAKE/fimg" ] || printf '["server.sh"]' ;;
   *"get gameservers.agones.dev,fleets.agones.dev"*) [ ! -s "$FAKE/fimg" ] || echo fleet.agones.dev/doom ;;
-  *"get gameservers.agones.dev"*) echo '{"items": [{"metadata": {"name": "doom-x"}, "status": {"state": "Ready"}}]}' ;;
+  *"get gameservers.agones.dev"*) echo '{"items": [{"metadata": {"name": "doom-x"}, "status": {"state": "Ready"}, "spec": {"template": {"spec": {"containers": [{"image": "'"$(cat "$FAKE/runs" 2>/dev/null)"'"}]}}}}]}' ;;
+  *"get pods -n house"*items*) cat "$FAKE/pods" 2>/dev/null ;;
   *"get pod doom-server"*"-o name"*) [ ! -e "$FAKE/plain" ] || echo pod/doom-server ;;
   *"get pod doom-server"*command*) [ ! -e "$FAKE/plain" ] || printf '["server.sh"]' ;;
   *"get nodes -o json"*) cat "$FAKE/nodes" ;;
@@ -206,6 +230,7 @@ class Mesh(unittest.TestCase):
             self.assertIn(f"agones.{p}.nodeSelector.node-restriction\\.kubernetes\\.io/trust=own", helm)
         self.assertIn("agones.ping.install=false", helm)
         self.assertIn("agones.allocator.install=false", helm)
+        self.assertIn("agones.registerApiService=false", helm, "an API served by one machine would keep every namespace from being deleted while it is off")
         self.assertIn('"CiliumNetworkPolicy"', self.applied())
         self.assertEqual(self.mesh("engine"), (0, "house: agones\n"))
 
@@ -252,6 +277,38 @@ class Mesh(unittest.TestCase):
         rc, out = self.mesh("start")
         self.assertIn(f"the match goes to {self.img} when nobody plays", out)
         self.assertIn('"kind": "Fleet"', self.applied())
+
+    def test_the_robots_and_views_follow_the_match_and_never_go_before_it(self):
+        self.put("fimg", self.img)
+        self.put("pods", f"doom-bot-a localhost/emesh-doom:old\ndoom-bot-b {self.img}\ndoom-x localhost/emesh-doom:old\ndoom-watch-house-b localhost/emesh-doom:old\n")
+        self.put("runs", "localhost/emesh-doom:old")
+        rc, out = self.start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("follow when the match is on", out)
+        self.assertNotIn("mesh host house stop && ", out, "nobody is told to cut off who plays")
+        self.assertNotIn("delete pod doom-bot-a", self.log())
+        self.put("runs", self.img)
+        rc, out = self.mesh("start")
+        self.assertIn("delete pod doom-bot-a doom-watch-house-b -n house", self.log(), out)
+
+    def test_it_is_taken_back_even_when_the_house_is_gone(self):
+        self.assertEqual(self.mesh("engine", "agones", "--accept-cluster-wide")[0], 0)
+        self.put("nohouse")
+        self.assertEqual(self.mesh("down")[0], 0)
+        self.assertIn("helm uninstall agones", self.log())
+
+    def test_a_cluster_that_does_not_answer_stops_every_change(self):
+        self.start()
+        self.put("silent")
+        before = self.log()
+        for verb in (("stop",), ("engine", "pod"), ("start",), ("down",)):
+            rc, out = self.mesh(*verb)
+            self.assertNotEqual(rc, 0, verb)
+            self.assertIn("does not answer", out, verb)
+        new = self.log()[len(before):]
+        self.assertNotIn("delete", new)
+        self.assertNotIn("helm", new)
+        self.assertTrue(self.engine.exists())
 
     def test_stop_and_down_end_the_match_while_its_controller_is_there(self):
         self.start()

@@ -37,6 +37,13 @@ def follow(playing: set, line: str) -> None:
         playing.discard(m[1])
 
 
+def whole_lines(log, rest: str) -> tuple[list, str]:
+    """What the log has gained, in whole lines, and the piece of one still being written: half a line says nothing, and neither would its
+    other half on the next pass."""
+    *lines, rest = (rest + log.read()).split("\n")
+    return lines, rest
+
+
 def people(playing: set) -> set:
     return {n for n in playing if not n.startswith("robot-")}   # a robot's name is refused to a player (party.py)
 
@@ -61,15 +68,17 @@ def sdk(path: str) -> bool:
 
 
 def main() -> None:
-    playing, log, said, was = set(), None, None, True
+    playing, log, rest, said, was = set(), None, "", None, True
     while True:
         if log is None:
             try:
                 log = open(LOG, errors="replace")
             except OSError:
                 pass
-        while log and (line := log.readline()):
-            follow(playing, line)
+        if log:
+            lines, rest = whole_lines(log, rest)
+            for line in lines:
+                follow(playing, line)
         up = answers()
         if up:
             sdk("/health")

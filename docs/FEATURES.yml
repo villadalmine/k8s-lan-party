@@ -353,7 +353,7 @@ features:
       real_world: "Studios run their game servers this way; databases, certificates and backups are run by operators built on the same idea."
       seen_in: "poc-agones: a new version of the match arrives while a player is inside; they play to the end, and the new one takes over when they leave. A server that hangs, with its pod still Running, is replaced."
     proven_by:
-      - {suite: poc-agones, steps: [AG01-AG10]}
+      - {suite: poc-agones, steps: [AG01-AG11]}
     paths: [poc/agones.py, poc/agones.sh, poc/doom/match_hook.py, poc/poc-agones.sh, poc/test_agones.py]
     components: [Agones, Odamex, k3s, Helm, Python stdlib]
     docs: [docs/AGONES.md, docs/LIVE-PAGE.md]

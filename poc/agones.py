@@ -4,6 +4,7 @@
     agones.py fleet --image I [--mode dm|team]   the Fleet of one match (JSON, for kubectl apply)
     agones.py net --cni cilium|flannel --api IP  the network rule its pod needs: the API server, and nothing else
     agones.py state                              stdin: kubectl get gameservers -o json; one line a match for the host
+    agones.py runs                               stdin: the same; the image of the match that runs now
     agones.py lacks --image I                    stdin: kubectl get nodes -o json; the nodes the house may use without that image
 
 No port on the machine (portPolicy None): players come through the Service and their party, as with the plain pod. The server's own
@@ -76,6 +77,13 @@ def state(data: dict) -> list[str]:
     return sorted(out)
 
 
+def runs(data: dict) -> str:
+    """The image of the match that is there to play in; "" while there is none, or while an older one still has somebody in it."""
+    live = [g for g in data.get("items", []) if (g.get("status") or {}).get("state") in ("Ready", "Reserved", "Allocated")]
+    images = {g["spec"]["template"]["spec"]["containers"][0]["image"] for g in live}
+    return images.pop() if len(images) == 1 else ""
+
+
 def lacks(data: dict, image: str) -> list[str]:
     from watcher import nodes
     has = {n["metadata"]["name"] for n in data.get("items", [])
@@ -85,7 +93,7 @@ def lacks(data: dict, image: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="the house's match as an Agones Fleet")
-    ap.add_argument("what", choices=["fleet", "net", "state", "lacks"])
+    ap.add_argument("what", choices=["fleet", "net", "state", "runs", "lacks"])
     ap.add_argument("--image")
     ap.add_argument("--mode", choices=["dm", "team"], default="dm")
     ap.add_argument("--cni", choices=["cilium", "flannel"], default="flannel")
@@ -99,7 +107,7 @@ def main() -> int:
         print(json.dumps(net(a.cni, a.api)))
     else:
         data = json.load(sys.stdin)
-        lines = state(data) if a.what == "state" else lacks(data, a.image)
+        lines = state(data) if a.what == "state" else [runs(data)] if a.what == "runs" else lacks(data, a.image)
         print("\n".join(lines), end="\n" if lines else "")
     return 0
 
