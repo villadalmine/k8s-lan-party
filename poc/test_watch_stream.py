@@ -139,6 +139,22 @@ class WatchStreamTests(unittest.TestCase):
         self.assertEqual(container["env"], [{"name": "WATCH_TOKEN", "value": token}])
         self.assertEqual(pod["spec"]["securityContext"]["runAsUser"], 65534)
 
+    def test_a_persons_player_leaves_the_game_before_its_pod_dies(self):
+        """#219: killed outright, the server keeps the player a while, and whoever comes back meanwhile is called <name>2."""
+        def spec(*a):
+            r = subprocess.run([str(Path(__file__).parent / "doom" / "pod.sh"), *a], env={**os.environ, "WATCH_TOKEN": "c" * 64}, capture_output=True, text=True, check=True)
+            return yaml.safe_load(r.stdout)["spec"]
+        for kind in ("agent", "player"):
+            pod = spec(kind, "img", "romero", "petersen")
+            hook = pod["containers"][0]["lifecycle"]["preStop"]["exec"]["command"]
+            self.assertEqual((hook[:2], pod["terminationGracePeriodSeconds"]), (["/bin/sh", "-c"], 5))
+            game = subprocess.Popen(["bash", "-c", "echo odamex >/proc/$$/comm; echo up; read -r x"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.addCleanup(lambda g=game: (g.kill(), g.wait(), g.stdin.close(), g.stdout.close()))
+            self.assertEqual(game.stdout.readline(), "up\n")
+            subprocess.run([*hook[:2], hook[2].replace("/proc/[0-9]*/comm", f"/proc/{game.pid}/comm")], check=True, timeout=20)   # this one game, and no other of this machine
+            self.assertEqual(game.wait(5), -15, "asked to end, not killed")
+        self.assertNotIn("lifecycle", spec("client", "img")["containers"][0])
+
     def test_watcher_command_is_strings_whatever_the_names(self):
         env = {**os.environ, "WATCH_TOKEN": "c" * 64}
         proc = subprocess.run([str(Path(__file__).parent / "doom" / "pod.sh"), "watcher",
