@@ -244,7 +244,7 @@ it**. `poc/.state/poc.log` has the detail of the last run of any PoC script (`/t
 
 ### A machine that had joined was restarted, and its node stays `NotReady`
 - **Cause:** `edge-mesh join` starts Nebula and the k3s agent itself, not as services: unless you asked for `--at-boot`, nothing starts them at boot.
-- **Fix:** `sudo edge-mesh start`, on that machine ([JOIN.md, After a reboot](JOIN.md#after-a-reboot)). Its exit codes say what is missing: 4 no lighthouse, 5 the lease has ended, 7 the
+- **Fix:** `sudo edge-mesh start`, on that machine ([JOIN.md, After a reboot](JOIN.md#after-a-reboot)). Its exit codes say what is missing: 4 no lighthouse or a clock that is behind, 5 the lease has ended, 7 the
   node is not Ready.
 - **Do not** run `join` again with the old bundle: it puts the bundle's first certificate back over a renewed one.
 

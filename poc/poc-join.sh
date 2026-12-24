@@ -87,6 +87,29 @@ step J18 "a machine declares its GPU on its own node, the host reads it, and it 
 
 step J13 "narrowed Nebula firewall: ICMP and 6443 pass, an unlisted TCP port between hosts is refused" fw_blocks
 
+reboot() { if [ "$RUNTIME" = incus ]; then incus restart -f "emesh-$(vmname "$1")" && wait_for 240 incus exec "emesh-$(vmname "$1")" -- true; return; fi
+  docker restart -t 1 "$1" >/dev/null && docker exec "$1" sh -c 'mkdir -p /sys/fs/cgroup/init && xargs -rn1 </sys/fs/cgroup/cgroup.procs >/sys/fs/cgroup/init/cgroup.procs; sed -e "s/ / +/g" -e "s/^/+/" </sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control'; }
+after_reboot() { # #204: n1 kept no join token, so start cannot use one. A machine with systemd comes back by itself (--at-boot); the other with one command. The certificate
+  # it runs is the renewed one, not the bundle's
+  local was boot
+  dx n1 grep -qE 'K3S_TOKEN|NODE_PASSWORD' /etc/edge-mesh/join.env && { echo "a secret of the bundle was kept"; return 1; }
+  if [ "$RUNTIME" = incus ]; then
+    "$POC/mesh" host renew n1 --for 30h --push || return 1
+    dx n1 edge-mesh start --at-boot || return 1   # all of it runs already: only the unit is new
+  fi
+  was=$(dx n1 cat /etc/nebula/host.crt); boot=$(dx n1 cat /proc/sys/kernel/random/boot_id)
+  reboot n1 || return 1
+  if [ "$RUNTIME" = incus ]; then [ "$(dx n1 cat /proc/sys/kernel/random/boot_id)" != "$boot" ] || return 1
+    wait_for 240 dx n1 systemctl is-active --quiet edge-mesh || { dx n1 systemctl status --no-pager edge-mesh; return 1; }
+  else ! dx n1 pidof nebula && dx n1 edge-mesh start || return 1; fi
+  [ "$(dx n1 cat /etc/nebula/host.crt)" = "$was" ] && ready n1 && wait_for 60 dx n1 ping -c1 -W2 "$N2_NEB" || return 1
+  [ "$RUNTIME" != incus ] || dx n1 systemctl disable --quiet edge-mesh   # J14 may wipe this VM for another player
+  k delete pod p1 --ignore-not-found --wait=true >/dev/null; pod_on after n1 "sleep 600" && wait_for 120 pod_up after
+  local r=$?; k delete pod after --wait=false >/dev/null; return "$r"
+}
+pod_up() { [ "$(k get pod "$1" -o jsonpath='{.status.phase}')" = Running ]; }
+step J19 "a joined machine restarts and is Ready again with its renewed certificate and without its join token: by itself with --at-boot, or with edge-mesh start" after_reboot
+
 tok_reuse() { # a k3s bootstrap token is NOT one-time: the host burns it once the node registered. Here the host only lists the players
   # (`mesh host players` burns as a side effect; `reap` and `burn` do the same); no token is deleted by hand. A second machine presenting n1's
   # token is then refused. Before 2026-10-27 this check deleted the token itself, so it never noticed that nothing else did.
@@ -103,28 +126,6 @@ tok_reuse() { # a k3s bootstrap token is NOT one-time: the host burns it once th
 }
 step J14 "the host lists the players, which burns the used join token: a second machine presenting it is refused" tok_reuse
 machine_rm n3
-
-reboot() { if [ "$RUNTIME" = incus ]; then incus restart -f "emesh-$(vmname "$1")" && wait_for 240 incus exec "emesh-$(vmname "$1")" -- true; return; fi
-  docker restart -t 1 "$1" >/dev/null && docker exec "$1" sh -c 'mkdir -p /sys/fs/cgroup/init && xargs -rn1 </sys/fs/cgroup/cgroup.procs >/sys/fs/cgroup/init/cgroup.procs; sed -e "s/ / +/g" -e "s/^/+/" </sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control'; }
-after_reboot() { # #204: n1's join token is burned by now (J14). A machine with systemd comes back by itself (--at-boot); the other with one command. The certificate
-  # it runs is the renewed one, not the bundle's
-  local was boot
-  dx n1 grep -qE 'K3S_TOKEN|NODE_PASSWORD' /etc/edge-mesh/join.env && { echo "a secret of the bundle was kept"; return 1; }
-  if [ "$RUNTIME" = incus ]; then
-    "$POC/mesh" host renew n1 --for 6h --push || return 1
-    dx n1 edge-mesh start --at-boot || return 1   # all of it runs already: only the unit is new
-  fi
-  was=$(dx n1 cat /etc/nebula/host.crt); boot=$(dx n1 cat /proc/sys/kernel/random/boot_id)
-  reboot n1 || return 1
-  if [ "$RUNTIME" = incus ]; then [ "$(dx n1 cat /proc/sys/kernel/random/boot_id)" != "$boot" ] || return 1
-    wait_for 240 dx n1 systemctl is-active --quiet edge-mesh || { dx n1 systemctl status --no-pager edge-mesh; return 1; }
-  else ! dx n1 pidof nebula && dx n1 edge-mesh start || return 1; fi
-  [ "$(dx n1 cat /etc/nebula/host.crt)" = "$was" ] && ready n1 && wait_for 60 dx n1 ping -c1 -W2 "$N2_NEB" || return 1
-  k delete pod p1 --ignore-not-found --wait=true >/dev/null; pod_on after n1 "sleep 600" && wait_for 120 pod_up after
-  local r=$?; k delete pod after --wait=false >/dev/null; return "$r"
-}
-pod_up() { [ "$(k get pod "$1" -o jsonpath='{.status.phase}')" = Running ]; }
-step J19 "a joined machine restarts and is Ready again with its renewed certificate and no valid token: by itself with --at-boot, or with edge-mesh start" after_reboot
 
 expired_cert() { # a certificate past its expiry is rejected (a skewed clock looks the same: check NTP)
   local t="$STATE/exp"; rm -rf "$t"; mkdir -p "$t"

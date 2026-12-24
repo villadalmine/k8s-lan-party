@@ -259,6 +259,7 @@ sudo edge-mesh start --at-boot    # the same, and from now on by itself at every
 
 `edge-mesh join ... --at-boot` asks for it from the first day. A renewed certificate stays: no file of the bundle is copied. A machine that joined before v0.21
 names its bundle once: `sudo edge-mesh start /path/to/bundle`. If your lease has ended it says so (exit 5): ask the host for a new place.
+The boot runs a copy of the script that belongs to root (`/usr/local/libexec/edge-mesh`); after you update edge-mesh, `sudo edge-mesh start --at-boot` updates it too.
 
 ## When the host renews your certificate
 
