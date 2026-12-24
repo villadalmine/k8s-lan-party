@@ -240,8 +240,10 @@ class Guide:
             do, to = self.order
             if do == "go":
                 return 1.0 if k == to else 0.0
-            if do == "retreat":
-                return 1.0 if k < len(self.items) and self.items[k]["kind"] in ("health", "armour") and gone >= GONE else 0.0
+            if do == "retreat" and k < len(self.items):   # only what the game would give it: a medikit at full health stays on the floor
+                return 1.0 if self.items[k]["kind"] in ("health", "armour") and gone >= GONE and self.given(k, seen) else 0.0
+            if do == "retreat":                   # nothing to pick up: it keeps moving
+                return 0.001 + 0.02 * min(1.0, gone / GONE)
             if do == "hunt" and k < len(self.items):
                 return 0.0                    # the round of the posts, nothing on the way
         if k >= len(self.items):              # a post is always worth a little: the one not seen for longest

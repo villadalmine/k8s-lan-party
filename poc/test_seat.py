@@ -166,6 +166,26 @@ class Mcp(unittest.TestCase):
         self.assertEqual([x["type"] for x in c], ["text", "text", "image"])
         self.assertEqual(len(list(Path(self.seat.folder).glob("*frag-1.png"))), 1)
 
+    def test_a_picture_that_cannot_be_saved_is_still_shown_and_a_saved_one_is_private(self):
+        import base64
+        img = base64.b64encode(seat.png(bytes(320 * 200 * 3))).decode()
+        self.seat.run = lambda *a, **k: types.SimpleNamespace(returncode=0, stderr="", stdout=img)
+        d = Path(tempfile.mkdtemp())
+        self.seat.folder = str(d / "new")
+        self.seat.picture("now")
+        self.assertEqual((d / "new").stat().st_mode & 0o777, 0o700)
+        self.assertEqual(next((d / "new").iterdir()).stat().st_mode & 0o777, 0o600)
+        (d / "file").touch()
+        self.seat.folder = str(d / "file")
+        self.assertEqual(self.ask("tools/call", name="picture")["result"]["content"][-1]["type"], "image")
+        self.assertTrue(self.ask("tools/call", name="order", arguments=["x"])["result"]["isError"])
+
+    def test_wait_tells_the_death_of_the_next_life_too(self):
+        lives = [True, True, False, False, True, False]
+        self.seat.look = lambda: {"dead": lives.pop(0), "pictures": []}
+        self.assertTrue(self.seat.wait(30)[0]["dead"])
+        self.assertEqual(lives, [False])
+
     def test_the_two_sides_have_the_same_orders(self):
         self.assertEqual(seat_mcp.DO, seat.DO)
 
@@ -189,8 +209,10 @@ class Agent(unittest.TestCase):
             def picture(self, n): return "QUJD", f"/x/{n}.png"
 
         class M:
-            spent = 0.0
+            spent, asks, priced = 0.0, 0, True
             def ask(self, messages):
+                if me.reply is None:
+                    raise RuntimeError("the model's service answered 401")
                 me.asked.append(messages[-1]["content"])
                 return dict(me.reply)
         self.reply, self.model = {"do": "hunt", "seconds": 5}, M()
@@ -225,6 +247,42 @@ class Agent(unittest.TestCase):
             self.p.once([])
         self.assertEqual((self.asked, len(self.said)), ([], 1))
         self.assertIn("my limit", self.said[0])
+
+    def test_a_service_that_refuses_is_told_once_and_asked_less(self):
+        self.reply = None
+        asked = 0
+        for _ in range(60):
+            self.t[0] += 1
+            before = self.p.asked
+            self.p.once([])
+            asked += self.p.asked != before
+        self.assertEqual(len(self.said), 1)
+        self.assertIn("401", self.said[0])
+        self.assertLess(asked, 10)
+        self.reply = {"do": "hunt", "seconds": 5}
+        self.t[0] += 31
+        self.p.once([])
+        self.assertEqual(self.orders, [{"do": "hunt", "seconds": 5}])
+
+    def test_with_no_price_the_questions_are_what_ends(self):
+        self.model.priced, self.model.asks = False, 600
+        for _ in range(3):
+            self.t[0] += 10
+            self.p.once([])
+        self.assertEqual(self.asked, [])
+        self.assertEqual(len(self.said), 2)
+        self.assertIn("--max-asks", self.said[0])
+
+    def test_a_cut_off_answer_is_no_order_and_no_crash(self):
+        import http.client
+        real = seat_agent.urllib.request.urlopen
+        self.addCleanup(setattr, seat_agent.urllib.request, "urlopen", real)
+        for wrong in (http.client.IncompleteRead(b"x"), http.client.BadStatusLine("x")):
+            def fail(*a, **k):
+                raise wrong
+            seat_agent.urllib.request.urlopen = fail
+            with self.assertRaises(RuntimeError):
+                seat_agent.Model("https://x.example/v1", "m", "k").ask([])
 
     def test_a_key_is_never_asked_for_on_the_command_line(self):
         env = {k: v for k, v in os.environ.items() if k != "OPENROUTER_API_KEY"}
@@ -284,7 +342,7 @@ class Web(unittest.TestCase):
         keys = f"import sys\nwith open({str(out)!r},'w') as f:\n  for l in sys.stdin: f.write(l); f.flush()"
         self.hand = seat_web.Hand([sys.executable, "-c", keys])
         self.addCleanup(self.hand.give)
-        link = seat_web.serve([sys.executable, "-c", fake], self.talk, self.hand)
+        link, self.once = seat_web.serve([sys.executable, "-c", fake], self.talk, self.hand)
         self.port, self.token = int(link.split(":")[2].split("/")[0]), link.split("#")[1]
 
     def test_it_shows_the_screen_and_takes_a_line(self):
@@ -314,6 +372,17 @@ class Web(unittest.TestCase):
         self.hand.give()
         self.assertEqual((self.d / "keys").read_text(), '["forward", "fire"]\n')
         self.assertFalse(json.loads(self.ask("GET", "/talk")[1])["manual"])
+
+    def test_the_browsers_link_opens_it_once(self):
+        once = self.once.split("#")[1]
+        self.assertEqual(self.ask("GET", "/talk", token=once)[0], 401)
+        self.assertEqual(self.ask("POST", "/enter", token="once-x")[0], 401)
+        self.assertEqual(self.ask("POST", "/enter", token=once), (200, self.token.encode()))
+        self.assertEqual(self.ask("POST", "/enter", token=once)[0], 401)
+        t = [0.0]
+        o = seat_web.Once(lambda: t[0])
+        t[0] = 121
+        self.assertFalse(o.use("Bearer " + o.word))
 
     def test_nobody_without_the_link_nor_through_another_name(self):
         self.assertEqual(self.ask("GET", "/")[0], 200)

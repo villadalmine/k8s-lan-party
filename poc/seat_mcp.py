@@ -18,6 +18,7 @@ import sys
 import time
 from pathlib import Path
 
+FOLDER = "~/.local/state/doom-seat"
 DO = ("go", "hunt", "hold", "retreat")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 HOW = ("You command one player in a Doom deathmatch. Its reflexes aim, shoot, dodge and find the way by themselves; you choose what it does next. Call order "
@@ -36,6 +37,17 @@ TOOLS = [
 WRITE = "cat > /tmp/order.new && mv /tmp/order.new /tmp/order"
 READ = "cat /tmp/seat.json"
 SHOT = 'IFS= read -r n; case "$n" in now) python3 /usr/local/bin/seat.py now | base64 -w0 ;; frag-[0-9]*) case "$n" in *[!a-z0-9-]*) exit 2 ;; esac; base64 -w0 "/tmp/shots/$n.png" ;; *) exit 2 ;; esac'
+
+
+def keep(folder: str, name: str, raw: bytes) -> str:
+    """Save a picture that only this user reads; the folder of their own choice keeps its mode, ours is theirs alone."""
+    d = Path(folder)
+    d.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if d == Path(FOLDER).expanduser():
+        d.chmod(0o700)
+    with os.fdopen(os.open(d / name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(raw)
+    return str(d / name)
 
 
 class Seat:
@@ -67,20 +79,23 @@ class Seat:
             raise RuntimeError("no such picture")
         path = ""
         if self.folder:
-            Path(self.folder).mkdir(parents=True, exist_ok=True)
-            path = str(Path(self.folder) / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.png")
-            Path(path).write_bytes(raw)
+            try:
+                path = keep(self.folder, f"{time.strftime('%Y%m%d-%H%M%S')}-{name}.png", raw)
+            except OSError:
+                path = ""    # a full disk, a sandbox: the picture itself is still shown
         return b64, path
 
     def wait(self, seconds: float) -> tuple[dict, str]:
         """(what it knows, the id of the picture of a new kill or "")."""
         first, end = self.look(), time.monotonic() + max(1, min(30, seconds))
+        dead = bool(first.get("dead"))
         had = {p["id"] for p in first.get("pictures", [])}
         while True:
             d = self.look()
             new = [p["id"] for p in d.get("pictures", []) if p["id"] not in had]
-            if new or d.get("dead") and not first.get("dead") or time.monotonic() >= end:
+            if new or d.get("dead") and not dead or time.monotonic() >= end:
                 return d, new[-1] if new else ""
+            dead = bool(d.get("dead"))      # it came back: its next death is news
             time.sleep(0.7)
 
     def order(self, a: dict) -> dict:
@@ -127,7 +142,7 @@ def answer(seat: Seat, m: dict) -> dict | None:
                 b64, path = seat.picture(shot)
                 content += [{"type": "text", "text": f"picture {shot}" + (f", saved in {path}" if path else "")}, {"type": "image", "data": b64, "mimeType": "image/png"}]
             return ok({"content": content})
-        except (RuntimeError, ValueError, TypeError) as e:
+        except (RuntimeError, ValueError, TypeError, AttributeError, OSError) as e:
             return ok({"content": [{"type": "text", "text": str(e)}], "isError": True})
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "unknown method"}}
 
@@ -135,7 +150,7 @@ def answer(seat: Seat, m: dict) -> dict | None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--exec", default="edge-mesh kubectl exec -i doom-client --", help="how to run a command in the player's pod")
-    ap.add_argument("--pictures", default=os.path.expanduser("~/.local/state/doom-seat"), help="where pictures are saved")
+    ap.add_argument("--pictures", default=os.path.expanduser(FOLDER), help="where pictures are saved")
     a = ap.parse_args()
     seat = Seat(shlex.split(a.exec), folder=a.pictures)
     for line in sys.stdin:

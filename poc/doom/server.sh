@@ -15,7 +15,7 @@
 # #133: GAME=team: team deathmatch (sv_gametype 2, GM_TEAMDM), blue against red, friendly fire on (a robot that spares its teammates does so
 # by itself, not because the server forgives it), room for two people beside four robots, and a spectator each. A client that names no team is blue
 case "${GAME:-dm}" in
-  dm) TYPE=1 PLAYERS=4 CLIENTS=8 ;;
+  dm) TYPE=1 PLAYERS=${PLAYERS:-4} CLIENTS=8 ;;      # PLAYERS: a match on one machine with more seats (#210, seat-try.sh)
   team) TYPE=2 PLAYERS=6 CLIENTS=12 ;;
   *) echo "server: GAME is dm or team" >&2; exit 2 ;;
 esac

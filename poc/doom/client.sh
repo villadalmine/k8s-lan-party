@@ -36,7 +36,7 @@ PACE=(); [ -z "${WALK:-}" ] || PACE=(+cl_run 0)     # WALK=1: the game's "always
 ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 "${PACE[@]}" +cl_name "$NAME" +bind f8 join "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
-cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/where.json; }
+cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/where.json /tmp/seat.json /tmp/order /tmp/manual; }
 t=0
 until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
   sleep 1; t=$((t + 1))

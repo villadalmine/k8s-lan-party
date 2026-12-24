@@ -337,5 +337,27 @@ class Feet(unittest.TestCase):
         self.assertEqual(b.decide(rec("a3"), seen(weapon="shotgun")), {brain.FWD})
 
 
+class Retreat(unittest.TestCase):
+    """#210: told to retreat, it goes for what the game would give it, and never waits on a medikit it cannot take."""
+
+    def test_only_what_it_can_take_and_never_standing(self):
+        g = routes.Guide(routes.Grid(build()), random.Random(1))
+        g.order = ("retreat", None)
+        kinds = {k: it["kind"] for k, it in enumerate(g.items)}
+        worth = lambda k, **s: g.worth(k, s, 100.0)  # noqa: E731
+        for k, kind in kinds.items():
+            if kind == "health":
+                self.assertEqual(worth(k, health=100, armour=0), 0.0)
+                self.assertEqual(worth(k, health=30, armour=0), 1.0)
+            elif kind == "armour":
+                self.assertEqual(worth(k, health=100, armour=0), 1.0)
+            else:
+                self.assertEqual(worth(k, health=30, armour=0), 0.0)
+        self.assertIn("health", kinds.values())
+        g.choose(48, 200, {"health": 100, "armour": 200}, 100.0)
+        self.assertTrue(g.goal is None or g.goal >= len(g.items))
+        self.assertTrue(any(worth(k, health=100, armour=200) > 0 for k in range(len(g.items), len(g.items) + len(g.posts))))
+
+
 if __name__ == "__main__":
     unittest.main()

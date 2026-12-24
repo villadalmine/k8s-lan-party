@@ -15,6 +15,7 @@ IMAGE="localhost/emesh-doom:$DOOM_ODAMEX_VERSION-$HASH"; TAR="$CACHE/emesh-doom-
 ARGS=(--build-arg "DEBIAN_IMAGE=$DOOM_DEBIAN_IMAGE" --build-arg "ODAMEX_VERSION=$DOOM_ODAMEX_VERSION" --build-arg "ODAMEX_SHA256=$DOOM_ODAMEX_SHA256"
       --build-arg "FREEDM_VERSION=$DOOM_FREEDM_VERSION" --build-arg "FREEDM_SHA256=$DOOM_FREEDM_SHA256")
 if [ ! -s "$TAR" ]; then
+  rm -f "$TAR.part"      # of a build cut off: podman does not write over it
   if command -v podman >/dev/null 2>&1; then CE=podman; elif command -v docker >/dev/null 2>&1; then CE=docker; else CE=; fi
   if [ -n "$CE" ]; then
     "$CE" build -q -t "$IMAGE" "${ARGS[@]}" -f "$D/Containerfile" "$D" >&2

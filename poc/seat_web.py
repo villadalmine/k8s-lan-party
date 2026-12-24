@@ -26,7 +26,7 @@ CSS = """body{font:16px system-ui,sans-serif;margin:0;background:#111;color:#eee
 #mode{font-weight:600}#mode.on{background:#fc3;color:#111}#help{color:#fc3;margin:.5em 0}
 form{display:flex;gap:8px;padding-top:8px}input{flex:1;min-width:0;font-size:16px;padding:10px}button{font-size:16px;padding:10px}
 @media(max-width:800px){main{display:block;height:auto}#screen{height:auto}section{height:55vh}}"""
-JS = """"use strict";const $=(i)=>document.getElementById(i),key=location.hash.slice(1);let old="";
+JS = """"use strict";const $=(i)=>document.getElementById(i);let key=location.hash.slice(1),old="";
 const ask=(p,o={})=>fetch(p,{...o,cache:"no-store",headers:{Authorization:"Bearer "+key}});
 async function picture(path,img){const r=await ask(path);if(r.status!==200)return false;const u=URL.createObjectURL(await r.blob());
  await new Promise((ok)=>{img.onload=img.onerror=ok;img.src=u});URL.revokeObjectURL(u);return true}
@@ -50,7 +50,9 @@ addEventListener("keyup",(e)=>{if(held.delete(e.code)){e.preventDefault();send()
 addEventListener("blur",()=>{if(held.size){held.clear();send()}});setInterval(()=>{if(manual&&held.size)send()},500);
 $("screen").addEventListener("click",()=>$("text").blur());
 $("mode").addEventListener("click",async()=>{$("mode").blur();const r=await ask("/mode",{method:"POST",body:JSON.stringify({manual:!manual})});if(r.ok)old=""});
-show(false);screen();talk();"""
+async function begin(){if(key.startsWith("once-")){const r=await ask("/enter",{method:"POST"});if(!r.ok){$("talk").textContent="This link was used already: open the one in the terminal.";return}
+ key=await r.text();history.replaceState(null,"","#"+key)}show(false);screen();talk()}
+begin();"""
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}
 
@@ -145,7 +147,21 @@ class Hand:
                 return False
 
 
-def handler(stream: Stream, talk, token: str, hand: Hand):
+class Once:
+    """The link given to the browser's command line, which every user of the machine can read: it opens the page once, within two minutes."""
+
+    def __init__(self, clock=time.monotonic):
+        self.word, self.clock, self.until, self.lock = "once-" + secrets.token_urlsafe(18), clock, clock() + 120, threading.Lock()
+
+    def use(self, said: str) -> bool:
+        with self.lock:
+            ok = bool(self.word) and self.clock() < self.until and hmac.compare_digest(said.encode(), f"Bearer {self.word}".encode())
+            if ok:
+                self.word = ""
+            return ok
+
+
+def handler(stream: Stream, talk, token: str, hand: Hand, once: Once):
     class H(http.server.BaseHTTPRequestHandler):
         def out(self, code: int, body: bytes = b"", ctype: str = "text/plain; charset=utf-8") -> None:
             self.send_response(code)
@@ -164,6 +180,10 @@ def handler(stream: Stream, talk, token: str, hand: Hand):
                 return False
             if self.path in ("/", "/page.css", "/page.js") and self.command == "GET":
                 return True
+            if self.path == "/enter" and self.command == "POST":
+                good = once.use(self.headers.get("Authorization", ""))
+                self.out(200 if good else 401, token.encode() if good else b"")
+                return False
             if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {token}".encode()):
                 self.out(401)
                 return False
@@ -211,12 +231,15 @@ def handler(stream: Stream, talk, token: str, hand: Hand):
     return H
 
 
-def serve(prefix: list[str], talk, hand: Hand, port: int = 0) -> str:
+def serve(prefix: list[str], talk, hand: Hand, port: int = 0) -> tuple[str, str]:
+    """(the page's link, one that opens it once: for a command line)"""
+    once = Once()
     token = secrets.token_urlsafe(18)
-    web = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(Stream(prefix), talk, token, hand))
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(Stream(prefix), talk, token, hand, once))
     web.daemon_threads = True
     threading.Thread(target=web.serve_forever, daemon=True).start()
-    return f"http://127.0.0.1:{web.server_address[1]}/#{token}"
+    page = f"http://127.0.0.1:{web.server_address[1]}/#"
+    return page + token, page + once.word
 
 
 def browse(link: str) -> None:

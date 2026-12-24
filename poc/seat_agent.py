@@ -13,6 +13,7 @@ asking at --max-usd. It has seat_mcp.py's two verbs over the player and no other
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import queue
@@ -50,6 +51,7 @@ W = WORDS["es" if os.environ.get("LC_ALL", os.environ.get("LANG", "")).startswit
 class Model:
     def __init__(self, url: str, name: str, key: str):
         self.url, self.name, self.key, self.spent = url.rstrip("/"), name, key, 0.0
+        self.asks, self.priced = 0, True      # priced: the service says what each answer cost (OpenRouter does)
 
     def ask(self, messages: list) -> dict:
         body = {"model": self.name, "messages": messages, "tools": PLAY, "tool_choice": "required", "max_tokens": 400, "temperature": 0.2}
@@ -59,11 +61,14 @@ class Model:
         try:
             with urllib.request.urlopen(req, timeout=12) as r:
                 d = json.load(r)
-            self.spent += float((d.get("usage") or {}).get("cost") or 0)
+            self.asks += 1
+            cost = (d.get("usage") or {}).get("cost")
+            self.priced = cost is not None
+            self.spent += float(cost or 0)
             a = json.loads(d["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
         except urllib.error.HTTPError as e:
             raise RuntimeError(f"the model's service answered {e.code}") from None
-        except (OSError, ValueError, LookupError, TypeError) as e:
+        except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError) as e:
             raise RuntimeError(f"no order from the model ({type(e).__name__})") from None
         if not isinstance(a, dict):
             raise RuntimeError("no order from the model")
@@ -72,13 +77,13 @@ class Model:
 
 def account(model: Model) -> str:
     """What this session spent, and what the key has, when the service tells (OpenRouter does)."""
-    out = f"{model.spent:.4f} USD in this session"
+    out = f"{model.spent:.4f} USD in this session" if model.priced else f"{model.asks} questions in this session; the service does not say what they cost"
     if "openrouter.ai" in model.url:
         try:
             with urllib.request.urlopen(urllib.request.Request(model.url + "/key", headers={"Authorization": f"Bearer {model.key}"}), timeout=8) as r:
                 d = json.load(r)["data"]
             out += f"; the key: {float(d['usage']):.4f} USD" + (f" of {d['limit']:g}" if d.get("limit") else "")
-        except (OSError, ValueError, LookupError, TypeError):
+        except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, AttributeError):
             pass
     return out
 
@@ -86,8 +91,9 @@ def account(model: Model) -> str:
 class Player:
     """The loop: look, ask, order; what the person wrote goes first."""
 
-    def __init__(self, seat, model, tell, show, max_usd: float = 0.25, clock=time.monotonic):
+    def __init__(self, seat, model, tell, show, max_usd: float = 0.25, max_asks: int = 600, clock=time.monotonic):
         self.seat, self.model, self.tell, self.show, self.max_usd, self.clock = seat, model, tell, show, max_usd, clock
+        self.max_asks, self.fails, self.deaf, self.warned = max_asks, 0, "", False
         self.talk: list = []        # the last lines between the person and the agent
         self.manual = False         # a person plays: nothing is asked and nothing ordered
         self.asked, self.pictures, self.dead, self.broke, self.trouble = -1e9, None, False, False, ""
@@ -111,6 +117,16 @@ class Player:
         busy = v.get("order") and self.clock() - self.asked < EVERY
         if not wrote and (v.get("dead") or busy or self.clock() - self.asked < 1):
             return
+        if not wrote and self.fails and self.clock() - self.asked < min(30, 2 ** self.fails):
+            return      # the service fails: asked less and less often
+        if not self.model.priced and not self.warned:
+            self.warned = True
+            self.tell(f"(this service does not say what an answer costs, so --max-usd cannot stop me: I stop after {self.max_asks} questions, --max-asks)")
+        if not self.model.priced and self.model.asks >= self.max_asks:
+            if not self.broke or wrote:
+                self.tell(f"(I asked the model {self.model.asks} times, my limit: the player plays on by itself. --max-asks raises it)")
+            self.broke = True
+            return
         if self.model.spent >= self.max_usd:
             if not self.broke or wrote:
                 self.tell(f"(I spent {self.model.spent:.3f} USD, my limit: the player plays on by itself. --max-usd raises it)")
@@ -122,9 +138,14 @@ class Player:
         try:
             a = self.model.ask([{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"Your talk with the person:\n{chat}\n{now}\n\nYour player:\n" + json.dumps(v)}])
         except RuntimeError as e:
+            self.fails += 1
             if wrote:
                 self.tell(f"({e}: write it again)")
+            elif self.fails > 1 and str(e) != self.deaf:      # one failure is passing; from the second on the person must know
+                self.tell(f"({e}: I give no orders now, the player plays on by itself; I go on trying)")
+                self.deaf = str(e)
             return
+        self.fails, self.deaf = 0, ""
         say = a.pop("say", None)
         if isinstance(say, str) and say.strip():
             say = " ".join(say.split())[:400]
@@ -166,6 +187,7 @@ def main() -> int:
     ap.add_argument("--manual", action="store_true", help="begin with you playing, in the page; no key for a model is needed")
     ap.add_argument("--web", action="store_true", help="also a page on this machine: the screen as it moves, and the talk; it opens in the browser")
     ap.add_argument("--max-usd", type=float, default=0.25)
+    ap.add_argument("--max-asks", type=int, default=600, help="with a service that does not say what an answer costs")
     ap.add_argument("--pictures", default=os.path.expanduser(seat_talk.FOLDER))
     a = ap.parse_args()
     a.web = a.web or a.manual
@@ -175,6 +197,9 @@ def main() -> int:
         return 2
     draws = sys.stdout.isatty() and any(x in (os.environ.get("TERM", "") + os.environ.get("TERM_PROGRAM", "")).lower() for x in ("ghostty", "kitty", "wezterm"))
     talk = seat_talk.Talk(a.pictures)
+    if talk.alive():         # another agent talks there: this one has its own folder, or each would take the other's messages
+        a.pictures = f"{a.pictures.rstrip('/')}-{os.getpid()}"
+        talk = seat_talk.Talk(a.pictures)
     talk.start()
 
     def tell(s: str, picture: str = "") -> None:
@@ -186,7 +211,7 @@ def main() -> int:
         if draws:
             print(inline(b64), flush=True)
     seat = seat_mcp.Seat(shlex.split(a.exec), folder=a.pictures)
-    player, lines = Player(seat, Model(a.url, a.model, key), tell, show, a.max_usd), queue.Queue()
+    player, lines = Player(seat, Model(a.url, a.model, key), tell, show, a.max_usd, a.max_asks), queue.Queue()
 
     def read() -> None:
         for line in sys.stdin:
@@ -197,9 +222,9 @@ def main() -> int:
     if a.manual:
         lines.put("/manual")
     if a.web:
-        link = seat_web.serve(shlex.split(a.exec), talk, hand)
+        link, once = seat_web.serve(shlex.split(a.exec), talk, hand)
         print(f"The match in your browser: {link}", flush=True)
-        seat_web.browse(link)
+        seat_web.browse(once)
     tell(("" if a.manual else f"I play with {a.model}. Write to me; ") + "/photo, /cost, /manual, /auto, /quit.")
     try:
         while True:

@@ -25,7 +25,8 @@ The match opens in the browser. `/quit` or Ctrl-C ends it and removes its contai
 | `--manual` | you begin with the player; the rival is easy |
 | `--model NAME`, `--url URL` | another model, or any service that speaks OpenAI's chat API with tools |
 | `--key-file FILE` | read the key from a file instead of `OPENROUTER_API_KEY` |
-| `--max-usd 0.25` | it stops asking the model when this session has cost that much |
+| `--max-usd 0.25` | it stops asking the model when this session has cost that much, if the service says the cost (OpenRouter does) |
+| `--max-asks 600` | the same, in questions, for a service that does not say what an answer costs |
 | `SEATS=2` | two more players for other agents (0 to 4) |
 | `RIVAL=easy` | `easy`, `normal` or `hard` |
 | `RUN=1` | everybody runs, as the game comes; without it they walk, half as fast |
@@ -42,7 +43,8 @@ have it". It answers in your language, and each kill comes with a picture.
 | `/manual`, `/auto` | you take the player; you give it back |
 | `/quit` | the end |
 
-The pictures and the talk stay in `~/.local/state/doom-seat`, on your machine, readable by your user only.
+The pictures and the talk stay in `~/.local/state/doom-seat`, on your machine, readable by your user only. A second agent at the same time has a folder of
+its own beside it.
 
 ## Play it yourself
 
@@ -98,7 +100,7 @@ It is the shape of a Kubernetes controller: what is wanted is declared now and t
 ## What an agent can and cannot do
 
 - Orders are checked against a short list in the player's container. There is no shell, no file, no key press and no chat among the tools.
-- The page listens on 127.0.0.1 only and asks for the token of its link. Who has the link and is on your machine can watch, write and play.
+- The page listens on 127.0.0.1 only and asks for the token of its link. The link given to the browser works once. Who has the link and is on your machine can watch, write and play.
 - What goes to the model's service: your talk with the agent, and what `look` says. No picture is sent by `seat_agent.py`. An MCP client that asks
   for a picture gets it, and sends it to its own service.
 - The key is read from the environment or a file. It is never on the command line, in the page or in a container.
