@@ -505,8 +505,11 @@ class Player:
             self._forget("play", peer)
             if not isinstance(image, str) or not DOOM_IMAGE.fullmatch(image):
                 raise PlayerError(400, "bad-image", "build or import the pinned local Doom image first")
-            if self._play_pods():
+            here = {pod.get("metadata", {}).get("name", "") for pod in self._run(["get", "pods", "-n", self.namespace, "-o", "json"]).get("items", [])}
+            if any(name.startswith("doom-play-") for name in here):
                 raise PlayerError(409, "play-exists", "stop the game you play before starting another")
+            if "doom-agent" in here:   # #211: two players of one name; in the house's match the host closes the party for it (#148)
+                raise PlayerError(409, "agent-plays", "your agent plays for you now: end it first with edge-mesh agent stop, or take its player in its page")
             env = {**os.environ, "WATCH_TOKEN": secrets.token_hex(32)}
             # #120: in the house match (broadcast) the player is their nickname, the one their consent recorded, never their player name
             in_game = self._house_nick() if peer == "house" else self.name

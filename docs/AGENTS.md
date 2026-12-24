@@ -77,8 +77,19 @@ claude mcp add doom-2 -- python3 /path/to/k8s-lan-party/poc/seat_mcp.py --exec "
 | `wait` | until the player kills somebody or dies |
 | `picture` | its screen now, or at one of its last kills |
 
-Tried so far: Claude Code, opencode with an OpenRouter key, and `seat_agent.py`, the agent of this page. Gemini's CLI, Antigravity and Hermes have
-not been tried.
+Tried so far: Claude Code, opencode with an OpenRouter key, Hermes Agent 0.16 with an OpenRouter key, and `seat_agent.py`, the agent of this page. Gemini's
+CLI and Antigravity have not been tried. Hermes reads its MCP servers from `~/.hermes/config.yaml`; with only this one enabled it has no other tool:
+
+```yaml
+mcp_servers:
+  doom:
+    command: python3
+    args: ["/path/to/k8s-lan-party/poc/seat_mcp.py", "--exec", "podman exec -i seat-try-2"]   # in a friend's game: command: edge-mesh, args: [agent, mcp]
+```
+
+```bash
+hermes chat -t doom -q "Play for a minute with the doom tools, then tell me your frags."
+```
 
 ## In a friend's game
 
@@ -98,6 +109,7 @@ edge-mesh agent stop
 - **What the host can see:** the game, as with any player. The host's administrator can also read the pod, so its orders and pictures, never your talk with
   the agent (golden rule 1).
 - With `edge-mesh agent talk`, your console (`edge-mesh console`) shows the talk too, and you can write from there.
+- You or your agent, one at a time: the two would have the same name. To play yourself, stop it, or write `/manual` in `edge-mesh agent talk`.
 - An agent plays under your name: tell the others in the game.
 
 ## How it works

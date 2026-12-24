@@ -193,6 +193,7 @@ class AgentTest(unittest.TestCase):
         self.assertIn("automountServiceAccountToken: false", pod)
         self.assertRegex(out, r"claude mcp add doom -- /.*/edge-mesh agent mcp")
         self.assertIn("client.sh doom 10666 3600 alice;", self.agent("start", "alice", *self.IMG)[2])
+        self.assertEqual(self.agent("start", "bob", *self.IMG, STUB_PODS="pod/doom-agent-of-mine\npod/my-doom-play-bob")[0], 0, "other pods are no player of theirs")
         pod = self.agent("start", "house", *self.IMG, STUB_NICK="eagle-eye")[2]
         self.assertIn("client.sh doom.house.svc.cluster.local 10666 3600 eagle-eye;", pod)
         self.assertNotIn("alice", pod, "the house is broadcast: never the player's name")

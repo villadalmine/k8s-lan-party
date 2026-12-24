@@ -7,7 +7,9 @@ import http.client
 import io
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -190,6 +192,41 @@ class PlayerTest(unittest.TestCase):
             with self.assertRaises(player.PlayerError) as e:
                 self.p.act("play-start", {"peer": "bob", "image": img})
         self.assertEqual(e.exception.code, "play-exists")
+
+    def test_play_waits_for_the_agent_that_plays(self):
+        """#211: one player at a time under a name, the person's or their agent's."""
+        self.kc.reply = {"items": [{"metadata": {"name": "doom-agent"}}]}
+        with patch.object(self.p, "get", return_value=[{"peer": "bob", "status": "active: ports 10666/UDP"}]):
+            with self.assertRaises(player.PlayerError) as e:
+                self.p.act("play-start", {"peer": "bob", "image": "localhost/emesh-doom:12.3.0-" + "a" * 12})
+        self.assertEqual((e.exception.status, e.exception.code), (409, "agent-plays"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_page_keeps_what_it_said_and_stops_with_a_dead_link(self):
+        """#211's review: a poll cleared every message, and an old tab's token locked the new one out."""
+        js = Path(__file__).resolve().parent / "console" / "player-static" / "player.js"
+        run = """
+const fs = require("fs"), els = {}; let asked = 0, timers = 0, answer = [200, { running: false, talk: [] }];
+const mk = () => ({ children: [], append() {}, appendChild() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] });
+global.document = { getElementById: (i) => els[i] ||= mk(), addEventListener() {}, createElement: mk, querySelector: () => null };
+global.location = { hash: "", pathname: "/" }; global.sessionStorage = { getItem: () => "t", setItem() {} }; global.window = {};
+global.setInterval = () => 0; global.setTimeout = () => { timers++; return 0; }; global.clearTimeout = () => {};
+global.fetch = async () => { asked++; const [s, d] = answer; return { status: s, ok: s < 300, json: async () => d }; };
+const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: {} };
+(0, eval)(fs.readFileSync(process.argv[1], "utf8").replace('"use strict";', "") + ";globalThis.X = { toAgent, pollAgent, poll, api };");
+(async () => {
+  const out = {}, say = () => els.banner.textContent; await new Promise((r) => setImmediate(r));
+  answer = [409, { error: "no-agent", message: "nobody plays" }]; const sent = X.toAgent("hi"); answer = [409, { error: "no-agent", message: "nobody plays" }]; await sent;
+  answer = [200, T]; await X.pollAgent(); out.kept = say();
+  answer = [503, { error: "x", message: "no cluster" }]; await X.pollAgent(); out.failed = say(); answer = [200, T]; await X.pollAgent(); out.back = say();
+  answer = [401, { error: "token", message: "wrong or expired console token" }]; timers = 0; await X.poll(); out.dead = say(); out.timers = timers;
+  asked = 0; await X.pollAgent(); out.asked = asked; console.log(JSON.stringify(out));
+})();"""
+        r = subprocess.run(["node", "-e", run, str(js)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual((got["kept"], got["failed"], got["back"], got["timers"], got["asked"]), ("nobody plays", "no cluster", "", 0, 0))
+        self.assertIn("open the console's new link", got["dead"])
 
     def test_120_the_house_is_accepted_with_a_nickname_and_played_under_it(self):
         """#120: the house match is broadcast: the player accepts it with a nickname of their own and plays under it, never their name."""
