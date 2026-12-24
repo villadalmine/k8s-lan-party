@@ -98,7 +98,7 @@ RestartPreventExitStatus=2 5
 WantedBy=multi-user.target
 EOF
   # sync: a power cut in the next seconds would take the unit with it (seen in the lab, 2026-12-24)
-  systemctl daemon-reload && systemctl enable --quiet edge-mesh.service && sync && echo "at every boot this machine joins the mesh again; to end that: sudo systemctl disable edge-mesh"; }
+  systemctl daemon-reload && systemctl enable --quiet edge-mesh.service && rm -f "$etc/at-boot" && sync && echo "at every boot this machine joins the mesh again; to end that: sudo systemctl disable edge-mesh"; }
 case "$cmd" in
   start)
     # #204: after a reboot. What `join` starts, with what it left on this machine: no file of the bundle is copied, so a renewed certificate stays
@@ -148,8 +148,12 @@ case "$cmd" in
     [ "$(id -u)" = 0 ] || { echo "refusing to join: run as root (sudo edge-mesh join ...): Nebula and k3s need to create a network device and mounts"; exit 6; }
     [ -c /dev/net/tun ] || { echo "refusing to join: no /dev/net/tun (needs a privileged Linux: VM, privileged Docker or WSL2)"; exit 4; }
     # an earlier join of this machine, still running or started at boot: it holds nebula1 and the port with the old certificate
-    if [ -f "$unit" ] && systemctl is-enabled --quiet edge-mesh.service 2>/dev/null; then   # its owner asked for the boot, and did not end it since
-      boot=1; echo "the start at boot is off until this join succeeds"; systemctl disable --now --quiet edge-mesh.service || true; fi
+    if [ -f "$unit" ]; then
+      # its owner asked for the boot, and did not end it since: kept in a file, because this join may fail and the next one must know
+      if systemctl is-enabled --quiet edge-mesh.service 2>/dev/null; then mkdir -p "$etc"; : >"$etc/at-boot"; fi
+      systemctl disable --now --quiet edge-mesh.service || true   # also one that is only running still: it would start the earlier join again
+    fi
+    if [ -f "$etc/at-boot" ]; then boot=1; echo "the start at boot is off until a join succeeds"; fi
     stop_all "$our_loop" "k3s agent" "$our_nebula" || { echo "refusing to join: what an earlier join started is still running" >&2; exit 4; }
     rm -f "$etc/join.env"   # the earlier join's: with the new certificate it would be half of each, if this join fails
     mkdir -p "$nebula"; cp "$bundle/ca.crt" "$bundle/host.crt" "$bundle/host.key" "$bundle/config.yml" "$nebula/"

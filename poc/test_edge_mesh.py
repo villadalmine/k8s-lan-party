@@ -228,11 +228,17 @@ class StartTest(unittest.TestCase):
         # its owner has ended the start at boot since: this join does not bring it back. And one that fails leaves no half of the earlier
         rc, out, calls = self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join", STUB_ENABLED="1", STUB_PING="1")
         self.assertEqual(rc, 5, out)
-        self.assertNotRegex(calls, "systemctl (enable|disable)")
+        self.assertIn("systemctl disable --now", calls, "it may be running still")
         self.assertFalse((self.tmp / "etc" / "join.env").exists())
         rc, out, calls = self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join", STUB_ENABLED="1")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("systemctl enable", calls)
+        # wanted, and the join fails: the next one, which finds the unit disabled by the first, still brings it back
+        self.assertEqual(self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join", STUB_PING="1")[0], 5)
+        rc, out, calls = self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join", STUB_ENABLED="1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("systemctl enable", calls)
+        self.assertFalse((self.tmp / "etc" / "at-boot").exists())
 
     def test_a_nebula_that_ran_past_the_end_of_the_lease_says_so(self):
         old = self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml")
