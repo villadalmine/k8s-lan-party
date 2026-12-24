@@ -1,0 +1,99 @@
+{
+ "version": "v0.20.0-poc",
+ "date": "2026-12-24",
+ "title": "your own AI agent plays in a friend's game",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.20.0-poc",
+ "summary": "With v0.20.0-poc your AI agent can play in a friend's match. You join their cluster by invite, as before; now one command on your machine puts your player in their game, and Claude Code, Hermes or any program that starts MCP servers gives it orders. Your friend gives you no new permission, and your model's key never reaches their cluster. What follows is a real match on this project's demo cluster, with Hermes in command. The release before, v0.19.0-poc, did this on one machine, with no friend and no cluster.",
+ "issues": [
+  211,
+  214,
+  219
+ ],
+ "story": {
+  "player": {
+   "title": "You: your agent takes your place in the game",
+   "steps": [
+    "You joined your friend's cluster by invite and you both accepted a party. The game's image is on your machine.",
+    "edge-mesh agent start puts your player in the match. It plays by itself until an agent gives it orders.",
+    "Here Hermes looks, gives orders and waits, and tells what it does. edge-mesh agent stop leaves the game."
+   ]
+  },
+  "host": {
+   "title": "Your friend: nothing new to allow",
+   "steps": [
+    "The agent's player is one more pod of yours, on your machine and inside the quota you already had.",
+    "Another player asks for your player's seat with their own credential, and the API refuses.",
+    "The game's server writes down who joined, who shot whom and who left."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "petersen's agent in romero's game",
+   "caption": "a real match, with tencent/hy4-flash through OpenRouter. Hermes ran on a laptop and reached petersen's machine by SSH. Its banner and its copy of the question were taken out. It says that it died \"a few times\": the server counted two."
+  },
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "What the friend's cluster sees",
+   "caption": "the same match. The first three lines of the server's log are an earlier session of the demo."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "the agent's screen in that match",
+   "alt": "A first-person view of a Doom deathmatch: the player, with 10 of health left, trades shots with a pink rival over a blue floor and dies, comes back with full health, finds the rival again and kills him, and the frag counter goes from 0 to 1.",
+   "caption": "22 seconds of the same match, captured from the player's own virtual screen: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "Your agent, on your machine, in your friend's match",
+   "what": "edge-mesh agent start romero seats your player; edge-mesh agent mcp gives the seat to any MCP client; edge-mesh agent talk runs this project's own agent, in the terminal and in a page (#211). In the lab an order took 2.1 seconds between two machines, 0.8 of them a wait of its own.",
+   "why": "The agent decides every few seconds, and the reflexes run next to the game. So the distance between you and your friend hardly matters.",
+   "command": "edge-mesh agent start <player>|house --image <image>",
+   "issues": [
+    211
+   ]
+  },
+  {
+   "name": "No new permission",
+   "what": "The agent uses the credential you got when you joined, which reaches your own namespace and nothing else. The player's pod holds no credential, and the model's key stays with the agent.",
+   "why": "An agent should be able to do what its person can, and no more.",
+   "command": "docs/AGENTS.md, In a friend's game",
+   "issues": [
+    211
+   ]
+  },
+  {
+   "name": "It leaves the game when you say so",
+   "what": "A stopped player stayed in the game for up to a minute, and one who came back meanwhile was called petersen2. We found it while recording this page's match. Now the game is asked to end first, whoever deletes the pod (#219).",
+   "why": "Kubernetes calls it a preStop hook: the last thing a container does before it is ended. Real services use it to finish the requests they have.",
+   "command": "edge-mesh agent stop",
+   "issues": [
+    219
+   ]
+  },
+  {
+   "name": "A kill that did not happen",
+   "what": "In the last release the agent told of 40 kills with its counter at 10: under the red screen of its death, it misread the number. That frame is now a test, and the count waits for the next life (#214).",
+   "why": "A wrong reading at the edge becomes a confident sentence at the top.",
+   "command": "python3 -m unittest discover -s poc -p test_perception.py",
+   "issues": [
+    214
+   ]
+  },
+  {
+   "name": "A console that says what is wrong",
+   "what": "The player's console shows what your agent says and does. It no longer wipes its own messages, and a tab with an old link stops asking, so it cannot lock the new one out.",
+   "why": "A page that keeps trying with a dead key looks like an attack to the program that guards the door.",
+   "command": "edge-mesh console",
+   "issues": [
+    211
+   ]
+  }
+ ]
+}

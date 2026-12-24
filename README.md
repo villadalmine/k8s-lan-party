@@ -73,6 +73,7 @@ The house's robots are the project's second subject: how a program that only see
 | v0.17 | the robots talk on the game's chat, with a language model the host chooses, and answer a player who greets them |
 | v0.18 | what a player's own hardware changes for the robots, measured: a joined machine declares its NVIDIA card, and the model that talks was timed on four kinds of hardware |
 | v0.19 | an AI agent commands a player on your own machine and you talk with it, or you play yourself ([how](docs/AGENTS.md)); a robot a visitor takes stands still between two keys |
+| v0.20 | your own AI agent, or Hermes or Claude Code, plays in a friend's game from your machine, with no new permission ([how](docs/AGENTS.md#in-a-friends-game)) |
 
 The host picks one with `mesh host bot-profile robot-a tactical normal`, lets them talk with a model of their choice ([how](docs/ROBOT-BRAINS.md#the-robots-talk-201)), and may let
 one insult its rivals with `mesh host talk gore robot-b` (nobody does until then). A change to a brain stays only if the benchmark shows it plays better,
@@ -222,10 +223,11 @@ More rows (and which ones each step tests) are in the [error matrix](docs/DESIGN
 waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry.
 Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
-**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.20**, a friend's machine
-joins by invite and their own agent plays from there ([#211](https://github.com/villadalmine/k8s-lan-party/issues/211)); **v0.21**, the match as a Kubernetes resource: Agones, first a spike that says whether it belongs here.
+**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.21**, the match as a
+Kubernetes resource: Agones, first a spike that says whether it belongs here ([#207](https://github.com/villadalmine/k8s-lan-party/issues/207)); **v0.22**, one door for the AI: a gateway with a budget per
+player, and a robot that plans with a language model; **v0.23**, agents that talk to agents, by A2A; **v0.24**, the GPU as a Kubernetes resource.
 
-Later: robots that plan a few times a minute with a language model, local or through OpenRouter, with a budget; the host's panel with actions.
+Later: the host's panel with actions.
 
 Not scheduled: public servers, and the platform's open questions (the backlog milestone).
 
