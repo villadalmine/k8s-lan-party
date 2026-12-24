@@ -4,10 +4,12 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+EDGE = HERE / "edge-mesh"
 SH = "/bin/sh" if os.path.exists("/bin/sh") else shutil.which("sh")   # not one an app puts first in PATH
 KUBECONFIG = "apiVersion: v1\nkind: Config\ncontexts:\n- name: alice\n  context:\n    cluster: edge-mesh\n    namespace: play-alice\n"
 RBAC = ('Error from server (Forbidden): pods is forbidden: User "system:serviceaccount:play-alice:user" cannot list resource "pods" '
@@ -48,7 +50,7 @@ class KubectlWrapperTest(unittest.TestCase):
         code, out, err = self.run_it(nebula="down")
         self.assertEqual(code, 10)
         self.assertEqual(out, "")   # kubectl never ran: it would only time out
-        self.assertIn("edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached; run: sudo edge-mesh join", err)
+        self.assertIn("edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached; run: sudo edge-mesh start", err)
 
     def test_row_7_ca_mismatch(self):
         code, _, err = self.run_it("Unable to connect to the server: tls: failed to verify certificate: x509: certificate signed by "
@@ -95,6 +97,85 @@ class KubectlWrapperTest(unittest.TestCase):
 
 
 @unittest.skipUnless(SH and os.name == "posix", "needs sh on Linux or macOS")
+class StartTest(unittest.TestCase):
+    """#204: after a reboot, `start` brings back what `join` started, with what it left on the machine."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for d in ("bin", "etc", "nebula", "agent", "logs", "bundle", "systemd"):
+            (self.tmp / d).mkdir()
+        stubs = {"id": "echo ${STUB_UID:-0}", "ping": 'exit "${STUB_PING:-0}"', "ip": 'echo "ip $*" >>"$T/calls"', "sleep": "exit 0", "nebula": 'echo "nebula $*" >>"$T/calls"; echo "$STUB_NEBULA_SAYS"',
+                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"'}
+        for name, body in stubs.items():
+            (self.tmp / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
+            (self.tmp / "bin" / name).chmod(0o755)
+        (self.tmp / "agent" / "client-kubelet.crt").write_text("x")
+        (self.tmp / "nebula" / "host.crt").write_text("renewed")
+        self.bundle("etc", "K3S_CA=K10aa\n")
+        self.bundle("bundle", "K3S_TOKEN=K10bb::id.secret\nNODE_PASSWORD=hush\n")
+        (self.tmp / "bundle" / "host.crt").write_text("the first one")
+
+    def bundle(self, where, extra):
+        (self.tmp / where / "join.env").write_text("K3S_URL=https://10.77.0.2:6443\nNODE_NAME=ana\nNODE_IP=10.77.0.9\nTRUST=friends\nLH_NEB=10.77.0.1\nTAINT=no\nCNI=cilium\n" + extra)
+
+    def start(self, *args, **env):
+        t = self.tmp
+        (t / "calls").write_text("")
+        r = subprocess.run([SH, str(EDGE), "start", *args], capture_output=True, text=True, timeout=60,
+                           env={"PATH": f"{t}/bin:/usr/bin:/bin", "T": str(t), "EDGE_MESH_ETC": f"{t}/etc", "EDGE_MESH_NEBULA": f"{t}/nebula", "EDGE_MESH_AGENT": f"{t}/agent", "EDGE_MESH_LOGS": f"{t}/logs",
+                                "EDGE_MESH_NEBULA_BIN": f"{t}/bin/nebula", "EDGE_MESH_SYSTEMD": f"{t}/systemd", "EDGE_MESH_UNIT": f"{t}/unit", **env})
+        end = time.monotonic() + 5
+        while r.returncode == 0 and "k3s agent" not in (t / "calls").read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        return r.returncode, r.stdout + r.stderr, (t / "calls").read_text()
+
+    def test_it_starts_both_and_copies_nothing(self):
+        rc, out, calls = self.start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("started: ana is Ready", out)
+        self.assertIn("nebula -config /etc/nebula/config.yml", calls)
+        self.assertIn("k3s agent --server https://10.77.0.2:6443 --token K10aa::ended.ended --node-name ana --node-ip 10.77.0.9", calls)
+        self.assertIn("advmss 860", calls)
+        self.assertNotIn("systemctl", calls)
+        self.assertEqual((self.tmp / "nebula" / "host.crt").read_text(), "renewed")
+
+    def test_an_older_join_names_its_bundle_and_no_secret_of_it_is_kept(self):
+        (self.tmp / "etc" / "join.env").unlink()
+        rc, out, _ = self.start()
+        self.assertEqual(rc, 2)
+        self.assertIn("sudo edge-mesh start <bundle-dir>", out)
+        rc, out, calls = self.start(str(self.tmp / "bundle"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("--token K10bb::ended.ended", calls)
+        kept = self.tmp / "etc" / "join.env"
+        self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
+        self.assertNotRegex(kept.read_text(), "secret|hush")
+        self.assertEqual((self.tmp / "nebula" / "host.crt").read_text(), "renewed")
+        self.assertEqual(self.start()[0], 0, "and from then on by itself")
+
+    def test_it_says_what_is_missing(self):
+        for env, code, says in (({"STUB_UID": "1000"}, 2, "as root"), ({"STUB_PING": "1"}, 4, "lighthouse is not reached"),
+                                ({"STUB_PING": "1", "STUB_NEBULA_SAYS": "nebula certificate for this host is expired"}, 5, "lease has ended"), ({"STUB_READY": "Unknown"}, 7, "not Ready")):
+            with self.subTest(env):
+                rc, out, _ = self.start(**env)
+                self.assertEqual(rc, code, out)
+                self.assertIn(says, out)
+        (self.tmp / "agent" / "client-kubelet.crt").unlink()
+        self.assertEqual(self.start()[0], 2)
+
+    def test_at_boot_is_a_unit_only_when_asked(self):
+        rc, out, calls = self.start("--at-boot")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("systemctl enable --quiet edge-mesh.service", calls)
+        unit = (self.tmp / "unit").read_text()
+        self.assertIn(f"ExecStart={EDGE} start\n", unit)
+        self.assertIn("RestartPreventExitStatus=2 5", unit)
+        rc, out, _ = self.start("--at-boot", EDGE_MESH_SYSTEMD=str(self.tmp / "none"))
+        self.assertEqual(rc, 2)
+        self.assertIn("needs systemd", out)
+
+
 class HouseNickname(unittest.TestCase):
     """#120: the house match is broadcast under a nickname the player chooses, never the player name; the consent says so."""
 
