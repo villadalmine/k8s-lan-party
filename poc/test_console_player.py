@@ -209,11 +209,11 @@ class PlayerTest(unittest.TestCase):
 const fs = require("fs"), els = {}; let asked = 0, timers = 0, answer = [200, { running: false, talk: [] }];
 const mk = () => ({ children: [], append() {}, appendChild() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] });
 global.document = { getElementById: (i) => els[i] ||= mk(), addEventListener() {}, createElement: mk, querySelector: () => null };
-global.location = { hash: "", pathname: "/" }; let kept = "t"; global.sessionStorage = { getItem: () => kept, setItem: (k, v) => { kept = v; } }; const on = {}; global.window = { addEventListener: (k, f) => on[k] = f }; global.history = { replaceState() { location.hash = ""; } };
-const setTimeout0 = setImmediate; global.setInterval = () => 0; global.setTimeout = () => { timers++; return 0; }; global.clearTimeout = () => {};
+let reloads = 0; global.location = { hash: "", pathname: "/", reload() { reloads++; } }; let kept = "t"; global.sessionStorage = { getItem: () => kept, setItem: (k, v) => { kept = v; } }; const on = {}; global.window = { addEventListener: (k, f) => on[k] = f }; global.history = { replaceState() { location.hash = ""; } };
+global.setInterval = () => 0; global.setTimeout = () => { timers++; return 0; }; global.clearTimeout = () => {};
 global.fetch = async () => { asked++; const [s, d] = answer; const r = { status: s, ok: s < 300, json: async () => d, clone: () => r }; return r; };
 const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { nebula: {}, k3s: {} } };
-(0, eval)(fs.readFileSync(process.argv[1], "utf8").replace('"use strict";', "") + ";globalThis.X = { toAgent, pollAgent, poll, api, sendKeys, ask, revive: () => { deadLink = false; banner(''); }, play: () => { playPeer = 'bob'; }, played: () => playPeer };");
+(0, eval)(fs.readFileSync(process.argv[1], "utf8").replace('"use strict";', "") + ";globalThis.X = { toAgent, pollAgent, poll, api, sendKeys, ask, revive: () => { deadLink = false; banner(''); } };");
 (async () => {
   const out = {}, say = () => els.banner.textContent; await new Promise((r) => setImmediate(r));
   answer = [409, { error: "no-agent", message: "nobody plays" }]; const sent = X.toAgent("hi"); answer = [409, { error: "no-agent", message: "nobody plays" }]; await sent;
@@ -224,9 +224,9 @@ const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { 
   answer = [401, { error: "token", message: "wrong or expired console token" }]; timers = 0; await X.poll(); out.dead = say(); out.timers = timers;
   X.revive(); await X.sendKeys("bob", ["ArrowUp"], []); out.key = say();
   asked = 0; await X.pollAgent(); await X.sendKeys("bob", ["ArrowUp"], []); await X.api("GET", "games"); out.asked = asked;
-  X.revive(); let late; global.fetch = () => new Promise((r) => { late = r; }); const old = X.ask("status"); global.fetch = real; X.play();
-  answer = [200, { ...S, ...T }]; location.hash = "#t=" + "n".repeat(24); on.hashchange(); await new Promise((r) => setTimeout0(r)); out.revived = [asked > 0, say(), location.hash]; out.played = X.played();
-  const l = { status: 401, json: async () => ({ error: "token" }), clone: () => l }; late(l); await old; asked = 0; await X.pollAgent(); out.late = [asked, say()]; console.log(JSON.stringify(out));
+  const link = "#t=" + "n".repeat(24); location.hash = link; X.revive(); X.ask("status").catch(() => {});   // a request takes the hash first
+  on.hashchange({ newURL: "http://127.0.0.1:1/" + link }); on.hashchange({ newURL: "http://127.0.0.1:1/#other" }); out.again_from = [reloads, kept, location.hash];
+  console.log(JSON.stringify(out));
 })();"""
         r = subprocess.run(["node", "-e", run, str(js)], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -236,8 +236,7 @@ const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { 
         self.assertIn("did not answer", got["cut"])
         self.assertEqual((got["again"], got["locked"], got["unlocked"]), ("", ["wait 10 minutes", 1], ""), "a lock ends by itself: the tab waits for it")
         self.assertIn("link has ended", got["key"], "a key's answer is enough to know it")
-        self.assertEqual((got["played"], got["late"]), (None, [1, ""]), "the game's picture starts again, and a late answer to the old link does not end the new one")
-        self.assertEqual(got["revived"], [True, "", ""], "the new link pasted into the same tab")
+        self.assertEqual(got["again_from"], [1, "n" * 24, ""], "the new link pasted into the same tab loads the page again")
 
     def test_120_the_house_is_accepted_with_a_nickname_and_played_under_it(self):
         """#120: the house match is broadcast: the player accepts it with a nickname of their own and plays under it, never their name."""

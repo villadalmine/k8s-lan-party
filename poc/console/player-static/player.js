@@ -18,12 +18,12 @@ function token() {
 const DEAD = "This tab's link has ended, and it has stopped asking. Open the console's new link, here or in another tab (edge-mesh console url).";
 async function ask(path, method = "GET", body) {   // every request of the page: with a dead link none leaves it, or it would lock the new one out
   if (deadLink) throw new Error(DEAD);
-  const used = token(), opts = { method, cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + used } };
+  const opts = { method, cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + token() } };
   if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
   const r = await fetch("/api/v1/" + path, opts);
-  if (r.status === 401 && used === token()) {   // not a late answer to the link before this one
+  if (r.status === 401) {
     const d = await r.clone().json().catch(() => null);
-    if (d && d.error === "token" && used === token()) { deadLink = true; banner(DEAD); }
+    if (d && d.error === "token") { deadLink = true; banner(DEAD); }
   }
   return r;
 }
@@ -246,7 +246,7 @@ async function toAgent(text) { const r = await api("POST", "agent", { text }); i
 $("agentform").addEventListener("submit", async (e) => { e.preventDefault(); const t = $("agenttext").value.trim(); if (t && await toAgent(t)) $("agenttext").value = ""; });
 $("agentphoto").addEventListener("click", () => toAgent("/photo"));
 setInterval(pollAgent, 1500); pollAgent();
-window.addEventListener("hashchange", () => {   // the new link pasted into this same tab: the page is not loaded again
-  if (!/^#t=[A-Za-z0-9_-]{20,}$/.test(location.hash)) return;
-  token(); deadLink = false; banner(""); stopPlaying(); poll(); pollAgent();   // stopPlaying: the view is drawn again, and its picture with it
+window.addEventListener("hashchange", (e) => {   // the new link pasted into this same tab: begin again, with nothing of the old link in flight
+  if (!/#t=[A-Za-z0-9_-]{20,}$/.test(e.newURL)) return;   // from the event: a request may have taken it from the address already
+  token(); location.reload();
 });
