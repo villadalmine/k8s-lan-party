@@ -57,6 +57,7 @@ class Auto:
         self.run_cmd = run or self._run
         self.spawn = spawn or self._spawn
         self.sleep, self.clock = sleep, clock
+        self.behind = []   # #207: what the match left on an older version
         self.team = False   # #133: whether the match that runs is a team match
         self.say = say or (lambda m: print(f"autolive: {m}", file=sys.stderr, flush=True))
         self.child = None
@@ -131,7 +132,17 @@ class Auto:
             return "doom-server" if under else md.get("name", "")
         items = [i for i in items if isinstance(i, dict)]
         self.team = any(name(i) == "doom-server" and "GAME=team" in json.dumps(i.get("spec") or {}) for i in items)
+        self.behind = self.left_behind([(name(i), i) for i in items])
         return [name(i) for i in items]
+
+    @staticmethod
+    def left_behind(pods: list) -> list[str]:
+        """#207: under Agones a new version of the match takes over by itself, once nobody plays; the robots and views still on the image of
+        before, which `mesh host house start` makes again. A plain pod's match changes only with a stop: nothing is behind it."""
+        def image(i: dict) -> str:
+            return ((i.get("spec") or {}).get("containers") or [{}])[0].get("image", "")
+        match = {image(i) for n, i in pods if n == "doom-server" and i["metadata"].get("name") != n}
+        return [n for n, i in pods if len(match) == 1 and re.fullmatch(r"doom-(bot-[abcd]|watch-house(-[bcd])?)", n) and image(i) not in match]
 
     # --- one pass -------------------------------------------------------------------------------------------------------
     def tell(self, what: str) -> None:
@@ -172,11 +183,12 @@ class Auto:
         missing = [p for p in HOUSE_PODS if p not in pods]
         if self.team:   # #133: the server that runs says whether there are red robots
             missing += [p for p in ("doom-bot-c", "doom-bot-d") if p not in pods]
-        if not missing:
+        if not missing and not self.behind:
             self.tell("the cluster is up and the house match runs")
             self.house_runs = True
             return
-        self.say(f"the house misses {', '.join(missing)}: mesh host house start")
+        self.say(f"the house misses {', '.join(missing)}: mesh host house start" if missing else
+                 f"the match is a newer version than {', '.join(self.behind)}: mesh host house start")
         try:
             r = self.run_cmd([self.a.mesh, "host", "house", "start"], timeout=600)
             self.say((r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else f"house start: exit {r.returncode}")

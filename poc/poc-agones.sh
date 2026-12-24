@@ -35,7 +35,7 @@ dumped() { "$@" || { echo "---- the house when the step failed"; matches; H get 
 
 image() { local out; out=$("$POC/doom/build.sh") || { echo "$out"; return 1; }; DOOM_IMG=$(echo "$out" | tail -2 | head -1); TAR=$(echo "$out" | tail -1); [ -s "$TAR" ] && [ -n "$DOOM_IMG" ]; }
 load() { incus file push -q "$TAR" "emesh-$1/root/doom.tar" && incus exec "emesh-$1" -- sh -c 'k3s ctr -n k8s.io images import /root/doom.tar >/dev/null && rm -f /root/doom.tar'; }
-game_up() { image && "$MESH" host init && { [ "$CNI" != cilium ] || "$POC/cilium.sh"; } || return 1
+game_up() { "$MESH" host init && image && { [ "$CNI" != cilium ] || "$POC/cilium.sh"; } || return 1
   "$POC/issue.sh" "$OWN" "${LH_NEB%.*}.60" own 24h && node_guard && vm_new "$OWN" && incus exec "emesh-$OWN" -- edge-mesh join /bundle --accept-golden-rule &&
   wait_for 420 ready "$OWN" && k label node "$OWN" node-restriction.kubernetes.io/trust=own --overwrite || return 1
   "$MESH" host request carmack --ip 198.51.100.20 && "$MESH" host auto on && "$MESH" host auto --once && vm_new carmack &&
@@ -72,7 +72,7 @@ update_waits() { local m; m=$(match); in_state Allocated && next_version || retu
   sleep 20; matches; matches | grep -q "^$m Allocated $DOOM_IMG\$" && ! H exec "$m" -c c -- grep -E "$NICK (disconnected|timed out)" /tmp/server.log || return 1
   updated() { matches | grep -q " Ready $NEXT\$"; }
   wait_for 300 updated && grep "left the game" "$STATE/eagle.out" || return 1                              # eagle played to the end
-  EMESH_STATE="$STATE" EMESH_CACHE="$CACHE" "$STATE/next/mesh" host house sync || return 1                 # what live auto runs: the robots and views follow
+  EMESH_STATE="$STATE" EMESH_CACHE="$CACHE" "$STATE/next/mesh" host house start || return 1                # what live auto runs then: the robots and views follow
   [ "$(H get pods doom-bot-a doom-bot-b doom-watch-house doom-watch-house-b -o jsonpath='{.items[*].spec.containers[0].image}' | tr ' ' '\n' | sort -u)" = "$NEXT" ]; }
 hung() { local m t; m=$(match); answers "$m" && sig "$m" STOP && t=$(date +%s) && ! answers "$m" || return 1
   [ "$(H get pod "$m" -o jsonpath='{.status.phase}')" = Running ] && wait_for 90 other_ready "$m" && echo "another match Ready $(($(date +%s) - t)) s after the server hung" && answers "$(match)"; }

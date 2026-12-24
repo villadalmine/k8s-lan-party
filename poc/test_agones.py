@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -288,6 +289,11 @@ class Mesh(unittest.TestCase):
         self.assertNotIn("mesh host house stop && ", out, "nobody is told to cut off who plays")
         self.assertNotIn("delete pod doom-bot-a", self.log())
         self.put("runs", self.img)
+        with mock.patch.dict(os.environ, HOUSE_BRAIN_A="no-such-brain"):   # it could not be made again: it stays
+            rc, out = self.mesh("start")
+        self.assertNotEqual(rc, 0, "said, not hidden")
+        self.assertIn("delete pod doom-watch-house-b -n house", self.log(), out)
+        self.assertNotIn("delete pod doom-bot-a", self.log())
         rc, out = self.mesh("start")
         self.assertIn("delete pod doom-bot-a doom-watch-house-b -n house", self.log(), out)
 

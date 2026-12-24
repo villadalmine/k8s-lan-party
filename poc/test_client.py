@@ -23,10 +23,10 @@ class Client(unittest.TestCase):
         fakes = {
             "bin/Xvfb": "exec /bin/sleep 60",
             "bin/sleep": "exec /bin/sleep 0.02",
-            "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; exec /bin/sleep 60",
+            "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; " + ("trap '' TERM; while :; do /bin/sleep 1; done" if gone else "exec /bin/sleep 60"),   # a game may ignore TERM
             "bin/xdotool": f'[ "$1 $2" = "keydown F8" ] || exit 0\n'
                            f"echo x >>{d}/presses; [ $(wc -l <{d}/presses) -ne {heard_at} ] || echo '{says}' >>{log}",
-            "bin/python3": "exec /bin/sleep 30" if gone else "echo brain: played \"$@\"",
+            "bin/python3": "exec /bin/sleep 90" if gone else "echo brain: played \"$@\"",
             "bin/joined.py": ('[ "$1" != --gone ] || { : >"$2"; exit 0; }\n' if gone else "") + f"exec {sys.executable} {HERE / 'doom/joined.py'} \"$@\"",
         }
         for path, body in fakes.items():

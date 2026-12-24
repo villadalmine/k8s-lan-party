@@ -45,7 +45,8 @@ def fleet(image: str, mode: str = "dm") -> dict:
         "apiVersion": "agones.dev/v1", "kind": "Fleet",
         "metadata": {"name": "doom", "namespace": "house", "annotations": {"edge-mesh/image": image, "edge-mesh/mode": mode}},
         "spec": {
-            "replicas": 1, "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 1}},
+            "replicas": 1, "strategy": {"type": "Recreate"},   # one match at a time: with two, the Service would send
+            # each player to either. A match somebody plays is Allocated, and is waited for all the same
             "template": {"spec": {
                 "container": "c", "health": {"initialDelaySeconds": 30, "periodSeconds": 5, "failureThreshold": 3},
                 "ports": [{"name": "game", "portPolicy": "None", "container": "c", "containerPort": 10666, "protocol": "UDP"}],

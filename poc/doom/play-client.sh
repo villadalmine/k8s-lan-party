@@ -23,7 +23,10 @@ cd /opt/odamex
 HELLO=(+bind 8 "say robot-a, how is it going?" +bind 9 "say robot-b, how is it going?")
 ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 +cl_name "$NAME" +bind f8 join "${HELLO[@]}" -connect "$IP:$PORT" >/tmp/doom/client.out 2>&1 & GAME=$!
 STREAM= JOIN= ASK=
-cleanup() { [ -z "$ASK" ] || kill "$ASK" 2>/dev/null || true; [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$JOIN" ] || kill "$JOIN" 2>/dev/null || true; kill "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
+cleanup() { [ -z "$ASK" ] || kill "$ASK" 2>/dev/null || true; [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$JOIN" ] || kill "$JOIN" 2>/dev/null || true;
+  kill "$GAME" "$XVFB" 2>/dev/null || true
+  local n=0; while kill -0 "$GAME" 2>/dev/null && [ "$n" -lt 10 ]; do sleep 0.5; n=$((n + 1)); done   # a game may never handle a TERM (SDL makes it a quit event)
+  kill -KILL "$GAME" "$XVFB" 2>/dev/null || true; wait 2>/dev/null || true; }
 trap cleanup EXIT INT TERM
 t=0
 until grep -q 'Requesting server state' /tmp/.odamex/odamex.log 2>/dev/null && grep -q '^MAP[0-9][0-9]:' /tmp/.odamex/odamex.log 2>/dev/null; do
