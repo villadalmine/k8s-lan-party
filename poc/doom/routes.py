@@ -331,6 +331,9 @@ class Guide:
         self.blocked = bool(self.points) and now - self.still_at > 0.5   # about to be stuck: face the way, for Use to open what is there
         if len(self.avoid) > 60:
             self.avoid = set()
+        if self.order is not None and self.order[0] == "retreat" and self.goal is not None and self.goal >= len(self.items) \
+                and any(self.worth(k, seen or {}, now) for k in range(len(self.items))):
+            self.goal, self.points = None, []     # on its way to nowhere in particular, and now something would help it
         if not self.points:
             self.choose(x, y, seen or {}, now)
         if not self.points:

@@ -273,6 +273,31 @@ class Agent(unittest.TestCase):
         self.assertEqual(len(self.said), 2)
         self.assertIn("--max-asks", self.said[0])
 
+    def test_a_service_that_said_a_cost_once_goes_on_being_one(self):
+        import io
+        real = seat_agent.urllib.request.urlopen
+        self.addCleanup(setattr, seat_agent.urllib.request, "urlopen", real)
+        def model(*bodies):
+            m, left = seat_agent.Model("https://x.example/v1", "m", "k"), list(bodies)
+            def fake(*a, **k):
+                b = left.pop(0)
+                if b is None:
+                    raise TimeoutError
+                return io.BytesIO(json.dumps(b).encode())
+            seat_agent.urllib.request.urlopen = fake
+            for _ in bodies:
+                try:
+                    m.ask([])
+                except RuntimeError:
+                    pass
+            return m
+        good = {"choices": [{"message": {"tool_calls": [{"function": {"arguments": '{"do": "hunt"}'}}]}}]}
+        m = model(good | {"usage": {"cost": 0.01}}, {"error": "x"}, good)
+        self.assertEqual((m.priced, m.spent, m.asks), (True, 0.01, 3))
+        self.assertFalse(model(good).priced)
+        m = model(*[None] * 6)
+        self.assertEqual((m.priced, m.asks), (False, 6), "never answered: the questions are counted")
+
     def test_a_cut_off_answer_is_no_order_and_no_crash(self):
         import http.client
         real = seat_agent.urllib.request.urlopen
@@ -342,7 +367,8 @@ class Web(unittest.TestCase):
         keys = f"import sys\nwith open({str(out)!r},'w') as f:\n  for l in sys.stdin: f.write(l); f.flush()"
         self.hand = seat_web.Hand([sys.executable, "-c", keys])
         self.addCleanup(self.hand.give)
-        link, self.once = seat_web.serve([sys.executable, "-c", fake], self.talk, self.hand)
+        self.stolen = []
+        link, self.once = seat_web.serve([sys.executable, "-c", fake], self.talk, self.hand, self.stolen.append)
         self.port, self.token = int(link.split(":")[2].split("/")[0]), link.split("#")[1]
 
     def test_it_shows_the_screen_and_takes_a_line(self):
@@ -378,11 +404,18 @@ class Web(unittest.TestCase):
         self.assertEqual(self.ask("GET", "/talk", token=once)[0], 401)
         self.assertEqual(self.ask("POST", "/enter", token="once-x")[0], 401)
         self.assertEqual(self.ask("POST", "/enter", token=once), (200, self.token.encode()))
+        self.assertEqual(self.ask("GET", "/talk")[0], 200)
         self.assertEqual(self.ask("POST", "/enter", token=once)[0], 401)
+        self.assertEqual(self.ask("GET", "/talk")[0], 401, "opened twice: whoever came first is out")
+        self.assertEqual(len(self.stolen), 1)
+        self.token = self.stolen[0].split("#")[1]
+        self.assertEqual(self.ask("GET", "/talk")[0], 200)
+        self.assertEqual(self.ask("POST", "/enter", token=once)[0], 401)
+        self.assertEqual(self.ask("GET", "/talk")[0], 200, "once only: it is no way to throw the person out again and again")
         t = [0.0]
         o = seat_web.Once(lambda: t[0])
         t[0] = 121
-        self.assertFalse(o.use("Bearer " + o.word))
+        self.assertEqual(o.use("Bearer " + o.word), "no")
 
     def test_nobody_without_the_link_nor_through_another_name(self):
         self.assertEqual(self.ask("GET", "/")[0], 200)

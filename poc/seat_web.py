@@ -50,7 +50,7 @@ addEventListener("keyup",(e)=>{if(held.delete(e.code)){e.preventDefault();send()
 addEventListener("blur",()=>{if(held.size){held.clear();send()}});setInterval(()=>{if(manual&&held.size)send()},500);
 $("screen").addEventListener("click",()=>$("text").blur());
 $("mode").addEventListener("click",async()=>{$("mode").blur();const r=await ask("/mode",{method:"POST",body:JSON.stringify({manual:!manual})});if(r.ok)old=""});
-async function begin(){if(key.startsWith("once-")){const r=await ask("/enter",{method:"POST"});if(!r.ok){$("talk").textContent="This link was used already: open the one in the terminal.";return}
+async function begin(){if(key.startsWith("once-")){const r=await ask("/enter",{method:"POST"});if(!r.ok){$("talk").textContent="This link was used already: open the new one in the terminal.";return}
  key=await r.text();history.replaceState(null,"","#"+key)}show(false);screen();talk()}
 begin();"""
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
@@ -152,16 +152,25 @@ class Once:
 
     def __init__(self, clock=time.monotonic):
         self.word, self.clock, self.until, self.lock = "once-" + secrets.token_urlsafe(18), clock, clock() + 120, threading.Lock()
+        self.used = False
 
-    def use(self, said: str) -> bool:
+    def use(self, said: str) -> str:
+        """"yes" the first time; "again" for the right word a second time: one of the two was not the person; "no"."""
         with self.lock:
-            ok = bool(self.word) and self.clock() < self.until and hmac.compare_digest(said.encode(), f"Bearer {self.word}".encode())
-            if ok:
-                self.word = ""
-            return ok
+            if not hmac.compare_digest(said.encode(), f"Bearer {self.word}".encode()) or self.clock() > self.until and not self.used:
+                return "no"
+            was, self.used = self.used, True
+            return "again" if was else "yes"
 
 
-def handler(stream: Stream, talk, token: str, hand: Hand, once: Once):
+class Key:
+    """The page's token; it can be changed while it is served."""
+
+    def __init__(self):
+        self.now = secrets.token_urlsafe(18)
+
+
+def handler(stream: Stream, talk, key: Key, hand: Hand, once: Once, again):
     class H(http.server.BaseHTTPRequestHandler):
         def out(self, code: int, body: bytes = b"", ctype: str = "text/plain; charset=utf-8") -> None:
             self.send_response(code)
@@ -182,9 +191,11 @@ def handler(stream: Stream, talk, token: str, hand: Hand, once: Once):
                 return True
             if self.path == "/enter" and self.command == "POST":
                 good = once.use(self.headers.get("Authorization", ""))
-                self.out(200 if good else 401, token.encode() if good else b"")
+                if good == "again":
+                    again()
+                self.out(200 if good == "yes" else 401, key.now.encode() if good == "yes" else b"")
                 return False
-            if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {token}".encode()):
+            if not hmac.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {key.now}".encode()):
                 self.out(401)
                 return False
             return True
@@ -231,15 +242,21 @@ def handler(stream: Stream, talk, token: str, hand: Hand, once: Once):
     return H
 
 
-def serve(prefix: list[str], talk, hand: Hand, port: int = 0) -> tuple[str, str]:
+def serve(prefix: list[str], talk, hand: Hand, stolen=lambda link: None, port: int = 0) -> tuple[str, str]:
     """(the page's link, one that opens it once: for a command line)"""
-    once = Once()
-    token = secrets.token_urlsafe(18)
-    web = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(Stream(prefix), talk, token, hand, once))
+    once, key = Once(), Key()
+
+    def again() -> None:
+        if not told:
+            told.append(1)
+            key.now = secrets.token_urlsafe(18)
+            stolen(page + key.now)
+    told: list = []
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler(Stream(prefix), talk, key, hand, once, again))
     web.daemon_threads = True
     threading.Thread(target=web.serve_forever, daemon=True).start()
     page = f"http://127.0.0.1:{web.server_address[1]}/#"
-    return page + token, page + once.word
+    return page + key.now, page + once.word
 
 
 def browse(link: str) -> None:

@@ -356,6 +356,10 @@ class Retreat(unittest.TestCase):
         self.assertIn("health", kinds.values())
         g.choose(48, 200, {"health": 100, "armour": 200}, 100.0)
         self.assertTrue(g.goal is None or g.goal >= len(g.items))
+        g.lead(190, 60, {"health": 100, "armour": 200}, 100.0)
+        self.assertTrue(g.goal is None or g.goal >= len(g.items))
+        g.lead(200, 60, {"health": 20, "armour": 200}, 100.2)
+        self.assertEqual(kinds.get(g.goal), "health", "hurt on the way: it turns to the medikit")
         self.assertTrue(any(worth(k, health=100, armour=200) > 0 for k in range(len(g.items), len(g.items) + len(g.posts))))
 
 

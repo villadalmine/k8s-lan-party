@@ -27,14 +27,18 @@ def alive():      # dead: use brings the player back, as a person would
     while me.look()["dead"]:
         ask("/keys", {"hold": ["use"]}); time.sleep(0.2); ask("/keys", {"hold": []}); time.sleep(1)
     return me.look()
-def moved(hold, s):
-    a = alive()["here"]
-    end = time.time() + s
-    while time.time() < end: ask("/keys", {"hold": hold}); time.sleep(0.2)
+def moved(hold, s):      # looks all along: who died and came back by the server's rule is alive at both ends, somewhere else
+    a = was = alive()["here"]
+    died, at, end = False, time.time(), time.time() + s
+    while time.time() < end:
+        ask("/keys", {"hold": hold}); v = me.look(); now = time.time()
+        died, was, at = died or v["dead"] or math.dist(was[:2], v["here"][:2]) > 100 + 700 * (now - at), v["here"], now   # no player runs that fast
+        time.sleep(0.1)
     ask("/keys", {"hold": []}); time.sleep(0.8)
     b = me.look()
-    print(hold, a, b["here"], "dead" if b["dead"] else "")
-    return None if b["dead"] else (math.dist(a[:2], b["here"][:2]), abs((b["here"][2] - a[2] + 180) % 360 - 180))
+    died = died or b["dead"] or math.dist(was[:2], b["here"][:2]) > 100 + 700 * (time.time() - at)
+    print(hold, a, b["here"], "died" if died else "")
+    return None if died else (math.dist(a[:2], b["here"][:2]), abs((b["here"][2] - a[2] + 180) % 360 - 180))
 def some(f):      # killed in the middle: again
     for _ in range(5):
         r = f()

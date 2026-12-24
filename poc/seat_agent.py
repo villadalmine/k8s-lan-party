@@ -51,19 +51,23 @@ W = WORDS["es" if os.environ.get("LC_ALL", os.environ.get("LANG", "")).startswit
 class Model:
     def __init__(self, url: str, name: str, key: str):
         self.url, self.name, self.key, self.spent = url.rstrip("/"), name, key, 0.0
-        self.asks, self.priced = 0, True      # priced: the service says what each answer cost (OpenRouter does)
+        self.asks, self.answers, self.costs, self.priced = 0, 0, 0, True      # priced: the service says what each answer cost (OpenRouter does)
 
     def ask(self, messages: list) -> dict:
         body = {"model": self.name, "messages": messages, "tools": PLAY, "tool_choice": "required", "max_tokens": 400, "temperature": 0.2}
         if "openrouter.ai" in self.url:
             body |= {"reasoning": {"enabled": False}, "usage": {"include": True}, "provider": {"sort": "latency"}}
         req = urllib.request.Request(self.url + "/chat/completions", json.dumps(body).encode(), {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
+        self.asks += 1            # before it goes out: one that is never answered may cost too
+        self.priced = self.costs > 0 or self.answers == 0 and self.asks < 5
         try:
             with urllib.request.urlopen(req, timeout=12) as r:
                 d = json.load(r)
-            self.asks += 1
             cost = (d.get("usage") or {}).get("cost")
-            self.priced = cost is not None
+            if d.get("choices"):
+                self.answers += 1
+                self.costs += cost is not None
+                self.priced = self.costs > 0      # it said a cost once: it is a service that does
             self.spent += float(cost or 0)
             a = json.loads(d["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"])
         except urllib.error.HTTPError as e:
@@ -202,6 +206,12 @@ def main() -> int:
         talk = seat_talk.Talk(a.pictures)
     talk.start()
 
+    def beats() -> None:      # not in the loop: one slow answer there would look like an agent that is gone
+        while not ended.wait(5):
+            talk.beat()
+    ended = threading.Event()
+    threading.Thread(target=beats, daemon=True).start()
+
     def tell(s: str, picture: str = "") -> None:
         print(f"\r{time.strftime('%H:%M:%S')} agent> {s}" + (f"  [{picture}]" if picture else ""), flush=True)
         talk.say("agent", s, picture)
@@ -222,7 +232,9 @@ def main() -> int:
     if a.manual:
         lines.put("/manual")
     if a.web:
-        link, once = seat_web.serve(shlex.split(a.exec), talk, hand)
+        def stolen(new: str) -> None:
+            print(f"\rThe browser's link was opened twice: somebody else may have read it. That page is closed; the new link: {new}", flush=True)
+        link, once = seat_web.serve(shlex.split(a.exec), talk, hand, stolen)
         print(f"The match in your browser: {link}", flush=True)
         seat_web.browse(once)
     tell(("" if a.manual else f"I play with {a.model}. Write to me; ") + "/photo, /cost, /manual, /auto, /quit.")
@@ -235,7 +247,6 @@ def main() -> int:
                     wrote.append(lines.get_nowait())
             except queue.Empty:
                 pass
-            talk.beat()
             for w in talk.inbox():
                 print(f"\r{time.strftime('%H:%M:%S')} you (page)> {w}", flush=True)
                 wrote.append(w)
@@ -266,6 +277,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     hand.give()
+    ended.set()
     talk.stop()
     tell(f"{W['bye']}: {account(player.model)}")
     return 0
