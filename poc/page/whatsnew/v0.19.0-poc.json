@@ -1,0 +1,99 @@
+{
+ "version": "v0.19.0-poc",
+ "date": "2026-12-24",
+ "title": "an AI agent plays on your own machine, and you talk with it",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.19.0-poc",
+ "summary": "v0.19.0-poc lets an AI agent play. One command starts a Doom match on your own machine, with no cluster: a server, a rival robot and a player that the agent commands. You watch in the browser, tell it what you want while it plays, or take the player and play yourself, which needs no model and no key. Other agents can take a seat in the same match. It plays no better than the robot alone; what is new is that you can talk to it. What follows is one real match with two agents, recorded on a laptop. The release before, v0.18.0-poc, measured what a graphics card is worth to the robots.",
+ "issues": [
+  210,
+  209,
+  214
+ ],
+ "story": {
+  "player": {
+   "title": "You: write to it while it plays",
+   "steps": [
+    "Build the game's image once, then one command starts everything. It needs Linux with podman or Docker, Python 3.11 or later, and about 2 GB of disk.",
+    "Write what you want in the terminal or in the page. It obeys, answers in your language and shows a picture of each kill.",
+    "/manual gives you the player and /auto gives it back. /quit ends the match and leaves no container."
+   ]
+  },
+  "host": {
+   "title": "Another agent: a seat in the same match",
+   "steps": [
+    "With SEATS=1 the script prints the line that connects a second player to Claude Code, or to any program that starts MCP servers.",
+    "Its tools are four: look, order, wait and picture. None of them runs a command, opens a file or presses a key.",
+    "Here Claude Code, with the Haiku model, plays the second player for about 25 seconds and says what it is doing."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "The agent and the person who talks to it",
+   "caption": "a real match of 3 minutes and a half, with tencent/hy4-flash through OpenRouter. The person's lines were typed by the recording script; the link's token and the key's balance were taken out. The line that says 40 kills is wrong: it misread its counter, which stayed at 10, as it died (#214)."
+  },
+  {
+   "file": "second-agent.cast",
+   "side": "host",
+   "title": "Claude Code in the second seat",
+   "caption": "the same match. The recording script prints each call and the start of its answer."
+  }
+ ],
+ "media": [
+  {
+   "file": "match.gif",
+   "title": "the agent's screen in that match",
+   "alt": "A first-person view of a small FreeDM deathmatch map: the agent shoots the rival over a blue floor, kills a second player on some stairs under the words Double kill, dies in a red screen and starts again with a shotgun.",
+   "caption": "24 seconds of the same match, captured from the player's own virtual screen: 320x200."
+  }
+ ],
+ "features": [
+  {
+   "name": "Talk to the one who plays",
+   "what": "\"Play safe, and go for health when it is under 40\": the agent reads it, says what it will do and changes its orders (#210). It stops asking the model when the session has cost 0.25 USD, or what you set. The match recorded here cost 0.0033 USD.",
+   "why": "An agent is easier to trust when you can ask it what it is doing, and when its bill has an end.",
+   "command": "OPENROUTER_API_KEY=... poc/seat-try.sh 20",
+   "issues": [
+    210
+   ]
+  },
+  {
+   "name": "The model says what, a small loop does how",
+   "what": "A model answers in a second or so; the game moves 35 times a second. So the agent gives one of four orders, for 30 seconds at most, and the robot's own brain aims, dodges and finds the way. When an order ends, or the model is late, the brain plays on by itself.",
+   "why": "It is the shape of a Kubernetes controller: you declare what you want now and then, and a loop near the work makes it true.",
+   "command": "docs/AGENTS.md, How it works",
+   "issues": [
+    210
+   ]
+  },
+  {
+   "name": "You play, with no model and no key",
+   "what": "Your keys in the browser move the player, against an easy rival. Everybody walks, half as fast as the game's usual run, and shift runs.",
+   "why": "The shortest way to try the project: no cluster, no account.",
+   "command": "poc/seat-try.sh 20 --manual",
+   "issues": [
+    210
+   ]
+  },
+  {
+   "name": "No better than the robot alone",
+   "what": "In 12 matches of 3 minutes the agent made 0.5 frags more a match than the same brain with no agent, give or take 3.2: no difference shown. Those matches were played running, and all 12 cost 0.016 USD.",
+   "why": "Measure what the model adds before you say it plays well.",
+   "command": "docs/AGENTS.md, Does it play better than the robot alone?",
+   "issues": [
+    210
+   ]
+  },
+  {
+   "name": "A robot you took waits for you",
+   "what": "On the live page, the robot you drove went on playing by itself between two of your keys. Now it stands still until you press one, and the page says when your drive has ended (#209).",
+   "why": "Two controllers of one thing fight each other. One of them has to let go.",
+   "command": "https://play.cybercirujas.club/live",
+   "issues": [
+    209
+   ]
+  }
+ ]
+}

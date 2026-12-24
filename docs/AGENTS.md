@@ -124,6 +124,8 @@ Measured on 2026-12-23 through OpenRouter; prices change.
 
 ## Known gaps
 
+- When the player dies, the red screen can make it misread its own counter: once it told of a kill that did not happen, "40 in this match", with the counter at 10
+  ([#214](https://github.com/villadalmine/k8s-lan-party/issues/214)).
 - The page showed about 11 pictures a second on a laptop that was busy: quick turns look like jumps.
 - The matches above were played running. Walking, now the default here, was only tried.
 - macOS and Windows were not tried.

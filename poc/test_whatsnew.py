@@ -43,6 +43,7 @@ LEAKS = {   # one sample per thing the filter must remove (made up: none of them
     "hex": "sha256 4f6c1b2a9d8e7f60514233a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8",
     "uuid": "UID 2f1e4c7a-9b3d-4e5f-8a6b-7c8d9e0f1a2b",
     "bearer": "Authorization: Bearer Zm9vYmFyYmF6cXV4",
+    "link token": "The match in your browser: http://127.0.0.1:39689/#once-Zm9vYmFyYmF6cXV4Zm9v",
     "ipv6": "from 2a01:4f8:c0c:1234::1 and 2001:db8:1:2:3:4:5:6",
     "home path": "bundle /home/alice/regress/reg/state/poc-doom/bundles/carmack written",
 }
