@@ -575,6 +575,15 @@ for keys in (["fire"], [], ["up"], [], ["left"], []):
     for _ in range(3):                       # held: sent again as the browser does, so the hold stays fresh
         time.sleep(0.4); call("POST", "/api/v1/live/drive/keys", {"hold": keys}, cookie)
 w.kill()
+# taken and with no key held, the robot waits for its driver: its file stays fresh (the brain plays on by itself when it is older than 1.5 s)
+call("POST", "/api/v1/live/drive/keys", {"hold": []}, cookie); time.sleep(4)
+ages = []
+for _ in range(5):
+    r = subprocess.run([kc, "exec", "-n", "house", "doom-bot-a", "--", "python3", "-c",
+                        "import os,time;print(time.time()-os.stat('/tmp/drive').st_mtime, open('/tmp/drive').read().strip())"], capture_output=True, text=True)
+    age, _, body = r.stdout.strip().partition(" ")
+    ages.append(float(age) if age and json.loads(body) == {"hold": []} else 99.0); time.sleep(0.4)
+print("no key held for 4 s and more: the robot's file is " + ", ".join(f"{x:.1f}" for x in ages) + " s old (it waits while under 1.5)")
 # #180: what the driver sees: held left for 4 s the view turns, so every new frame differs; frames sampled every 0.2 s
 def shot():
     c = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
@@ -603,7 +612,7 @@ print("key to robot, ms: " + ", ".join("-" if x is None else f"{x:.0f}" for x in
       (f" | median {statistics.median(got):.0f} ms" if got else ""))
 print(f"what the driver sees (#180): turning left for 4 s, {changes} new frames of {samples} samples")
 print(f"where the robot is, as its driver is told (#177): {at}; without the driver's cookie: {others.get('session')}")
-sys.exit(0 if at and len(at) == 3 and others.get("session") is None and len(got) == len(lags) and statistics.median(got) < 500 and changes >= 6 else 1)
+sys.exit(0 if at and len(at) == 3 and others.get("session") is None and len(got) == len(lags) and statistics.median(got) < 500 and changes >= 6 and max(ages) < 1.5 else 1)
 PYEOF
 ); local rc=$?; printf '%s\n' "$out" | told host "a visitor's key to the robot's pod, measured (#172; the target: under 500 ms)"; return $rc; }
 drive_session() { # #186: robot-a's 600 s session runs out while its keys come (written where the streamer writes them): the same brain, in the

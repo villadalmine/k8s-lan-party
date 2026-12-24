@@ -104,14 +104,19 @@
     dot.hidden = !at;
     if (at) { dot.style.left = at[0] / 10 + "%"; dot.style.top = at[1] / 10 + "%"; dot.style.transform = `rotate(${-at[2]}deg)`; }
   }
-  const OVER = "Your drive ended (time up, or the match went off the air).";
-  setInterval(async () => {   // with the map open: asked every second, keys held or not
-    if (!mine || !dot || dmap.hidden) return;
+  const OVER = "Your drive ended (time up, a minute without a key, or the match went off the air).";
+  function told() {   // what the page last said of my drive, never a guess
+    const k = keys();
+    dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. ` + (k.length ? "Keys: " + k.join(" ")
+      : "No key: it stands still and waits for you (if it died, press Use). Click here first if your keys do nothing.");
+  }
+  setInterval(async () => {   // asked every second, keys held or not: a drive that ended (a minute with no key, a panic) is said at once (#209)
+    if (!mine) return;
     try {
       const r = await fetch("/api/v1/live/drive", { cache: "no-store", credentials: "same-origin" }), s = await r.json();
       if (!mine || !r.ok) return;
       if (!s.session) return ended(OVER);
-      mine = s.session; place();
+      mine = s.session; place(); told();
     } catch (_) { /* the next second asks again */ }
   }, 1000);
   const KEYMAP = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Control: "fire", " ": "use"};
@@ -155,7 +160,7 @@
       const n = await post("/api/v1/live/drive/renew", {});
       if (n.status === 200) mine = n.body.session;
     }
-    if (r.status === 200) { mine = r.body.session; place(); dstate.textContent = `You drive ${mine.robot}: ${Math.max(0, mine.left)} s left. Keys: ${k.join(" ") || "none"}`; }
+    if (r.status === 200) { mine = r.body.session; place(); told(); }
   }
   function ended(why) {
     mine = null; place(); held.clear(); alt = false; clearInterval(repeat); repeat = null;
@@ -187,7 +192,7 @@
       const r = await post("/api/v1/live/drive", { robot, challenge: c.challenge, nonce });
       if (r.status !== 201) return ended((r.body && r.body.message) || "The page did not give you the robot.");
       mine = r.body.session; renewAt = Date.now() + 60000; lastSent = "";
-      dstate.textContent = `You drive ${mine.robot}. Click here first if your keys do nothing.`; dstate.className = "onair on";
+      dstate.textContent = `You drive ${mine.robot}: it stands still until you press a key. Click here first if your keys do nothing.`; dstate.className = "onair on";
       startPad();
     } catch (_) { ended("The page did not answer; try again."); }
   }

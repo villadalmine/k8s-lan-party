@@ -221,8 +221,9 @@ served over https (browsers count only localhost as secure over plain http).
   readout, brought back twice a second on the channel that takes the keys (#177), kept 5 s in memory, told to that driver alone.
 - **How the keys reach the robot.** The streamer writes the held set into the robot's pod (`/tmp/drive`) through **one long-lived channel
   per driven robot** (#172: one `kubectl exec -i` that stays open, a line of JSON on its stdin per held set, never in a command line; an
-  exec per change cost 0.7-1.2 s on the week demo), again every half second while held. A channel that broke is opened again. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision
-  otherwise: when the visitor stops, the robot plays on its own again, nobody has to undo anything. The host never learns who drives (the
+  exec per change cost 0.7-1.2 s on the week demo), again every half second while someone drives, with no key held too. A channel that broke is opened again. The brain presses those keys while the file is fresh (under 1.5 s), and its own decision
+  otherwise. So a taken robot stands still between two keys and waits for its driver, dead too (Use brings it back); until v0.18 (#209) it played on by itself 1.5 s after
+  each key. When the drive ends (let go, or a minute without a key) it plays on its own again, nobody has to undo anything. The host never learns who drives (the
   pull carries the robots' keys only). **Latency** (#172): before, 3-4 s from a key to seeing it (an exec per change, a 0.5 s poll, a far
   VPS, the frames' round trip); poc-doom DM46 measures the key's way from the page to the robot's pod, the target under 500 ms. What is
   left on a far page is its round trip and the frames' (the local player console's path, #102, is the low-latency way to play: 33 ms).
