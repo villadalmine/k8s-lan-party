@@ -15,14 +15,19 @@ function token() {
   try { return sessionStorage.getItem("player-token") || window.__playerToken || ""; }
   catch (_) { return window.__playerToken || ""; }
 }
-async function api(method, path, body) {
+const DEAD = "This tab's link has ended, and it has stopped asking. Open the console's new link, here or in another tab (edge-mesh console url).";
+async function ask(path, method = "GET", body) {   // every request of the page: with a dead link none leaves it, or it would lock the new one out
+  if (deadLink) throw new Error(DEAD);
   const opts = { method, cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + token() } };
   if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-  const r = await fetch("/api/v1/" + path, opts);
+  return fetch("/api/v1/" + path, opts);
+}
+async function api(method, path, body) {
+  if (deadLink) { banner(DEAD); return { status: 401, data: { error: "token", message: DEAD } }; }
+  const r = await ask(path, method, body);
   let data; try { data = await r.json(); } catch (_) { data = { message: "the player console returned no JSON" }; }
-  if (data && (data.error === "token" || data.error === "locked")) deadLink = true;
-  if (deadLink) banner(`${data.message || "this link has ended"}. This tab has stopped asking: close it and open the console's new link.`);
-  else if (r.status === 401 || r.status === 403 || r.status >= 500) { banner(data.message || "the API refused the request"); lost = true; }
+  if (data && data.error === "token") { deadLink = true; banner(DEAD); }
+  else if (r.status === 401 || r.status === 403 || (data && data.error === "locked") || r.status >= 500) { banner(data.message || "the API refused the request"); lost = true; }
   else if (r.ok && lost) banner("");
   return { status: r.status, data };
 }
@@ -105,8 +110,7 @@ function watching(peer, card) {
   const frame = async () => {
     if (view !== "games" || !card.isConnected) return;
     try {
-      const r = await fetch(`/api/v1/watch/${encodeURIComponent(peer)}/frame`, { cache: "no-store", credentials: "omit",
-        headers: { Authorization: "Bearer " + token() } });
+      const r = await ask(`watch/${encodeURIComponent(peer)}/frame`);
       if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
       if (r.status === 404) { stopImage(card); return; }
       if (r.ok) {
@@ -126,8 +130,7 @@ function stopPlaying() {
 }
 async function sendKeys(peer, down, up) {
   try {
-    await fetch(`/api/v1/play/${encodeURIComponent(peer)}/input`, { method: "POST", cache: "no-store", credentials: "omit",
-      headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: JSON.stringify({ down, up }) });
+    await ask(`play/${encodeURIComponent(peer)}/input`, "POST", { down, up });
   } catch (_) { /* a lost key: the next press sends again */ }
 }
 function playing(peer, card) {   // the game in the tab: frames from your own pod, your keys to it; click the picture to play
@@ -155,8 +158,7 @@ function playing(peer, card) {   // the game in the tab: frames from your own po
     if (view !== "games" || playPeer !== peer) return;
     const shown = document.querySelector(".screen img"), said = document.querySelector(".screen p");
     try {
-      const r = await fetch(`/api/v1/play/${encodeURIComponent(peer)}/frame`, { cache: "no-store", credentials: "omit",
-        headers: { Authorization: "Bearer " + token() } });
+      const r = await ask(`play/${encodeURIComponent(peer)}/frame`);
       if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
       if (r.ok && shown) {
         const next = URL.createObjectURL(await r.blob());
@@ -182,7 +184,7 @@ async function poll() {
     if (view === "status" && r.status === 200) draw(r.data);
     else if (view !== "status" && r.status === 200) draw(r.data);
     else if (r.status !== 200) { const box = $("view"); box.replaceChildren(el("p", r.data.message || `HTTP ${r.status}`, "error")); }
-  } catch (e) { banner("the player console did not answer: " + e.message); }
+  } catch (e) { banner("the player console did not answer: " + e.message); lost = true; }
   finally { if (!deadLink) timer = setTimeout(poll, 5000); }
 }
 async function showHostVerbs() {
@@ -219,7 +221,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // #210: the talk with the agent that plays for this person (seat_agent.py on this machine; its key never comes here)
 let agentShown = "";
 async function agentPicture(name, into) {
-  const r = await fetch("/api/v1/agent/picture/" + name, { cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + token() } });
+  let r; try { r = await ask("agent/picture/" + name); } catch (_) { return; }
   if (!r.ok) return;
   const img = el("img"); img.alt = "the player's screen"; img.width = 320; img.src = URL.createObjectURL(await r.blob());
   img.addEventListener("load", () => URL.revokeObjectURL(img.src)); into.append(img);
@@ -239,3 +241,7 @@ async function toAgent(text) { const r = await api("POST", "agent", { text }); i
 $("agentform").addEventListener("submit", async (e) => { e.preventDefault(); const t = $("agenttext").value.trim(); if (t && await toAgent(t)) $("agenttext").value = ""; });
 $("agentphoto").addEventListener("click", () => toAgent("/photo"));
 setInterval(pollAgent, 1500); pollAgent();
+window.addEventListener("hashchange", () => {   // the new link pasted into this same tab: the page is not loaded again
+  if (!/^#t=[A-Za-z0-9_-]{20,}$/.test(location.hash)) return;
+  token(); deadLink = false; banner(""); poll(); pollAgent();
+});
