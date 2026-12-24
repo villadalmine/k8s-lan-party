@@ -107,8 +107,8 @@ class StartTest(unittest.TestCase):
         for d in ("bin", "etc", "nebula", "agent", "logs", "bundle", "systemd", "proc/self/ns"):
             (self.tmp / d).mkdir(parents=True)
         (self.tmp / "proc/self/ns/pid").symlink_to("pid:[1]")
-        stubs = {"id": "echo ${STUB_UID:-0}", "ping": 'exit "${STUB_PING:-0}"', "ip": 'echo "ip $*" >>"$T/calls"', "sleep": "exit 0", "nebula": 'echo "nebula $*" >>"$T/calls"; echo "$STUB_NEBULA_SAYS"',
-                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True 2999-01-01T00:00:00Z}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"', "sync": 'echo sync >>"$T/calls"'}
+        stubs = {"id": "echo ${STUB_UID:-0}", "ping": 'exit "${STUB_PING:-0}"', "ip": 'echo "ip $*" >>"$T/calls"', "sleep": "exec /bin/sleep 0.01", "nebula": 'echo "nebula $*" >>"$T/calls"; echo "$STUB_NEBULA_SAYS"',
+                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True 2999-01-01T00:00:00Z}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"; [ "$1" != is-enabled ] || exit "${STUB_ENABLED:-0}"', "sync": 'echo sync >>"$T/calls"'}
         for name, body in stubs.items():
             (self.tmp / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
             (self.tmp / "bin" / name).chmod(0o755)
@@ -121,9 +121,12 @@ class StartTest(unittest.TestCase):
     def bundle(self, where, extra):
         (self.tmp / where / "join.env").write_text("K3S_URL=https://10.77.0.2:6443\nNODE_NAME=ana\nNODE_IP=10.77.0.9\nTRUST=friends\nLH_NEB=10.77.0.1\nTAINT=no\nCNI=cilium\n" + extra)
 
-    def alive(self, cmdline, ns="1"):
-        """A real process, shown in the test's /proc under that command line and PID namespace."""
-        p = subprocess.Popen(["sleep", "300"])
+    def alive(self, cmdline, ns="1", deaf=False):
+        """A real process, shown in the test's /proc under that command line and PID namespace; deaf: it ignores SIGTERM."""
+        p = subprocess.Popen([SH, "-c", "trap '' TERM; echo; exec sleep 300"] if deaf else ["sleep", "300"], stdout=subprocess.PIPE if deaf else None)
+        if deaf:
+            p.stdout.readline()
+            self.addCleanup(p.stdout.close)
         self.addCleanup(lambda: (p.kill(), p.wait()))
         d = self.tmp / "proc" / str(p.pid)
         (d / "ns").mkdir(parents=True)
@@ -208,7 +211,7 @@ class StartTest(unittest.TestCase):
 
     @unittest.skipUnless(Path("/dev/net/tun").is_char_device(), "needs /dev/net/tun")
     def test_a_new_join_ends_the_earlier_one(self):
-        old = [self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml"), self.alive("k3s agent --server x")]
+        old = [self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml", deaf=True), self.alive("k3s agent --server x")]
         house = self.alive("/opt/nebula/nebula -config /etc/house/config.yml")
         threading.Thread(target=lambda: [(p.wait(), shutil.rmtree(self.tmp / "proc" / str(p.pid))) for p in reversed(old)], daemon=True).start()
         (self.tmp / "unit").write_text("asked for at the earlier join")
@@ -221,6 +224,22 @@ class StartTest(unittest.TestCase):
         self.assertIn("--token K10bb::id.secret", calls)
         self.assertLess(calls.index("disable --now"), calls.index("nebula -config"))
         self.assertIn("systemctl enable", calls)
+        self.assertTrue((self.tmp / "etc" / "join.env").exists())
+        # its owner has ended the start at boot since: this join does not bring it back. And one that fails leaves no half of the earlier
+        rc, out, calls = self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join", STUB_ENABLED="1", STUB_PING="1")
+        self.assertEqual(rc, 5, out)
+        self.assertNotRegex(calls, "systemctl (enable|disable)")
+        self.assertFalse((self.tmp / "etc" / "join.env").exists())
+        rc, out, calls = self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join", STUB_ENABLED="1")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("systemctl enable", calls)
+
+    def test_a_nebula_that_ran_past_the_end_of_the_lease_says_so(self):
+        old = self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml")
+        threading.Thread(target=old.wait, daemon=True).start()
+        rc, out, _ = self.start(STUB_PING="1", STUB_NEBULA_SAYS="nebula certificate for this host is expired")
+        self.assertEqual(rc, 5, out)
+        self.assertIn("lease has ended", out)
 
     def test_at_boot_is_a_unit_only_when_asked(self):
         rc, out, calls = self.start("--at-boot")

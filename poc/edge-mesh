@@ -42,10 +42,11 @@ our_nebula="/opt/nebula/nebula -config /etc/nebula/config.yml"; our_loop="sh -c 
 pids() { # those of the programs that begin like this, and not a container's, which a host sees in /proc too. From /proc: the k3s image has no pgrep
   for p in "$proc"/[0-9]*; do case "$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)" in "$1"*)
     [ "$(readlink "$p/ns/pid")" != "$(readlink "$proc/self/ns/pid")" ] || echo "${p##*/}" ;; esac; done; }
-stop_all() { # <beginning>...: ends those programs, in this order, and waits for each
-  for what in "$@"; do i=0; while [ $i -lt 10 ]; do
-    ended=""; for p in $(pids "$what"); do kill "$p" 2>/dev/null && ended=no; done
-    [ -n "$ended" ] || break; i=$((i+1)); sleep 1; done; done; }
+stop_all() { # <beginning>...: ends those programs, in this order, and waits for each: asked for 10 s, then killed. 1: one is still there
+  for what in "$@"; do i=0; sig=TERM; while :; do
+    left=""; for p in $(pids "$what"); do if kill -$sig "$p" 2>/dev/null; then left="$p"; fi; done
+    [ -n "$left" ] || break
+    i=$((i+1)); [ $i -lt 10 ] || sig=KILL; [ $i -lt 15 ] || { echo "process $left ($what) does not end" >&2; return 1; }; sleep 1; done; done; }
 nebula_up() { nohup "${EDGE_MESH_NEBULA_BIN:-/opt/nebula/nebula}" -config /etc/nebula/config.yml >"$logs/nebula.log" 2>&1 & }
 to_lighthouse() { i=0; until ping -c1 -W1 "$LH_NEB" >/dev/null 2>&1; do i=$((i+1)); [ $i -le "$1" ] || return 1; sleep 1; done; }   # $1 seconds
 mss() { # host TCP over the Cilium WireGuard: keep the MSS under the WireGuard device MTU (docs/TROUBLESHOOTING.md, "mutual auth stalls")
@@ -109,8 +110,9 @@ case "$cmd" in
     # a renewal keeps the key, so the key says whether this bundle is the one that joined
     [ -z "$named" ] || cmp -s "$named/host.key" "$nebula/host.key" || { echo "edge-mesh start: this machine did not join with the bundle $named" >&2; exit 2; }
     . "$from"; K3S_CA="${K3S_CA:-${K3S_TOKEN%%::*}}"
-    if [ -n "$(pids "$our_nebula")" ]; then echo "Nebula is running already"; else nebula_up; fi
-    to_lighthouse 30 || {
+    if [ -n "$(pids "$our_nebula")" ]; then echo "Nebula is running already"; old=1; else nebula_up; old=""; fi
+    # Nebula says that its certificate has ended only when it loads it: one that ran past that end must start again to say so
+    to_lighthouse 30 || { [ -n "$old" ] && echo "Nebula does not reach the lighthouse: starting it again" && stop_all "$our_nebula" && { nebula_up; to_lighthouse 15; }; } || {
       if grep -q "certificate for this host is expired" "$logs/nebula.log" 2>/dev/null; then
         # Nebula says the same of a certificate that is not valid yet: a machine without a clock battery, before NTP. Then "now" is before this file was written
         : >"$etc/now"; [ "$nebula/host.crt" -nt "$etc/now" ] && { echo "edge-mesh start: this machine's clock is behind ($(date)): when it is right, run this again" >&2; exit 4; }
@@ -146,8 +148,10 @@ case "$cmd" in
     [ "$(id -u)" = 0 ] || { echo "refusing to join: run as root (sudo edge-mesh join ...): Nebula and k3s need to create a network device and mounts"; exit 6; }
     [ -c /dev/net/tun ] || { echo "refusing to join: no /dev/net/tun (needs a privileged Linux: VM, privileged Docker or WSL2)"; exit 4; }
     # an earlier join of this machine, still running or started at boot: it holds nebula1 and the port with the old certificate
-    if [ -f "$unit" ]; then boot=1; systemctl disable --now --quiet edge-mesh.service || true; fi   # its owner asked for the boot already
-    stop_all "$our_loop" "k3s agent" "$our_nebula"
+    if [ -f "$unit" ] && systemctl is-enabled --quiet edge-mesh.service 2>/dev/null; then   # its owner asked for the boot, and did not end it since
+      boot=1; echo "the start at boot is off until this join succeeds"; systemctl disable --now --quiet edge-mesh.service || true; fi
+    stop_all "$our_loop" "k3s agent" "$our_nebula" || { echo "refusing to join: what an earlier join started is still running" >&2; exit 4; }
+    rm -f "$etc/join.env"   # the earlier join's: with the new certificate it would be half of each, if this join fails
     mkdir -p "$nebula"; cp "$bundle/ca.crt" "$bundle/host.crt" "$bundle/host.key" "$bundle/config.yml" "$nebula/"
     nebula_up
     to_lighthouse 30 || { echo "nebula: cannot reach the lighthouse. UDP 4242 to it must be allowed (corporate firewall?); the relay does not help here, it is reached over the same UDP port"; exit 5; }
@@ -158,7 +162,7 @@ case "$cmd" in
     agent_up "$K3S_TOKEN"
     # no supervisor left looping behind a failed join. By PID from /proc: the k3s image has no pkill (with `set -e` the missing command ended the
     # join with exit 127 and no message, found 2026-10-28)
-    giveup() { kill "$sup" 2>/dev/null || true; stop_all "$our_loop" "k3s agent"
+    giveup() { kill "$sup" 2>/dev/null || true; stop_all "$our_loop" "k3s agent" || true
       echo "$1"; exit 7; }
     # the agent registers within seconds; a rejected token (burned by the host once a node registered with it, or expired: it lives 8 minutes at most) is only visible in its log, so look for it
     i=0; until [ -f "$agent/client-kubelet.crt" ]; do
