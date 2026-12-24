@@ -209,7 +209,7 @@ class PlayerTest(unittest.TestCase):
 const fs = require("fs"), els = {}; let asked = 0, timers = 0, answer = [200, { running: false, talk: [] }];
 const mk = () => ({ children: [], append() {}, appendChild() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] });
 global.document = { getElementById: (i) => els[i] ||= mk(), addEventListener() {}, createElement: mk, querySelector: () => null };
-let reloads = 0; global.location = { hash: "", pathname: "/", reload() { reloads++; } }; let kept = "t"; global.sessionStorage = { getItem: () => kept, setItem: (k, v) => { kept = v; } }; const on = {}; global.window = { addEventListener: (k, f) => on[k] = f }; global.history = { replaceState() { location.hash = ""; } };
+let reloads = 0; global.location = { hash: "", pathname: "/", reload() { reloads++; } }; let kept = "t"; global.sessionStorage = { getItem: () => kept, setItem: (k, v) => { kept = v; } }; const on = {}; global.window = { addEventListener: (k, f) => on[k] = f }; global.history = { replaceState(a, b, url) { location.hash = (/#.*/.exec(url) || [""])[0]; } };
 global.setInterval = () => 0; global.setTimeout = () => { timers++; return 0; }; global.clearTimeout = () => {};
 global.fetch = async () => { asked++; const [s, d] = answer; const r = { status: s, ok: s < 300, json: async () => d, clone: () => r }; return r; };
 const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { nebula: {}, k3s: {} } };
@@ -222,10 +222,12 @@ const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { 
   const real = global.fetch; global.fetch = async () => { throw new Error("refused"); }; await X.poll(); out.cut = say(); global.fetch = real; await X.pollAgent(); out.again = say();
   answer = [429, { error: "locked", message: "wait 10 minutes" }]; timers = 0; await X.poll(); out.locked = [say(), timers]; answer = [200, T]; await X.pollAgent(); out.unlocked = say();
   answer = [401, { error: "token", message: "wrong or expired console token" }]; timers = 0; await X.poll(); out.dead = say(); out.timers = timers;
+  const slow = { status: 504, ok: false, json: async () => ({ error: "x", message: "no answer in 15 s" }) }; let end; X.revive(); global.fetch = () => new Promise((r) => { end = r; });
+  const before = X.poll(); global.fetch = real; await X.sendKeys("bob", ["ArrowUp"], []); end(slow); await before; out.covered = say();
   X.revive(); await X.sendKeys("bob", ["ArrowUp"], []); out.key = say();
   asked = 0; await X.pollAgent(); await X.sendKeys("bob", ["ArrowUp"], []); await X.api("GET", "games"); out.asked = asked;
   const link = "#t=" + "n".repeat(24); location.hash = link; X.revive(); X.ask("status").catch(() => {});   // a request takes the hash first
-  on.hashchange({ newURL: "http://127.0.0.1:1/" + link }); on.hashchange({ newURL: "http://127.0.0.1:1/#other" }); out.again_from = [reloads, kept, location.hash];
+  on.hashchange({ newURL: "http://127.0.0.1:1/" + link }); on.hashchange({ newURL: "http://127.0.0.1:1/#other" }); out.again_from = [reloads, location.hash === link];
   console.log(JSON.stringify(out));
 })();"""
         r = subprocess.run(["node", "-e", run, str(js)], capture_output=True, text=True, timeout=60)
@@ -236,7 +238,8 @@ const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { 
         self.assertIn("did not answer", got["cut"])
         self.assertEqual((got["again"], got["locked"], got["unlocked"]), ("", ["wait 10 minutes", 1], ""), "a lock ends by itself: the tab waits for it")
         self.assertIn("link has ended", got["key"], "a key's answer is enough to know it")
-        self.assertEqual(got["again_from"], [1, "n" * 24, ""], "the new link pasted into the same tab loads the page again")
+        self.assertEqual(got["again_from"], [1, True], "the new link pasted into the same tab loads the page again, with the link in the address")
+        self.assertIn("link has ended", got["covered"], "a slow answer from before does not cover it")
 
     def test_120_the_house_is_accepted_with_a_nickname_and_played_under_it(self):
         """#120: the house match is broadcast: the player accepts it with a nickname of their own and plays under it, never their name."""

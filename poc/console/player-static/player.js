@@ -23,7 +23,7 @@ async function ask(path, method = "GET", body) {   // every request of the page:
   const r = await fetch("/api/v1/" + path, opts);
   if (r.status === 401) {
     const d = await r.clone().json().catch(() => null);
-    if (d && d.error === "token") { deadLink = true; banner(DEAD); }
+    if (d && d.error === "token") { deadLink = true; banner(); }
   }
   return r;
 }
@@ -31,12 +31,12 @@ async function api(method, path, body) {
   if (deadLink) { banner(DEAD); return { status: 401, data: { error: "token", message: DEAD } }; }
   const r = await ask(path, method, body);
   let data; try { data = await r.json(); } catch (_) { data = { message: "the player console returned no JSON" }; }
-  if (data && data.error === "token") { if (deadLink) banner(DEAD); }
-  else if (r.status === 401 || r.status === 403 || (data && data.error === "locked") || r.status >= 500) { banner(data.message || "the API refused the request"); lost = true; }
+  if (r.status === 401 || r.status === 403 || (data && data.error === "locked") || r.status >= 500) { banner(data.message || "the API refused the request"); lost = true; }
   else if (r.ok && lost) banner("");
   return { status: r.status, data };
 }
-function banner(text) { lost = false; $("banner").textContent = text; $("banner").hidden = !text; }
+function banner(text) { lost = false; if (deadLink) text = DEAD;   // nothing covers it: this tab asks no more
+  $("banner").textContent = text; $("banner").hidden = !text; }
 function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = String(text); if (cls) e.className = cls; return e; }
 function table(rows) {
   if (!Array.isArray(rows) || !rows.length) return el("p", "nothing here", "muted");
@@ -116,7 +116,7 @@ function watching(peer, card) {
     if (view !== "games" || !card.isConnected) return;
     try {
       const r = await ask(`watch/${encodeURIComponent(peer)}/frame`);
-      if (r.status === 401 || r.status === 403) { if (!deadLink) banner("player console access expired or was refused"); return; }
+      if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
       if (r.status === 404) { stopImage(card); return; }
       if (r.ok) {
         const next = URL.createObjectURL(await r.blob());
@@ -164,7 +164,7 @@ function playing(peer, card) {   // the game in the tab: frames from your own po
     const shown = document.querySelector(".screen img"), said = document.querySelector(".screen p");
     try {
       const r = await ask(`play/${encodeURIComponent(peer)}/frame`);
-      if (r.status === 401 || r.status === 403) { if (!deadLink) banner("player console access expired or was refused"); return; }
+      if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
       if (r.ok && shown) {
         const next = URL.createObjectURL(await r.blob());
         if (playUrl) URL.revokeObjectURL(playUrl);
@@ -242,11 +242,11 @@ async function pollAgent() {
   $("agenttalk").replaceChildren(...r.data.talk.slice(-20).map((m) => {
     const p = el("p", `${m.who === "you" ? "You" : "Agent"}: ${m.text}`); if (m.picture) agentPicture(m.picture, p); return p; }));
 }
-async function toAgent(text) { const r = await api("POST", "agent", { text }); if (!deadLink) banner(r.status === 202 ? "" : r.data.message || "not sent"); pollAgent(); return r.status === 202; }
+async function toAgent(text) { const r = await api("POST", "agent", { text }); banner(r.status === 202 ? "" : r.data.message || "not sent"); pollAgent(); return r.status === 202; }
 $("agentform").addEventListener("submit", async (e) => { e.preventDefault(); const t = $("agenttext").value.trim(); if (t && await toAgent(t)) $("agenttext").value = ""; });
 $("agentphoto").addEventListener("click", () => toAgent("/photo"));
 setInterval(pollAgent, 1500); pollAgent();
 window.addEventListener("hashchange", (e) => {   // the new link pasted into this same tab: begin again, with nothing of the old link in flight
-  if (!/#t=[A-Za-z0-9_-]{20,}$/.test(e.newURL)) return;   // from the event: a request may have taken it from the address already
-  token(); location.reload();
+  if (!/#t=[A-Za-z0-9_-]{20,}$/.test(e.newURL)) return;   // from the event, and back into the address: a request may have taken it already
+  history.replaceState(null, "", e.newURL); location.reload();
 });
