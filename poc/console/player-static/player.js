@@ -18,15 +18,20 @@ function token() {
 const DEAD = "This tab's link has ended, and it has stopped asking. Open the console's new link, here or in another tab (edge-mesh console url).";
 async function ask(path, method = "GET", body) {   // every request of the page: with a dead link none leaves it, or it would lock the new one out
   if (deadLink) throw new Error(DEAD);
-  const opts = { method, cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + token() } };
+  const used = token(), opts = { method, cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + used } };
   if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-  return fetch("/api/v1/" + path, opts);
+  const r = await fetch("/api/v1/" + path, opts);
+  if (r.status === 401 && used === token()) {   // not a late answer to the link before this one
+    const d = await r.clone().json().catch(() => null);
+    if (d && d.error === "token" && used === token()) { deadLink = true; banner(DEAD); }
+  }
+  return r;
 }
 async function api(method, path, body) {
   if (deadLink) { banner(DEAD); return { status: 401, data: { error: "token", message: DEAD } }; }
   const r = await ask(path, method, body);
   let data; try { data = await r.json(); } catch (_) { data = { message: "the player console returned no JSON" }; }
-  if (data && data.error === "token") { deadLink = true; banner(DEAD); }
+  if (data && data.error === "token") { if (deadLink) banner(DEAD); }
   else if (r.status === 401 || r.status === 403 || (data && data.error === "locked") || r.status >= 500) { banner(data.message || "the API refused the request"); lost = true; }
   else if (r.ok && lost) banner("");
   return { status: r.status, data };
@@ -111,7 +116,7 @@ function watching(peer, card) {
     if (view !== "games" || !card.isConnected) return;
     try {
       const r = await ask(`watch/${encodeURIComponent(peer)}/frame`);
-      if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
+      if (r.status === 401 || r.status === 403) { if (!deadLink) banner("player console access expired or was refused"); return; }
       if (r.status === 404) { stopImage(card); return; }
       if (r.ok) {
         const next = URL.createObjectURL(await r.blob());
@@ -159,7 +164,7 @@ function playing(peer, card) {   // the game in the tab: frames from your own po
     const shown = document.querySelector(".screen img"), said = document.querySelector(".screen p");
     try {
       const r = await ask(`play/${encodeURIComponent(peer)}/frame`);
-      if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
+      if (r.status === 401 || r.status === 403) { if (!deadLink) banner("player console access expired or was refused"); return; }
       if (r.ok && shown) {
         const next = URL.createObjectURL(await r.blob());
         if (playUrl) URL.revokeObjectURL(playUrl);
@@ -243,5 +248,5 @@ $("agentphoto").addEventListener("click", () => toAgent("/photo"));
 setInterval(pollAgent, 1500); pollAgent();
 window.addEventListener("hashchange", () => {   // the new link pasted into this same tab: the page is not loaded again
   if (!/^#t=[A-Za-z0-9_-]{20,}$/.test(location.hash)) return;
-  token(); deadLink = false; banner(""); poll(); pollAgent();
+  token(); deadLink = false; banner(""); stopPlaying(); poll(); pollAgent();   // stopPlaying: the view is drawn again, and its picture with it
 });
