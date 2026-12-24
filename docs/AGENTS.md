@@ -78,7 +78,7 @@ claude mcp add doom-2 -- python3 /path/to/k8s-lan-party/poc/seat_mcp.py --exec "
 | `picture` | its screen now, or at one of its last kills |
 
 Tried so far: Claude Code, opencode with an OpenRouter key, Hermes Agent 0.16 with an OpenRouter key, and `seat_agent.py`, the agent of this page. Gemini's
-CLI and Antigravity have not been tried. Hermes reads its MCP servers from `~/.hermes/config.yaml`; with only this one enabled it has no other tool:
+CLI and Antigravity have not been tried. Hermes also played in a friend's game across a cluster, on 2026-12-24 (What's new, v0.20.0-poc). Hermes reads its MCP servers from `~/.hermes/config.yaml`; with only this one enabled it has no other tool:
 
 ```yaml
 mcp_servers:

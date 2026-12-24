@@ -1,0 +1,23 @@
+0.000	note	the host, meanwhile: the agent's player is one more pod of petersen's, on her machine and inside her quota
+0.000	cmd	kubectl get pods -n play-petersen -o custom-columns=NAME:.metadata.name,STATUS:.status.phase,NODE:.spec.nodeName
+0.647	out	NAME          STATUS    NODE
+0.647	out	doom-agent    Running   petersen
+0.647	out	doom-client   Running   petersen
+0.647	out	doom-probe    Running   petersen
+0.647	cmd	kubectl get resourcequota -n play-petersen -o custom-columns=CPU:.status.used.limits\.cpu,OF:.status.hard.limits\.cpu,MEMORY:.status.used.limits\.memory,OF_:.status.hard.limits\.memory
+1.056	out	CPU   OF    MEMORY   OF_
+1.056	out	1     1     896Mi    1Gi
+4.056	note	carmack's machine asks for petersen's seat with his own credential
+4.056	cmd	carmack$ edge-mesh kubectl exec -n play-petersen doom-agent -- cat /tmp/seat.json
+4.439	out	Error from server (Forbidden): pods "doom-agent" is forbidden: User "system:serviceaccount:play-carmack:user" cannot get resource "pods" in API group "" in the namespace "play-petersen"
+4.439	out	edge-mesh: forbidden (403): you may only work in your namespace play-carmack
+100.748	note	after the agent's last answer: the game's server is the witness
+100.748	cmd	kubectl exec -n play-romero doom-server -- grep -w petersen /tmp/server.log | tail -8
+101.329	out	[13:55:33] petersen disconnected. (SPECTATOR)
+101.329	out	[13:55:37] petersen has connected.
+101.329	out	[13:56:44] petersen timed out. (SPECTATOR)
+101.329	out	[13:59:39] petersen has connected.
+101.329	out	[13:59:42] petersen joined the game.
+101.329	out	[14:00:27] petersen was mowed down by romero's chaingun.
+101.329	out	[14:00:37] romero chewed on petersen's boomstick.
+101.329	out	[14:01:01] petersen chewed on romero's boomstick.

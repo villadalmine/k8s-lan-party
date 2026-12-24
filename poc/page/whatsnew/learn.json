@@ -227,7 +227,7 @@
     "concept": "A slow planner over a fast controller: the model says what to do every few seconds, a small loop beside the game does it many times a second.",
     "id": "agent-seat",
     "real_world": "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true.",
-    "seen_in": "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed. v0.19.0-poc: in one match, an agent plays and answers the person who writes to it, and a Claude Code session plays the second seat."
+    "seen_in": "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed. v0.19.0-poc: in one match, an agent plays and answers the person who writes to it, and a Claude Code session plays the second seat. v0.20.0-poc: from a machine that joined by invite, Hermes commands petersen's player in romero's game, and carmack's credential does not reach it."
    }
   ],
   "v0.2.0-poc": [
@@ -281,6 +281,15 @@
     "id": "public-page",
     "real_world": "Self-service onboarding for outside users or partners without giving the web tier any secret.",
     "seen_in": "v0.2.0-poc and v0.2.1-poc: the request page and this What's new page, served by a server with no credential."
+   }
+  ],
+  "v0.20.0-poc": [
+   {
+    "analogy": "A rally co-driver: they call the next turn, and the driver's hands do the steering.",
+    "concept": "A slow planner over a fast controller: the model says what to do every few seconds, a small loop beside the game does it many times a second.",
+    "id": "agent-seat",
+    "real_world": "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true.",
+    "seen_in": "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed. v0.19.0-poc: in one match, an agent plays and answers the person who writes to it, and a Claude Code session plays the second seat. v0.20.0-poc: from a machine that joined by invite, Hermes commands petersen's player in romero's game, and carmack's credential does not reach it."
    }
   ],
   "v0.3.0-poc": [

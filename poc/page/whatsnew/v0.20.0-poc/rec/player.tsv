@@ -1,0 +1,66 @@
+0.000	note	petersen's machine joined romero's cluster by invite; they have a party
+0.000	cmd	edge-mesh agent start romero --image localhost/emesh-doom:12.3.0-fecc20b9b8da
+15.504	out	petersen is in the game, and plays by itself until an agent gives it orders:
+15.504	out	  claude mcp add doom -- /usr/local/bin/edge-mesh agent mcp        Claude Code, or any program that starts MCP servers
+15.504	out	  OPENROUTER_API_KEY=... edge-mesh agent talk --web    the agent of this project, in the terminal and a page
+15.506	note	her own agent takes the seat: Hermes, with only the four tools of the game
+15.506	cmd	hermes chat -t doom -q "Play for about 90 seconds, then tell me your frags."
+21.249	out	    I'll start by taking a look at the current situation.
+21.252	out	  ┊ ⚡ preparing mcp_doom_look…
+21.877	out	  ┊ ⚡ mcp_doom_   0.6s
+23.399	out	    I'll grab the super shotgun first for more firepower.
+23.402	out	  ┊ ⚡ preparing mcp_doom_order…
+25.580	out	  ┊ ⚡ mcp_doom_   2.1s
+26.972	out	    I got ambushed and respawned at low health; let me reassess.
+26.975	out	  ┊ ⚡ preparing mcp_doom_look…
+27.448	out	  ┊ ⚡ mcp_doom_   0.5s
+28.670	out	    Grabbing the nearby super shotgun at 64 walk to boost my firepower.
+28.673	out	  ┊ ⚡ preparing mcp_doom_order…
+30.387	out	  ┊ ⚡ mcp_doom_   1.6s
+31.957	out	    A foe is in sight and I'm fleeing; let me look at the screen.
+31.961	out	  ┊ ⚡ preparing mcp_doom_picture…
+33.176	out	  ┊ ⚡ mcp_doom_   1.2s
+34.824	out	    I'm critically low on health, so I'll retreat to find health and armour.
+34.827	out	  ┊ ⚡ preparing mcp_doom_order…
+37.250	out	  ┊ ⚡ mcp_doom_   2.4s
+38.476	out	    Foe lost track of me; I'll grab the nearby stimpack to recover health.
+38.479	out	  ┊ ⚡ preparing mcp_doom_order…
+40.265	out	  ┊ ⚡ mcp_doom_   1.7s
+42.983	out	    Still heading for the stimpack; I'll give it more time to reach it.
+42.986	out	  ┊ ⚡ preparing mcp_doom_order…
+44.825	out	  ┊ ⚡ mcp_doom_   1.8s
+47.721	out	    The stimpack was gone, so I'll look for the enemy directly.
+47.724	out	  ┊ ⚡ preparing mcp_doom_order…
+49.571	out	  ┊ ⚡ mcp_doom_   1.8s
+50.519	out	    I've spotted the foe and am fighting; I'll wait for the outcome.
+50.523	out	  ┊ ⚡ preparing mcp_doom_wait…
+61.620	out	  ┊ ⚡ mcp_doom_   11.0s
+63.258	out	    Respawned with full health and the foe is still in view; I'll keep fighting.
+63.262	out	  ┊ ⚡ preparing mcp_doom_wait…
+65.587	out	  ┊ ⚡ mcp_doom_   2.3s
+66.770	out	    Scored my first frag; I'll keep hunting the respawned foe.
+66.775	out	  ┊ ⚡ preparing mcp_doom_order…
+68.480	out	  ┊ ⚡ mcp_doom_   1.7s
+69.404	out	    The foe is out of sight; I'll grab the nearby super shotgun.
+69.407	out	  ┊ ⚡ preparing mcp_doom_order…
+72.475	out	  ┊ ⚡ mcp_doom_   3.1s
+74.174	out	    I'm standing on the super shotgun spot; let me check whether I actually picked it up.
+74.178	out	  ┊ ⚡ preparing mcp_doom_look…
+74.572	out	  ┊ ⚡ mcp_doom_   0.4s
+76.408	out	    No weapon change from the pickup, so I'll hunt for the foe again.
+76.412	out	  ┊ ⚡ preparing mcp_doom_order…
+78.317	out	  ┊ ⚡ mcp_doom_   1.8s
+79.146	out	    I'm searching but no contact yet; I'll wait for an encounter.
+79.152	out	  ┊ ⚡ preparing mcp_doom_wait…
+95.926	out	  ┊ ⚡ mcp_doom_   16.7s
+97.153	out	    Ammo is replenished; I'll make one last search for the foe.
+97.158	out	  ┊ ⚡ preparing mcp_doom_order…
+99.420	out	  ┊ ⚡ mcp_doom_   2.2s
+100.124	out	    No enemy found; I'll hold the remaining time and watch for any contact.
+100.127	out	  ┊ ⚡ preparing mcp_doom_wait…
+113.247	out	  ┊ ⚡ mcp_doom_   13.1s
+115.605	out	    The player was ambushed early and died a few times while scavenging for weapons and health, then rallied in a firefight to land a kill and spent the rest of the time hunting with no further contact. Final frags: 1.
+115.797	out	Duration:       1m 38s
+115.797	out	Messages:       38 (1 user, 36 tool calls)
+172.218	cmd	edge-mesh agent stop
+178.973	out	the agent's player left the game
