@@ -33,6 +33,7 @@ SECRETS = [
     ("k3s-token", re.compile(r"K10[0-9a-f]{8,}(::[\w.:-]+)?"), "<k3s-token>"),
     ("jwt", re.compile(r"eyJ[\w-]{8,}(\.[\w-]*){0,2}"), "<jwt>"),
     ("bearer", re.compile(r"(?i)(bearer|token[=:])\s*[\w.~+/=-]{8,}"), r"\1 <token>"),
+    ("link-token", re.compile(r"((?:127\.0\.0\.1|localhost)(?::\d+)?/#)[\w-]{8,}"), r"\1<token>"),   # a local page's link carries its key (seat_web.py)
     ("claim-code", re.compile(r"\b(?!X{5}-X{5})[A-Z2-7]{5}(-[A-Z2-7]{1,5}){3,}\b"), "<claim-code>"),   # XXXXX-XXXXX-...: already masked
     ("uuid", re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"), "<uuid>"),
     ("fingerprint", re.compile(r"\b[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){7,}\b"), "<fingerprint>"),
