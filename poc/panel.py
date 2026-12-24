@@ -178,7 +178,8 @@ def snapshot(r: Reader) -> dict:
         ns = lambda p: p.get("metadata", {}).get("namespace", "")  # noqa: E731
         f["pods_running"] = len(ps)
         f["player_pods_running"] = sum(1 for p in ps if ns(p).startswith("play-"))
-        f["games_running"] = sum(1 for p in ps if p.get("metadata", {}).get("name") == "doom-server" and (ns(p).startswith("play-") or ns(p) == "house"))
+        f["games_running"] = sum(1 for p in ps if p.get("metadata", {}).get("name") == "doom-server" and (ns(p).startswith("play-") or ns(p) == "house")
+                                 or ns(p) == "house" and (p["metadata"].get("labels") or {}).get("agones.dev/role") == "gameserver")
     namespaces = r.json("get", "namespaces", "-o", "json")
     if namespaces is not None:
         nss = namespaces.get("items", [])

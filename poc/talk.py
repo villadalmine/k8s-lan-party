@@ -385,7 +385,7 @@ def run(a, cfg: dict, choice: dict) -> int:
         while not stop.is_set():
             match = Match(cfg["robots"])
             try:
-                p = subprocess.Popen([a.kc, "logs", "-f", "--since=1s", "-n", "house", "doom-server"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
+                p = subprocess.Popen([a.kc, "logs", "-f", "--since=1s", "-n", "house", "service/doom"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
                 logs[:] = [p]
                 for ln in p.stdout:
                     t.hear(match.read(ln, time.monotonic()))

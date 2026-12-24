@@ -330,7 +330,8 @@ encryption, namespaces, parties, admission), each next to its idea: [PANEL.md](P
    older image): the pods never pull, so first build the tarball (`poc/doom/build.sh` prints its path last), copy it to the house's node
    and import it there (`sudo k3s ctr -n k8s.io images import <tarball>`, as poc-doom does), then `mesh host house stop && mesh host house
    start`. Players in the house reconnect. A server of an older image may hold only 4 clients (#120: two robots and their spectators fill
-   it).
+   it). With the match under Agones ([AGONES.md](AGONES.md), an option of the host's) `house start` alone is enough: the new version waits
+   until nobody plays.
 4. The player console: the house match section (Join, Leave) and the house's game card with Play.
 5. `make poc-live` on Incus: a page server, the host, the house with robots, the streamer; a visitor sees changing frames; panic makes it
    offline; a visitor joins, accepts the house and plays (LV05, LV08 on the lab).

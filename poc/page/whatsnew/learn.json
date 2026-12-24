@@ -15,6 +15,11 @@
    "concept": "A slow planner over a fast controller: the model says what to do every few seconds, a small loop beside the game does it many times a second.",
    "real_world": "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true."
   },
+  "agones-match": {
+   "analogy": "A bowling alley: a lane is always kept ready, and nobody is sent off theirs because the shoes were renewed.",
+   "concept": "A custom resource and its controller: Kubernetes learns what a match is (free, somebody plays, over), and a loop keeps one always there.",
+   "real_world": "Studios run their game servers this way; databases, certificates and backups are run by operators built on the same idea."
+  },
   "cilium-guard": {
    "analogy": "A player's badge opens his own seat; it cannot rewrite the seating chart.",
    "concept": "Least privilege for a node's own credentials: a node agent's token must not be able to forge another node's identity.",

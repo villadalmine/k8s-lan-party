@@ -125,9 +125,13 @@ class Auto:
             raise Unknown() from None
         if not isinstance(items, list):
             raise Unknown()
-        self.team = any(i.get("metadata", {}).get("name") == "doom-server" and "GAME=team" in json.dumps(i.get("spec") or {})
-                        for i in items if isinstance(i, dict))
-        return [i.get("metadata", {}).get("name", "") for i in items if isinstance(i, dict)]
+        def name(i: dict) -> str:   # the match's pod under Agones (#207) has a name of its own each time: it is the server
+            md = i.get("metadata", {})
+            under = (md.get("labels") or {}).get("agones.dev/role") == "gameserver" and not md.get("deletionTimestamp")
+            return "doom-server" if under else md.get("name", "")
+        items = [i for i in items if isinstance(i, dict)]
+        self.team = any(name(i) == "doom-server" and "GAME=team" in json.dumps(i.get("spec") or {}) for i in items)
+        return [name(i) for i in items]
 
     # --- one pass -------------------------------------------------------------------------------------------------------
     def tell(self, what: str) -> None:

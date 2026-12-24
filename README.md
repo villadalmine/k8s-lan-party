@@ -110,7 +110,8 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 13. [docs/ROBOT-BRAINS.md](docs/ROBOT-BRAINS.md): the robots' brains, level by level, how they talk, and the benchmark. [docs/CAPACITY.md](docs/CAPACITY.md): what each
     part of a match costs in CPU and memory.
 14. [docs/AGENTS.md](docs/AGENTS.md): an AI agent plays on your own machine: one command, talk to it, play yourself, seats for other agents.
-15. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
+15. [docs/AGONES.md](docs/AGONES.md): the house's match as a Kubernetes resource: what it gives, what it asks for, how to turn it on and back.
+16. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
 16. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 
 ## Three ways in
