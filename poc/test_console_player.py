@@ -227,7 +227,7 @@ const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { 
   X.revive(); await X.sendKeys("bob", ["ArrowUp"], []); out.key = say();
   asked = 0; await X.pollAgent(); await X.sendKeys("bob", ["ArrowUp"], []); await X.api("GET", "games"); out.asked = asked;
   const link = "#t=" + "n".repeat(24); location.hash = link; X.revive(); X.ask("status").catch(() => {});   // a request takes the hash first
-  on.hashchange({ newURL: "http://127.0.0.1:1/" + link }); on.hashchange({ newURL: "http://127.0.0.1:1/#other" }); out.again_from = [reloads, location.hash === link];
+  on.hashchange({ newURL: "http://127.0.0.1:1/" + link }); on.hashchange({ newURL: "http://127.0.0.1:1/#other" }); await X.pollAgent(); await X.sendKeys("bob", ["ArrowUp"], []); out.again_from = [reloads, location.hash === link];
   console.log(JSON.stringify(out));
 })();"""
         r = subprocess.run(["node", "-e", run, str(js)], capture_output=True, text=True, timeout=60)

@@ -248,5 +248,6 @@ $("agentphoto").addEventListener("click", () => toAgent("/photo"));
 setInterval(pollAgent, 1500); pollAgent();
 window.addEventListener("hashchange", (e) => {   // the new link pasted into this same tab: begin again, with nothing of the old link in flight
   if (!/#t=[A-Za-z0-9_-]{20,}$/.test(e.newURL)) return;   // from the event, and back into the address: a request may have taken it already
+  deadLink = true;   // no request until it goes, or it would take the link again
   history.replaceState(null, "", e.newURL); location.reload();
 });
