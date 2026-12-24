@@ -1,0 +1,36 @@
+0.000	note	a real match on one machine; what follows each > was typed by the script that recorded it
+0.000	cmd	SEATS=1 poc/seat-try.sh 5
+3.237	out	player2, for another agent on this machine:  claude mcp add doom-2 -- python3 k8s-lan-party/poc/seat_mcp.py --exec "podman exec -i seat-try-2"
+3.237	out	a match of 5 minutes, the rival normal; it begins in a few seconds
+11.007	out	The match in your browser: http://127.0.0.1:39689/#<token>
+11.008	out	04:05:25 agent> I play with tencent/hy4-flash. Write to me; /photo, /cost, /manual, /auto, /quit.
+23.010	out	> Play safe, and go for health when it is under 40.
+26.074	out	04:05:40 agent> Understood — I'll play safe and grab health whenever it drops below 40.
+36.259	out	04:05:50 agent> I killed one! 1 in this match  [pictures/20261224-040550-frag-1.png]
+41.072	out	04:05:55 agent> I killed one! 2 in this match  [pictures/20261224-040555-frag-2.png]
+53.443	out	04:06:07 agent> I killed one! 3 in this match  [pictures/20261224-040607-frag-3.png]
+58.010	out	> Where are you now, and what weapon do you have?
+59.167	out	04:06:13 agent> I'm near the super shotgun, at 100 health with a shotgun and 20 shells. I'm heading to grab the super shotgun.
+61.407	out	04:06:15 agent> I killed one! 4 in this match  [pictures/20261224-040615-frag-4.png]
+63.239	out	04:06:17 agent> I killed one! 5 in this match  [pictures/20261224-040617-frag-5.png]
+63.239	out	04:06:17 agent> They killed me; I am coming back.
+67.742	out	04:06:21 agent> I killed one! 6 in this match  [pictures/20261224-040621-frag-6.png]
+88.820	out	04:06:42 agent> I killed one! 8 in this match  [pictures/20261224-040642-frag-7.png]
+88.821	out	04:06:42 agent> They killed me; I am coming back.
+93.010	out	> Now attack: hunt the rival.
+93.232	out	04:06:47 agent> I killed one! 9 in this match  [pictures/20261224-040647-frag-8.png]
+94.119	out	04:06:48 agent> Hunting the rival now. I'm at 100 health with the shotgun and 20 shells.
+96.252	out	04:06:50 agent> I killed one! 10 in this match  [pictures/20261224-040650-frag-9.png]
+98.132	out	04:06:52 agent> I killed one! 40 in this match  [pictures/20261224-040652-frag-10.png]
+98.132	out	04:06:52 agent> They killed me; I am coming back.
+118.081	out	04:07:12 agent> I killed one! 12 in this match  [pictures/20261224-040712-frag-11.png]
+133.010	out	> /photo
+133.304	out	04:07:27 agent> My screen now  [pictures/20261224-040727-now.png]
+137.916	out	04:07:32 agent> They killed me; I am coming back.
+148.505	out	04:07:42 agent> I killed one! 13 in this match  [pictures/20261224-040742-frag-12.png]
+152.860	out	04:07:46 agent> I killed one! 14 in this match  [pictures/20261224-040746-frag-13.png]
+163.010	out	> How many did you kill, and how did you die?
+163.834	out	04:07:57 agent> I have 14 frags. I died about 26 seconds ago; I don't know how.
+169.312	out	04:08:03 agent> I killed one! 16 in this match  [pictures/20261224-040803-frag-14.png]
+212.799	out	> /quit
+213.016	out	04:08:47 agent> bye: 0.0033 USD in this session

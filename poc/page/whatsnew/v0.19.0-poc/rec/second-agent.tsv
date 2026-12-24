@@ -1,0 +1,27 @@
+0.000	note	the same match: a Claude Code session commands player2. Its calls are shown as the recording script prints them
+0.000	cmd	claude -p --model haiku --mcp-config doom-2.json "You have a player in a live Doom deathmatch..."
+1.568	out	  ToolSearch {"query": "select:mcp__doom-2__look,mcp__doom-2__order,mcp__doom-2__picture,mcp__doom-2__wait"}
+1.575	out	    [a picture] [a picture] [a picture] [a picture]
+2.538	out	claude> I'm checking the player's status and the map before giving any orders.
+2.559	out	  look {}
+3.112	out	    {"at": 1798103127.8, "health": 100, "armour": 0, "ammo": 20, "weapon": "shotgun", "frags": 0, "dead": false, "doing": "search", "person_plays": false,...
+4.165	out	claude> The player is at full health with a shotgun and no foe in sight. I'll send it for the green armour, the nearest valuable pickup ahead.
+4.381	out	  order {"do": "go", "to": "green-armour-1", "seconds": 20}
+5.684	out	    {"at": 1798103130.2, "health": 100, "armour": 0, "ammo": 40, "weapon": "shotgun", "frags": 0, "dead": false, "doing": "explore", "person_plays": false...
+6.990	out	claude> The player picked up shells on the way and is still moving toward the armour. I'll wait for the walk to finish or for a kill.
+7.077	out	  wait {"seconds": 20}
+10.469	out	    {"at": 1798103135.1, "health": 100, "armour": 100, "ammo": 40, "weapon": "shotgun", "frags": 1, "dead": false, "doing": "fight", "person_plays": false...
+12.562	out	claude> The player reached the armour (now 100%) and scored the first frag. The frag picture came back automatically, so that's the one picture. Next I'll check the status before ordering the player to hunt.
+12.606	out	  look {}
+12.822	out	    {"at": 1798103137.5, "health": 100, "armour": 0, "ammo": 50, "weapon": "pistol or chaingun", "frags": 1, "dead": false, "doing": "search", "person_pla...
+14.582	out	claude> The player died about a second after that frag and respawned with no armour. It's at full health with 1 frag. I'll send it to the super shotgun, which is close, to rearm.
+14.801	out	  order {"do": "go", "to": "super-shotgun-2", "seconds": 15}
+16.004	out	    {"at": 1798103140.7, "health": 100, "armour": 0, "ammo": 20, "weapon": "shotgun", "frags": 1, "dead": false, "doing": "explore", "person_plays": false...
+17.792	out	claude> The player keeps trading kills and deaths, and a self-kill was logged, so I'll let the walk to the super shotgun play out before checking again.
+17.881	out	  wait {"seconds": 20}
+20.258	out	    {"at": 1798103145.0, "health": 100, "armour": 0, "ammo": 20, "weapon": "shotgun", "frags": 2, "dead": false, "doing": "search", "person_plays": false,...
+22.037	out	claude> The player is at 2 frags with 20 shells and no armour. I'll order it to hunt for the foe that's last been seen nearby.
+22.166	out	  order {"do": "hunt", "seconds": 15}
+23.397	out	    {"at": 1798103148.0, "health": 100, "armour": 0, "ammo": 50, "weapon": "pistol or chaingun", "frags": 3, "dead": false, "doing": "explore", "person_pl...
+26.946	out	claude> The player grabbed the green armour, then went for the super shotgun and hunted, scoring 3 frags but dying and respawning twice along the way. It ended at 100 health with no armour and 50 ammo. Frags: **3**. Kill pictures were saved automatically to `~/.local/state/doom-seat/`, and I didn't ask for them myself.
+27.386	note	claude ended with 0
