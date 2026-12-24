@@ -183,7 +183,7 @@ whose owner can see it (golden rule 1). Your pods reach each other and the clust
 
 | Code | Row of the error matrix (DESIGN.md 14.1) | What you see | Fix |
 | :--- | :--- | :--- | :--- |
-| 10 | 6, Nebula is down | `edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached` | `sudo edge-mesh join <bundle-dir> --accept-golden-rule`; not if your certificate was renewed since you joined: see [a machine that was restarted](TROUBLESHOOTING.md#a-machine-that-had-joined-was-restarted-and-its-node-stays-notready) |
+| 10 | 6, Nebula is down | `edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached` | `sudo edge-mesh start`: see [After a reboot](#after-a-reboot) |
 | 11 | 7, another CA (a wrong bundle, or a man in the middle) | kubectl's `x509: ...` and `edge-mesh: the API's certificate is not the one your bundle pins (x509)` | download your bundle again |
 | 12 | 8, the token ended (401) | `edge-mesh: 401 Unauthorized: your access ended with your lease (or the host ended it)` | ask for a new place |
 | 13 | 9, outside your namespace (403) | kubectl's `... cannot <verb> resource ...` and `edge-mesh: forbidden (403): you may only work in your namespace play-<name>` | use your namespace |
@@ -247,6 +247,18 @@ no mouse, no sound). Play runs your own game client as a pod on your machine, in
 
 **Your AI agent plays for you (#211).** `edge-mesh agent start <player> --image <tag>` puts a player of yours in that game with a seat for an agent, and
 `claude mcp add doom -- edge-mesh agent mcp` gives the seat to Claude Code: [AGENTS.md](AGENTS.md#in-a-friends-game).
+
+## After a reboot
+
+Nothing starts the mesh by itself unless you ask for it. After a reboot, run:
+
+```bash
+sudo edge-mesh start              # Nebula and the k3s agent again, with what the join left on this machine; it needs no new invite
+sudo edge-mesh start --at-boot    # the same, and from now on by itself at every boot (systemd); end it with: sudo systemctl disable edge-mesh
+```
+
+`edge-mesh join ... --at-boot` asks for it from the first day. A renewed certificate stays: no file of the bundle is copied. A machine that joined before v0.21
+names its bundle once: `sudo edge-mesh start /path/to/bundle`. If your lease has ended it says so (exit 5): ask the host for a new place.
 
 ## When the host renews your certificate
 

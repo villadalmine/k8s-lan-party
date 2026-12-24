@@ -168,7 +168,7 @@ PY
   row 11 "edge-mesh: the API's certificate is not the one your bundle pins (x509)" incus exec emesh-alice -- env KUBECONFIG=/root/wrong-ca.kubeconfig edge-mesh kubectl get pods; }
 nebula_down() { # row 6: Nebula stops on alice's machine; then it starts again and her node and kubeconfig work again
   incus exec emesh-alice -- sh -c 'kill $(pidof nebula)'; wait_for 15 sh -c '! incus exec emesh-alice -- ip -4 addr show dev nebula1 | grep -q inet'
-  row 10 "edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached; run: sudo edge-mesh join" U get pods; local r=$?
+  row 10 "edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached; run: sudo edge-mesh start" U get pods; local r=$?
   incus exec emesh-alice -- sh -c '(nohup /opt/nebula/nebula -config /etc/nebula/config.yml >/var/log/nebula.log 2>&1 &)'
   wait_for 120 U get pods && wait_for 180 ready alice && [ "$r" = 0 ]; }
 deferred_while_active() { out_has "(active-lease), position 2 of 2 [added]" "$MESH" host request alice-2 --ip 198.51.100.10; }

@@ -1,6 +1,8 @@
 #!/bin/sh
 # edge-mesh: the participant-side command. POSIX sh, runs on the joining machine (here: inside a container).
-#   edge-mesh join <bundle-dir> [--accept-golden-rule]
+#   edge-mesh join <bundle-dir> [--accept-golden-rule] [--at-boot]
+#   edge-mesh start [<bundle-dir>] [--at-boot]  after a reboot: start again what `join` started, with what it left on this machine (#204). --at-boot: from now on
+#                                               by itself, with systemd. Exit codes: 2 not joined, 4 no lighthouse, 5 the lease has ended, 7 the node is not Ready
 #   edge-mesh kubectl <kubectl arguments...>    kubectl with your own kubeconfig (KUBECONFIG, default /etc/edge-mesh/kubeconfig, which
 #                                               `join` installs from the bundle), over Nebula, with the error matrix's messages
 #                                               (docs/DESIGN.md section 14.1). Exit codes: kubectl's own, or
@@ -30,16 +32,92 @@ cmd="${1:-}"; bundle="${2:-}"
 if [ -n "${KUBECONFIG:-}" ]; then kcfg="$KUBECONFIG"
 elif [ ! -r /etc/edge-mesh/kubeconfig ] && [ -r "${HOME:-/}/.config/edge-mesh/kubeconfig" ]; then kcfg="$HOME/.config/edge-mesh/kubeconfig"
 else kcfg=/etc/edge-mesh/kubeconfig; fi
+etc="${EDGE_MESH_ETC:-/etc/edge-mesh}"; nebula="${EDGE_MESH_NEBULA:-/etc/nebula}"; agent="${EDGE_MESH_AGENT:-/var/lib/rancher/k3s/agent}"; logs="${EDGE_MESH_LOGS:-/var/log}"   # the tests' places
+keep_env() { # what `start` needs of the bundle's join.env: neither the join token nor the node password. The token's first half is the hash of the cluster's CA, which is public
+  K3S_CA="${K3S_CA:-${K3S_TOKEN%%::*}}"; mkdir -p "$etc"
+  (umask 077; for v in K3S_URL K3S_CA NODE_NAME NODE_IP TRUST LH_NEB CNI TAINT HOST_MSS; do eval "x=\${$v:-}"; [ -z "$x" ] || printf "%s='%s'\n" "$v" "$x"; done >"$etc/join.env.new") && mv "$etc/join.env.new" "$etc/join.env"; }
+# the two programs of a joined machine: `join` starts them the first time, `start` after a reboot (#204)
+running() { for p in /proc/[0-9]*; do case "$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)" in "$1"*) return 0 ;; esac; done; return 1; }   # the k3s image has no pgrep
+nebula_up() { nohup "${EDGE_MESH_NEBULA_BIN:-/opt/nebula/nebula}" -config /etc/nebula/config.yml >"$logs/nebula.log" 2>&1 & }
+to_lighthouse() { i=0; until ping -c1 -W1 "$LH_NEB" >/dev/null 2>&1; do i=$((i+1)); [ $i -le "$1" ] || return 1; sleep 1; done; }   # $1 seconds
+mss() { # host TCP over the Cilium WireGuard: keep the MSS under the WireGuard device MTU (docs/TROUBLESHOOTING.md, "mutual auth stalls")
+  [ "${CNI:-flannel}" != cilium ] || ip route replace "${LH_NEB%.*}.0/24" dev nebula1 scope link advmss "${HOST_MSS:-860}"; }
+agent_up() { # $1 the token; sets $sup, its supervisor
+  cni_flags="--flannel-iface nebula1"
+  if [ "${CNI:-flannel}" = cilium ]; then
+    # the server runs flannel-less (the agent has no such flag): k3s then leaves containerd on its defaults (/etc/cni/net.d, /opt/cni/bin) where Cilium writes; keep the
+    # k3s bundled plugins (loopback) on the search path too
+    cni_flags=""
+    d=$agent/etc/containerd/config-v3.toml.d; mkdir -p "$d"
+    printf "[plugins.'io.containerd.cri.v1.runtime'.cni]
+  conf_dir = '/etc/cni/net.d'
+  bin_dirs = ['/opt/cni/bin', '/var/lib/rancher/k3s/data/cni']
+" >"$d/10-cni.toml"
+  fi
+  taint=""; [ "${TAINT:-no}" = yes ] && taint="--node-taint trust=$TRUST:NoSchedule"
+  # shellcheck disable=SC2086
+  # supervised: if the agent dies it starts again, like a Deployment would. Measured 2026-10-26: when the tunnel drops, nebula1 loses its address and the
+  # embedded flannel (v0.28.4, vxlan reCreateVxlan) panics with "index out of range"; unsupervised, the node stays NotReady for ever after the network is back.
+  # A restart needs no valid token: the agent reuses the credentials it stored at the first join (tested with a bogus token).
+  nohup sh -c 'while :; do k3s agent "$@"; echo "k3s agent exited with $?, starting it again in 5 s"; sleep 5; done' sh \
+    --server "$K3S_URL" --token "$1" --node-name "$NODE_NAME" --node-ip "$NODE_IP" $cni_flags $taint >"$logs/k3s-agent.log" 2>&1 &
+  sup=$!; }
+kc() { if command -v kubectl >/dev/null 2>&1; then kubectl "$@"; else k3s kubectl "$@"; fi; }   # the k3s image ships kubectl as a link to k3s (and there `k3s kubectl` is refused); a VM or WSL2 has only the k3s binary
+at_boot() { # a systemd unit that runs `start` at every boot; only when the machine's owner asked for it
+  [ -d "${EDGE_MESH_SYSTEMD:-/run/systemd/system}" ] || { echo "--at-boot needs systemd; without it, after a reboot: sudo edge-mesh start" >&2; return 2; }
+  # KillMode=process: Nebula and the agent outlive a restart of the unit, as k3s's own unit wants. 5: the lease has ended, so no more tries
+  cat >"${EDGE_MESH_UNIT:-/etc/systemd/system/edge-mesh.service}" <<EOF
+[Unit]
+Description=edge-mesh: this machine's place in a friend's cluster (made by --at-boot)
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$SCRIPT_DIR/edge-mesh start
+KillMode=process
+Delegate=yes
+TasksMax=infinity
+LimitNOFILE=1048576
+TimeoutStartSec=300
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2 5
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload && systemctl enable --quiet edge-mesh.service && echo "at every boot this machine joins the mesh again; to end that: sudo systemctl disable edge-mesh"; }
 case "$cmd" in
+  start)
+    # #204: after a reboot. What `join` starts, with what it left on this machine: no file of the bundle is copied, so a renewed certificate stays
+    [ "$(id -u)" = 0 ] || { echo "edge-mesh start: run it as root (sudo edge-mesh start)" >&2; exit 2; }
+    boot=""; from="$etc/join.env"
+    while [ $# -gt 1 ]; do case "$2" in --at-boot) boot=1 ;; -*) echo "usage: edge-mesh start [<bundle-dir>] [--at-boot]" >&2; exit 2 ;; *) from="$2/join.env" ;; esac; shift; done
+    { [ -r "$from" ] && [ -f "$nebula/host.crt" ] && [ -f "$agent/client-kubelet.crt" ]; } || {
+      echo "edge-mesh start: this machine has not joined, or it joined before v0.21: then name its bundle once (sudo edge-mesh start <bundle-dir>); only join.env is read from it" >&2; exit 2; }
+    . "$from"
+    keep_env
+    if running "/opt/nebula/nebula -config /etc/nebula/config.yml"; then echo "Nebula is running already"; else nebula_up; fi
+    to_lighthouse 30 || {
+      if grep -q "certificate for this host is expired" "$logs/nebula.log" 2>/dev/null; then echo "edge-mesh start: your lease has ended: ask the host for a new place" >&2; exit 5; fi
+      echo "edge-mesh start: the lighthouse is not reached: is this machine on the network? Nebula goes on trying (/var/log/nebula.log); then run this again" >&2; exit 4; }
+    mss
+    # the stored credentials do for a second start; the token only says which CA to expect
+    if running "k3s agent"; then echo "the k3s agent is running already"; else agent_up "$K3S_CA::ended.ended"; fi
+    i=0; until [ "$(kc --kubeconfig "$agent/kubelet.kubeconfig" get node "$NODE_NAME" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = True ]; do
+      i=$((i+1)); [ $i -le 120 ] || { echo "edge-mesh start: $NODE_NAME is not Ready after 120 s: see /var/log/k3s-agent.log" >&2; exit 7; }; sleep 1; done
+    echo "started: $NODE_NAME is Ready in the cluster"
+    [ -z "$boot" ] || at_boot ;;
   join)
     shift 2 || true
-    accept=""; join_user="${SUDO_USER:-}"; user_set=no
+    accept=""; join_user="${SUDO_USER:-}"; user_set=no; boot=""
     while [ "$#" -gt 0 ]; do
       case "$1" in
         --accept-golden-rule) [ -z "$accept" ] || { echo "refusing to join: duplicate --accept-golden-rule" >&2; exit 2; }; accept=yes; shift ;;
-        --user) [ "$#" -ge 2 ] && [ "$user_set" = no ] || { echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule [--user NAME]" >&2; exit 2; }
+        --user) [ "$#" -ge 2 ] && [ "$user_set" = no ] || { echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule [--user NAME] [--at-boot]" >&2; exit 2; }
           join_user="$2"; user_set=yes; shift 2 ;;
-        *) echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule [--user NAME]" >&2; exit 2 ;;
+        --at-boot) boot=1; shift ;;
+        *) echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule [--user NAME] [--at-boot]" >&2; exit 2 ;;
       esac
     done
     [ -d "$bundle" ] || { echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule"; exit 2; }
@@ -49,39 +127,18 @@ case "$cmd" in
     [ "$(id -u)" = 0 ] || { echo "refusing to join: run as root (sudo edge-mesh join ...): Nebula and k3s need to create a network device and mounts"; exit 6; }
     [ -c /dev/net/tun ] || { echo "refusing to join: no /dev/net/tun (needs a privileged Linux: VM, privileged Docker or WSL2)"; exit 4; }
     mkdir -p /etc/nebula; cp "$bundle/ca.crt" "$bundle/host.crt" "$bundle/host.key" "$bundle/config.yml" /etc/nebula/
-    nohup /opt/nebula/nebula -config /etc/nebula/config.yml >/var/log/nebula.log 2>&1 &
-    i=0; until ping -c1 -W1 "$LH_NEB" >/dev/null 2>&1; do i=$((i+1)); [ $i -gt 30 ] && { echo "nebula: cannot reach the lighthouse. UDP 4242 to it must be allowed (corporate firewall?); the relay does not help here, it is reached over the same UDP port"; exit 5; }; sleep 1; done
-    # host TCP over the Cilium WireGuard: keep the MSS under the WireGuard device MTU (docs/TROUBLESHOOTING.md, "mutual auth stalls")
-    [ "${CNI:-flannel}" = cilium ] && ip route replace "${LH_NEB%.*}.0/24" dev nebula1 scope link advmss "${HOST_MSS:-860}"
+    nebula_up
+    to_lighthouse 30 || { echo "nebula: cannot reach the lighthouse. UDP 4242 to it must be allowed (corporate firewall?); the relay does not help here, it is reached over the same UDP port"; exit 5; }
+    mss
     # the k3s token travels over TLS with the CA pinned (K10<hash>...) and only inside the Nebula tunnel
-    cni_flags="--flannel-iface nebula1"
-    if [ "${CNI:-flannel}" = cilium ]; then
-      # the server runs flannel-less (the agent has no such flag): k3s then leaves containerd on its defaults (/etc/cni/net.d, /opt/cni/bin) where Cilium writes; keep the
-      # k3s bundled plugins (loopback) on the search path too
-      cni_flags=""
-      d=/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d; mkdir -p "$d"
-      printf "[plugins.'io.containerd.cri.v1.runtime'.cni]
-  conf_dir = '/etc/cni/net.d'
-  bin_dirs = ['/opt/cni/bin', '/var/lib/rancher/k3s/data/cni']
-" >"$d/10-cni.toml"
-    fi
-    taint=""; [ "${TAINT:-no}" = yes ] && taint="--node-taint trust=$TRUST:NoSchedule"
     # the node password the host made for this name (only this bundle has it): k3s registers this name only with it
     if [ -n "${NODE_PASSWORD:-}" ]; then mkdir -p /etc/rancher/node && (umask 077 && printf '%s' "$NODE_PASSWORD" >/etc/rancher/node/password); fi
-    # shellcheck disable=SC2086
-    # supervised: if the agent dies it starts again, like a Deployment would. Measured 2026-10-26: when the tunnel drops, nebula1 loses its address and the
-    # embedded flannel (v0.28.4, vxlan reCreateVxlan) panics with "index out of range"; unsupervised, the node stays NotReady for ever after the network is back.
-    # A restart needs no valid token: the agent reuses the credentials it stored at the first join (tested with a bogus token).
-    nohup sh -c 'while :; do k3s agent "$@"; echo "k3s agent exited with $?, starting it again in 5 s"; sleep 5; done' sh \
-      --server "$K3S_URL" --token "$K3S_TOKEN" --node-name "$NODE_NAME" --node-ip "$NODE_IP" $cni_flags $taint >/var/log/k3s-agent.log 2>&1 &
-    sup=$!
+    agent_up "$K3S_TOKEN"
     # no supervisor left looping behind a failed join. By PID from /proc: the k3s image has no pkill (with `set -e` the missing command ended the
     # join with exit 127 and no message, found 2026-10-28)
     giveup() { kill "$sup" 2>/dev/null || true
       for p in /proc/[0-9]*; do case "$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)" in "k3s agent"*) kill "${p#/proc/}" 2>/dev/null || true ;; esac; done
       echo "$1"; exit 7; }
-    # kubectl: the k3s image ships it as a link to k3s (and there `k3s kubectl` is refused); a VM or WSL2 has only the k3s binary
-    kc() { if command -v kubectl >/dev/null 2>&1; then kubectl "$@"; else k3s kubectl "$@"; fi; }
     # the agent registers within seconds; a rejected token (burned by the host once a node registered with it, or expired: it lives 8 minutes at most) is only visible in its log, so look for it
     i=0; until [ -f /var/lib/rancher/k3s/agent/client-kubelet.crt ]; do
       i=$((i+1)); grep -q "not authorized" /var/log/k3s-agent.log 2>/dev/null && [ $i -gt 15 ] && giveup "refusing to stay: the control plane rejected the join token (already used by a node, or expired: it lives 8 minutes at most). Ask the host for a new invite."
@@ -95,6 +152,8 @@ case "$cmd" in
       sleep 1
     done
     echo "joined: $NODE_NAME (trust=$TRUST)"
+    keep_env   # for `edge-mesh start`, after a reboot
+    [ -z "$boot" ] || at_boot || true
     # the user's credential, apart from the node's: a token for the namespace play-<name> only, valid until the lease ends
     if [ -f "$bundle/kubeconfig" ]; then
       mkdir -p /etc/edge-mesh && (umask 077 && cp "$bundle/kubeconfig" /etc/edge-mesh/kubeconfig.new) && mv /etc/edge-mesh/kubeconfig.new /etc/edge-mesh/kubeconfig
@@ -137,7 +196,7 @@ case "$cmd" in
     ns=$(sed -n 's/^ *namespace: *//p' "$kc" | head -n1)
     # row 6: the API lives only on the control plane's Nebula address, so without the tunnel kubectl would only time out
     ip -4 addr show dev nebula1 2>/dev/null | grep -q inet || {
-      echo "edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached; run: sudo edge-mesh join <bundle-dir> --accept-golden-rule" >&2; exit 10; }
+      echo "edge-mesh: Nebula is down (nebula1 has no address), so the cluster cannot be reached; run: sudo edge-mesh start" >&2; exit 10; }
     if command -v kubectl >/dev/null 2>&1; then set -- kubectl "$@"; else set -- k3s kubectl "$@"; fi
     err=$(mktemp); trap 'rm -f "$err"' EXIT
     rc=0; KUBECONFIG="$kc" "$@" 2>"$err" || rc=$?
