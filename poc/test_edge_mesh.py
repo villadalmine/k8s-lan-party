@@ -108,7 +108,7 @@ class StartTest(unittest.TestCase):
             (self.tmp / d).mkdir(parents=True)
         (self.tmp / "proc/self/ns/pid").symlink_to("pid:[1]")
         stubs = {"id": "echo ${STUB_UID:-0}", "ping": 'exit "${STUB_PING:-0}"', "ip": 'echo "ip $*" >>"$T/calls"', "sleep": "exit 0", "nebula": 'echo "nebula $*" >>"$T/calls"; echo "$STUB_NEBULA_SAYS"',
-                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True 2999-01-01T00:00:00Z}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"'}
+                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True 2999-01-01T00:00:00Z}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"', "sync": 'echo sync >>"$T/calls"'}
         for name, body in stubs.items():
             (self.tmp / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
             (self.tmp / "bin" / name).chmod(0o755)
@@ -225,7 +225,7 @@ class StartTest(unittest.TestCase):
     def test_at_boot_is_a_unit_only_when_asked(self):
         rc, out, calls = self.start("--at-boot")
         self.assertEqual(rc, 0, out)
-        self.assertIn("systemctl enable --quiet edge-mesh.service", calls)
+        self.assertIn("systemctl enable --quiet edge-mesh.service\nsync", calls, "on the disk before it says so")
         unit = (self.tmp / "unit").read_text()
         copy = self.tmp / "boot" / "edge-mesh"
         self.assertIn(f"ExecStart={copy} start\n", unit, "root runs its own copy, not the checkout's")

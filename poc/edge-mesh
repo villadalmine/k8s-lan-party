@@ -96,7 +96,8 @@ RestartPreventExitStatus=2 5
 [Install]
 WantedBy=multi-user.target
 EOF
-  systemctl daemon-reload && systemctl enable --quiet edge-mesh.service && echo "at every boot this machine joins the mesh again; to end that: sudo systemctl disable edge-mesh"; }
+  # sync: a power cut in the next seconds would take the unit with it (seen in the lab, 2026-12-24)
+  systemctl daemon-reload && systemctl enable --quiet edge-mesh.service && sync && echo "at every boot this machine joins the mesh again; to end that: sudo systemctl disable edge-mesh"; }
 case "$cmd" in
   start)
     # #204: after a reboot. What `join` starts, with what it left on this machine: no file of the bundle is copied, so a renewed certificate stays

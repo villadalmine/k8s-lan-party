@@ -90,7 +90,7 @@ step J13 "narrowed Nebula firewall: ICMP and 6443 pass, an unlisted TCP port bet
 reboot() { if [ "$RUNTIME" = incus ]; then incus restart -f "emesh-$(vmname "$1")" && wait_for 240 incus exec "emesh-$(vmname "$1")" -- true; return; fi
   docker restart -t 1 "$1" >/dev/null && docker exec "$1" sh -c 'mkdir -p /sys/fs/cgroup/init && xargs -rn1 </sys/fs/cgroup/cgroup.procs >/sys/fs/cgroup/init/cgroup.procs; sed -e "s/ / +/g" -e "s/^/+/" </sys/fs/cgroup/cgroup.controllers >/sys/fs/cgroup/cgroup.subtree_control'; }
 after_reboot() { # #204: n1 kept no join token, so start cannot use one. A machine with systemd comes back by itself (--at-boot); the other with one command. The certificate
-  # it runs is the renewed one, not the bundle's
+  # it runs is the renewed one, not the bundle's. A VM is cut off, not shut down: what start and renew wrote must be on its disk
   local was boot
   dx n1 grep -qE 'K3S_TOKEN|NODE_PASSWORD' /etc/edge-mesh/join.env && { echo "a secret of the bundle was kept"; return 1; }
   if [ "$RUNTIME" = incus ]; then
