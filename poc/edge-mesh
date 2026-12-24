@@ -253,7 +253,7 @@ case "$cmd" in
       mcp) exec python3 "$POC/seat_mcp.py" --exec "$seat" "$@" ;;
       talk) exec python3 "$POC/seat_agent.py" --exec "$seat" "$@" ;;
       status) "$0" kubectl logs --tail=4 doom-agent; "$0" kubectl exec doom-agent -- cat /tmp/seat.json 2>/dev/null || echo "not in a game now"; echo ;;
-      stop) "$0" kubectl delete pod doom-agent --ignore-not-found --grace-period=2 >/dev/null || exit $?; echo "the agent's player left the game" ;;
+      stop) "$0" kubectl delete pod doom-agent --ignore-not-found >/dev/null || exit $?; echo "the agent's player left the game" ;;
       *) echo "$usage" >&2; exit 2 ;;
     esac ;;
   console)

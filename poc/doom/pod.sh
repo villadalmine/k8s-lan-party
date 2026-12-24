@@ -59,10 +59,17 @@ case "${1:-}" in
   *) echo "usage: pod.sh server|client|watcher|player|bot|agent|probe <image> [target] [watcher|player] [follow] [view]" >&2; exit 2 ;;
 esac
 img="${2:?image}"
+# a person's player (from the browser, or their agent's): when its pod is deleted, by whoever, the kubelet runs preStop first and the game leaves by itself.
+# Killed outright, the server keeps the player for another half a minute or more, and one who comes back meanwhile is called <name>2 (#148, #219)
+leave=; [ "$1" != player ] && [ "$1" != agent ] || leave=1
 printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s, labels: {app: %s}}\nspec:\n  automountServiceAccountToken: false\n' "$name" "$name"
+[ -z "$leave" ] || printf '  terminationGracePeriodSeconds: 5\n'
 printf '  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}\n  containers:\n'
 printf '  - name: c\n    image: %s\n    imagePullPolicy: %s\n    command: [%s]\n' "$img" "$pull" "$cmd"
 [ -z "$port" ] || { if [ "$port" = 17777 ]; then printf '    ports: [{containerPort: %s, protocol: TCP}]\n' "$port"; else printf '    ports: [{containerPort: %s, protocol: UDP}]\n' "$port"; fi; }
 [ "${1:-}" != watcher ] && [ "${1:-}" != player ] || printf '    env: [{name: WATCH_TOKEN, value: "%s"}]\n' "$WATCH_TOKEN"
 printf '    resources: {requests: {cpu: 200m, memory: 128Mi}, limits: {cpu: %s, memory: %s, ephemeral-storage: 512Mi}}\n' "$cpu" "$mem"
 printf '    securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n'
+[ -z "$leave" ] || cat <<'YAML'
+    lifecycle: {preStop: {exec: {command: [/bin/sh, -c, 'for c in /proc/[0-9]*/comm; do p=${c#/proc/}; [ "$(cat "$c" 2>/dev/null)" != odamex ] || kill "${p%/comm}"; done; sleep 2']}}}
+YAML

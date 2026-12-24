@@ -467,7 +467,9 @@ agent_joins() { # #211: an AI agent plays from petersen's machine, which joined 
   # nobody else's: carmack's credential does not reach her seat, and the pod itself holds no credential
   o=$(K carmack exec -n play-petersen doom-agent -- cat /tmp/seat.json 2>&1); rc=$?; echo "carmack asks for her seat: exit $rc: $o" | tail -2; [ "$rc" -eq 13 ] || return 1
   K petersen exec doom-agent -- test ! -e /var/run/secrets/kubernetes.io || return 1
-  out_has "left the game" as_player /usr/local/bin/edge-mesh agent stop && [ -z "$(K petersen get pod doom-agent --ignore-not-found -o name)" ]; }
+  joined=$(server_log | grep -c 'petersen disconnected')
+  out_has "left the game" as_player /usr/local/bin/edge-mesh agent stop && [ -z "$(K petersen get pod doom-agent --ignore-not-found -o name)" ] &&
+    [ "$(server_log | grep -c 'petersen disconnected')" -gt "$joined" ] || { echo "the server still has her player"; server_log | tail -4; return 1; }; }
 watch_cap() { # WB05: the host's spectator counts against watch-host's quota (the cap on the host's views); at the cap one more is refused
   # by the API server. Also the measure the cap is sized from: the spectator's real CPU over 20 s, from its own cgroup (cpu.stat).
   local u1 u2 q rq used o
