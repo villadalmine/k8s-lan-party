@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -103,10 +104,11 @@ class StartTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for d in ("bin", "etc", "nebula", "agent", "logs", "bundle", "systemd"):
-            (self.tmp / d).mkdir()
+        for d in ("bin", "etc", "nebula", "agent", "logs", "bundle", "systemd", "proc/self/ns"):
+            (self.tmp / d).mkdir(parents=True)
+        (self.tmp / "proc/self/ns/pid").symlink_to("pid:[1]")
         stubs = {"id": "echo ${STUB_UID:-0}", "ping": 'exit "${STUB_PING:-0}"', "ip": 'echo "ip $*" >>"$T/calls"', "sleep": "exit 0", "nebula": 'echo "nebula $*" >>"$T/calls"; echo "$STUB_NEBULA_SAYS"',
-                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"'}
+                 "k3s": 'echo "k3s $*" >>"$T/calls"; kill $PPID', "kubectl": 'echo "${STUB_READY:-True 2999-01-01T00:00:00Z}"', "systemctl": 'echo "systemctl $*" >>"$T/calls"'}
         for name, body in stubs.items():
             (self.tmp / "bin" / name).write_text(f"#!/bin/sh\n{body}\n")
             (self.tmp / "bin" / name).chmod(0o755)
@@ -119,14 +121,24 @@ class StartTest(unittest.TestCase):
     def bundle(self, where, extra):
         (self.tmp / where / "join.env").write_text("K3S_URL=https://10.77.0.2:6443\nNODE_NAME=ana\nNODE_IP=10.77.0.9\nTRUST=friends\nLH_NEB=10.77.0.1\nTAINT=no\nCNI=cilium\n" + extra)
 
-    def start(self, *args, **env):
+    def alive(self, cmdline, ns="1"):
+        """A real process, shown in the test's /proc under that command line and PID namespace."""
+        p = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        d = self.tmp / "proc" / str(p.pid)
+        (d / "ns").mkdir(parents=True)
+        (d / "ns" / "pid").symlink_to(f"pid:[{ns}]")
+        (d / "cmdline").write_text(cmdline.replace(" ", "\0") + "\0")
+        return p
+
+    def start(self, *args, verb="start", **env):
         t = self.tmp
         (t / "calls").write_text("")
-        r = subprocess.run([SH, str(EDGE), "start", *args], capture_output=True, text=True, timeout=60,
+        r = subprocess.run([SH, str(EDGE), verb, *args], capture_output=True, text=True, timeout=60,
                            env={"PATH": f"{t}/bin:/usr/bin:/bin", "T": str(t), "EDGE_MESH_ETC": f"{t}/etc", "EDGE_MESH_NEBULA": f"{t}/nebula", "EDGE_MESH_AGENT": f"{t}/agent", "EDGE_MESH_LOGS": f"{t}/logs",
-                                "EDGE_MESH_NEBULA_BIN": f"{t}/bin/nebula", "EDGE_MESH_SYSTEMD": f"{t}/systemd", "EDGE_MESH_UNIT": f"{t}/unit", **env})
+                                "EDGE_MESH_NEBULA_BIN": f"{t}/bin/nebula", "EDGE_MESH_SYSTEMD": f"{t}/systemd", "EDGE_MESH_UNIT": f"{t}/unit", "EDGE_MESH_PROC": f"{t}/proc", "EDGE_MESH_BOOT_COPY": f"{t}/boot/edge-mesh", **env})
         end = time.monotonic() + 5
-        while r.returncode == 0 and "k3s agent" not in (t / "calls").read_text() and time.monotonic() < end:
+        while r.returncode == 0 and "agent is running" not in r.stdout and "k3s agent" not in (t / "calls").read_text() and time.monotonic() < end:
             time.sleep(0.05)
         return r.returncode, r.stdout + r.stderr, (t / "calls").read_text()
 
@@ -142,6 +154,8 @@ class StartTest(unittest.TestCase):
 
     def test_an_older_join_names_its_bundle_and_no_secret_of_it_is_kept(self):
         (self.tmp / "etc" / "join.env").unlink()
+        for d in ("bundle", "nebula"):
+            (self.tmp / d / "host.key").write_text("its key")
         rc, out, _ = self.start()
         self.assertEqual(rc, 2)
         self.assertIn("sudo edge-mesh start <bundle-dir>", out)
@@ -156,7 +170,7 @@ class StartTest(unittest.TestCase):
 
     def test_it_says_what_is_missing(self):
         for env, code, says in (({"STUB_UID": "1000"}, 2, "as root"), ({"STUB_PING": "1"}, 4, "lighthouse is not reached"),
-                                ({"STUB_PING": "1", "STUB_NEBULA_SAYS": "nebula certificate for this host is expired"}, 5, "lease has ended"), ({"STUB_READY": "Unknown"}, 7, "not Ready")):
+                                ({"STUB_PING": "1", "STUB_NEBULA_SAYS": "nebula certificate for this host is expired"}, 5, "lease has ended"), ({"STUB_READY": "Unknown 2999-01-01T00:00:00Z"}, 7, "not Ready"), ({"STUB_READY": "True 2020-01-01T00:00:00Z"}, 7, "not Ready")):
             with self.subTest(env):
                 rc, out, _ = self.start(**env)
                 self.assertEqual(rc, code, out)
@@ -164,12 +178,57 @@ class StartTest(unittest.TestCase):
         (self.tmp / "agent" / "client-kubelet.crt").unlink()
         self.assertEqual(self.start()[0], 2)
 
+    def test_a_clock_that_is_behind_is_not_the_end_of_the_lease(self):
+        later = time.time() + 86400
+        os.utime(self.tmp / "nebula" / "host.crt", (later, later))
+        rc, out, _ = self.start(STUB_PING="1", STUB_NEBULA_SAYS="nebula certificate for this host is expired")
+        self.assertEqual(rc, 4, out)
+        self.assertIn("clock is behind", out)
+
+    def test_another_bundle_changes_nothing(self):
+        before = (self.tmp / "etc" / "join.env").read_text()
+        (self.tmp / "bundle" / "host.key").write_text("another key")
+        (self.tmp / "nebula" / "host.key").write_text("its key")
+        rc, out, calls = self.start(str(self.tmp / "bundle"))
+        self.assertEqual((rc, calls), (2, ""), out)
+        self.assertEqual((self.tmp / "etc" / "join.env").read_text(), before)
+
+    def test_what_runs_is_not_started_twice_and_a_containers_does_not_count(self):
+        self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml", ns="2")
+        self.alive("k3s agent --server x", ns="2")
+        rc, out, calls = self.start()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("already", out)
+        self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml")
+        self.alive("sh -c while :; do k3s agent \"$@\"; sleep 5; done")   # the loop, in its pause between two agents
+        rc, out, calls = self.start(STUB_READY="True 2020-01-01T00:00:00Z")
+        self.assertEqual(rc, 0, out)
+        self.assertNotRegex(calls, "nebula -config|k3s agent")
+
+    @unittest.skipUnless(Path("/dev/net/tun").is_char_device(), "needs /dev/net/tun")
+    def test_a_new_join_ends_the_earlier_one(self):
+        old = [self.alive("/opt/nebula/nebula -config /etc/nebula/config.yml"), self.alive("k3s agent --server x")]
+        house = self.alive("/opt/nebula/nebula -config /etc/house/config.yml")
+        threading.Thread(target=lambda: [(p.wait(), shutil.rmtree(self.tmp / "proc" / str(p.pid))) for p in reversed(old)], daemon=True).start()
+        (self.tmp / "unit").write_text("asked for at the earlier join")
+        for f in ("ca.crt", "host.key", "config.yml"):
+            (self.tmp / "bundle" / f).write_text(f)
+        self.bundle("bundle", "K3S_TOKEN=K10bb::id.secret\n")
+        rc, out, calls = self.start(str(self.tmp / "bundle"), "--accept-golden-rule", verb="join")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([p.poll() is None for p in (*old, house)], [False, False, True])
+        self.assertIn("--token K10bb::id.secret", calls)
+        self.assertLess(calls.index("disable --now"), calls.index("nebula -config"))
+        self.assertIn("systemctl enable", calls)
+
     def test_at_boot_is_a_unit_only_when_asked(self):
         rc, out, calls = self.start("--at-boot")
         self.assertEqual(rc, 0, out)
         self.assertIn("systemctl enable --quiet edge-mesh.service", calls)
         unit = (self.tmp / "unit").read_text()
-        self.assertIn(f"ExecStart={EDGE} start\n", unit)
+        copy = self.tmp / "boot" / "edge-mesh"
+        self.assertIn(f"ExecStart={copy} start\n", unit, "root runs its own copy, not the checkout's")
+        self.assertEqual(copy.read_bytes(), EDGE.read_bytes())
         self.assertIn("RestartPreventExitStatus=2 5", unit)
         rc, out, _ = self.start("--at-boot", EDGE_MESH_SYSTEMD=str(self.tmp / "none"))
         self.assertEqual(rc, 2)

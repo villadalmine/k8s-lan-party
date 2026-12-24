@@ -138,6 +138,7 @@ case "${1:-}" in
     for n in $(machines); do incus start "$n" 2>/dev/null || incus resume "$n" 2>/dev/null; done
     for _ in $(seq 60); do "$POC/kc" get nodes >/dev/null 2>&1 && break; sleep 5; done
     for n in $(machines); do case "$n" in emesh-lh|emesh-cp) ;; *)   # #204: after a reboot of the lab nothing else starts them; the bundle, for a machine that joined before v0.21
+      incus file push -q --mode 755 "$POC/edge-mesh" "$n/usr/local/bin/edge-mesh"   # an older one has no `start`
       incus exec "$n" -- sh -c 'if [ -f /etc/edge-mesh/join.env ]; then edge-mesh start; else edge-mesh start /bundle; fi' 2>&1 | sed "s/^/  $n: /" ;; esac; done
     "$POC/kc" wait --for=condition=Ready nodes --all --timeout=300s >/dev/null || echo "not every node is Ready yet"
     mkdir -p "$RUN"; robots_on; alive console || start_bg console "$POC/mesh" host console --web "$WEB"

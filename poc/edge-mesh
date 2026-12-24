@@ -2,7 +2,7 @@
 # edge-mesh: the participant-side command. POSIX sh, runs on the joining machine (here: inside a container).
 #   edge-mesh join <bundle-dir> [--accept-golden-rule] [--at-boot]
 #   edge-mesh start [<bundle-dir>] [--at-boot]  after a reboot: start again what `join` started, with what it left on this machine (#204). --at-boot: from now on
-#                                               by itself, with systemd. Exit codes: 2 not joined, 4 no lighthouse, 5 the lease has ended, 7 the node is not Ready
+#                                               by itself, with systemd. Exit codes: 2 not joined, 4 no lighthouse, or the clock is behind, 5 the lease has ended, 7 the node is not Ready
 #   edge-mesh kubectl <kubectl arguments...>    kubectl with your own kubeconfig (KUBECONFIG, default /etc/edge-mesh/kubeconfig, which
 #                                               `join` installs from the bundle), over Nebula, with the error matrix's messages
 #                                               (docs/DESIGN.md section 14.1). Exit codes: kubectl's own, or
@@ -32,12 +32,20 @@ cmd="${1:-}"; bundle="${2:-}"
 if [ -n "${KUBECONFIG:-}" ]; then kcfg="$KUBECONFIG"
 elif [ ! -r /etc/edge-mesh/kubeconfig ] && [ -r "${HOME:-/}/.config/edge-mesh/kubeconfig" ]; then kcfg="$HOME/.config/edge-mesh/kubeconfig"
 else kcfg=/etc/edge-mesh/kubeconfig; fi
-etc="${EDGE_MESH_ETC:-/etc/edge-mesh}"; nebula="${EDGE_MESH_NEBULA:-/etc/nebula}"; agent="${EDGE_MESH_AGENT:-/var/lib/rancher/k3s/agent}"; logs="${EDGE_MESH_LOGS:-/var/log}"   # the tests' places
+etc="${EDGE_MESH_ETC:-/etc/edge-mesh}"; nebula="${EDGE_MESH_NEBULA:-/etc/nebula}"; agent="${EDGE_MESH_AGENT:-/var/lib/rancher/k3s/agent}"; logs="${EDGE_MESH_LOGS:-/var/log}"; proc="${EDGE_MESH_PROC:-/proc}"   # the tests' places
+unit="${EDGE_MESH_UNIT:-/etc/systemd/system/edge-mesh.service}"; boot_copy="${EDGE_MESH_BOOT_COPY:-/usr/local/libexec/edge-mesh}"
 keep_env() { # what `start` needs of the bundle's join.env: neither the join token nor the node password. The token's first half is the hash of the cluster's CA, which is public
   K3S_CA="${K3S_CA:-${K3S_TOKEN%%::*}}"; mkdir -p "$etc"
   (umask 077; for v in K3S_URL K3S_CA NODE_NAME NODE_IP TRUST LH_NEB CNI TAINT HOST_MSS; do eval "x=\${$v:-}"; [ -z "$x" ] || printf "%s='%s'\n" "$v" "$x"; done >"$etc/join.env.new") && mv "$etc/join.env.new" "$etc/join.env"; }
 # the two programs of a joined machine: `join` starts them the first time, `start` after a reboot (#204)
-running() { for p in /proc/[0-9]*; do case "$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)" in "$1"*) return 0 ;; esac; done; return 1; }   # the k3s image has no pgrep
+our_nebula="/opt/nebula/nebula -config /etc/nebula/config.yml"; our_loop="sh -c while :; do k3s agent"
+pids() { # those of the programs that begin like this, and not a container's, which a host sees in /proc too. From /proc: the k3s image has no pgrep
+  for p in "$proc"/[0-9]*; do case "$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)" in "$1"*)
+    [ "$(readlink "$p/ns/pid")" != "$(readlink "$proc/self/ns/pid")" ] || echo "${p##*/}" ;; esac; done; }
+stop_all() { # <beginning>...: ends those programs, in this order, and waits for each
+  for what in "$@"; do i=0; while [ $i -lt 10 ]; do
+    ended=""; for p in $(pids "$what"); do kill "$p" 2>/dev/null && ended=no; done
+    [ -n "$ended" ] || break; i=$((i+1)); sleep 1; done; done; }
 nebula_up() { nohup "${EDGE_MESH_NEBULA_BIN:-/opt/nebula/nebula}" -config /etc/nebula/config.yml >"$logs/nebula.log" 2>&1 & }
 to_lighthouse() { i=0; until ping -c1 -W1 "$LH_NEB" >/dev/null 2>&1; do i=$((i+1)); [ $i -le "$1" ] || return 1; sleep 1; done; }   # $1 seconds
 mss() { # host TCP over the Cilium WireGuard: keep the MSS under the WireGuard device MTU (docs/TROUBLESHOOTING.md, "mutual auth stalls")
@@ -65,8 +73,10 @@ agent_up() { # $1 the token; sets $sup, its supervisor
 kc() { if command -v kubectl >/dev/null 2>&1; then kubectl "$@"; else k3s kubectl "$@"; fi; }   # the k3s image ships kubectl as a link to k3s (and there `k3s kubectl` is refused); a VM or WSL2 has only the k3s binary
 at_boot() { # a systemd unit that runs `start` at every boot; only when the machine's owner asked for it
   [ -d "${EDGE_MESH_SYSTEMD:-/run/systemd/system}" ] || { echo "--at-boot needs systemd; without it, after a reboot: sudo edge-mesh start" >&2; return 2; }
+  # root runs this at every boot: a copy of root's own, never a file in somebody's checkout
+  me="$SCRIPT_DIR/$(basename -- "$0")"; [ "$me" -ef "$boot_copy" ] || install -D -m 755 "$me" "$boot_copy" || return 2
   # KillMode=process: Nebula and the agent outlive a restart of the unit, as k3s's own unit wants. 5: the lease has ended, so no more tries
-  cat >"${EDGE_MESH_UNIT:-/etc/systemd/system/edge-mesh.service}" <<EOF
+  cat >"$unit" <<EOF
 [Unit]
 Description=edge-mesh: this machine's place in a friend's cluster (made by --at-boot)
 Wants=network-online.target
@@ -74,7 +84,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=$SCRIPT_DIR/edge-mesh start
+ExecStart=$boot_copy start
 KillMode=process
 Delegate=yes
 TasksMax=infinity
@@ -91,21 +101,29 @@ case "$cmd" in
   start)
     # #204: after a reboot. What `join` starts, with what it left on this machine: no file of the bundle is copied, so a renewed certificate stays
     [ "$(id -u)" = 0 ] || { echo "edge-mesh start: run it as root (sudo edge-mesh start)" >&2; exit 2; }
-    boot=""; from="$etc/join.env"
-    while [ $# -gt 1 ]; do case "$2" in --at-boot) boot=1 ;; -*) echo "usage: edge-mesh start [<bundle-dir>] [--at-boot]" >&2; exit 2 ;; *) from="$2/join.env" ;; esac; shift; done
+    boot=""; from="$etc/join.env"; named=""; since=0
+    while [ $# -gt 1 ]; do case "$2" in --at-boot) boot=1 ;; -*) echo "usage: edge-mesh start [<bundle-dir>] [--at-boot]" >&2; exit 2 ;; *) named="$2"; from="$2/join.env" ;; esac; shift; done
     { [ -r "$from" ] && [ -f "$nebula/host.crt" ] && [ -f "$agent/client-kubelet.crt" ]; } || {
       echo "edge-mesh start: this machine has not joined, or it joined before v0.21: then name its bundle once (sudo edge-mesh start <bundle-dir>); only join.env is read from it" >&2; exit 2; }
-    . "$from"
-    keep_env
-    if running "/opt/nebula/nebula -config /etc/nebula/config.yml"; then echo "Nebula is running already"; else nebula_up; fi
+    # a renewal keeps the key, so the key says whether this bundle is the one that joined
+    [ -z "$named" ] || cmp -s "$named/host.key" "$nebula/host.key" || { echo "edge-mesh start: this machine did not join with the bundle $named" >&2; exit 2; }
+    . "$from"; K3S_CA="${K3S_CA:-${K3S_TOKEN%%::*}}"
+    if [ -n "$(pids "$our_nebula")" ]; then echo "Nebula is running already"; else nebula_up; fi
     to_lighthouse 30 || {
-      if grep -q "certificate for this host is expired" "$logs/nebula.log" 2>/dev/null; then echo "edge-mesh start: your lease has ended: ask the host for a new place" >&2; exit 5; fi
+      if grep -q "certificate for this host is expired" "$logs/nebula.log" 2>/dev/null; then
+        # Nebula says the same of a certificate that is not valid yet: a machine without a clock battery, before NTP. Then "now" is before this file was written
+        : >"$etc/now"; [ "$nebula/host.crt" -nt "$etc/now" ] && { echo "edge-mesh start: this machine's clock is behind ($(date)): when it is right, run this again" >&2; exit 4; }
+        echo "edge-mesh start: your lease has ended: ask the host for a new place" >&2; exit 5; fi
       echo "edge-mesh start: the lighthouse is not reached: is this machine on the network? Nebula goes on trying (/var/log/nebula.log); then run this again" >&2; exit 4; }
     mss
     # the stored credentials do for a second start; the token only says which CA to expect
-    if running "k3s agent"; then echo "the k3s agent is running already"; else agent_up "$K3S_CA::ended.ended"; fi
-    i=0; until [ "$(kc --kubeconfig "$agent/kubelet.kubeconfig" get node "$NODE_NAME" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)" = True ]; do
+    if [ -n "$(pids "$our_loop")$(pids "k3s agent")" ]; then echo "the k3s agent is running already"; else since=$(date -u +%Y%m%d%H%M%S); agent_up "$K3S_CA::ended.ended"; fi
+    # for some 40 s after a quick reboot the cluster still calls the node Ready: what counts is what this kubelet said since it started
+    ready_since() { said=$(kc --kubeconfig "$agent/kubelet.kubeconfig" get node "$NODE_NAME" -o 'jsonpath={range .status.conditions[?(@.type=="Ready")]}{.status} {.lastHeartbeatTime}{end}' 2>/dev/null) || return 1
+      case "$said" in "True "*) [ "$(printf '%s' "$said" | tr -dc 0-9)" -ge "$since" ] ;; *) return 1 ;; esac; }
+    i=0; until ready_since; do
       i=$((i+1)); [ $i -le 120 ] || { echo "edge-mesh start: $NODE_NAME is not Ready after 120 s: see /var/log/k3s-agent.log" >&2; exit 7; }; sleep 1; done
+    keep_env   # only now: these settings work
     echo "started: $NODE_NAME is Ready in the cluster"
     [ -z "$boot" ] || at_boot ;;
   join)
@@ -126,7 +144,10 @@ case "$cmd" in
     . "$bundle/join.env"
     [ "$(id -u)" = 0 ] || { echo "refusing to join: run as root (sudo edge-mesh join ...): Nebula and k3s need to create a network device and mounts"; exit 6; }
     [ -c /dev/net/tun ] || { echo "refusing to join: no /dev/net/tun (needs a privileged Linux: VM, privileged Docker or WSL2)"; exit 4; }
-    mkdir -p /etc/nebula; cp "$bundle/ca.crt" "$bundle/host.crt" "$bundle/host.key" "$bundle/config.yml" /etc/nebula/
+    # an earlier join of this machine, still running or started at boot: it holds nebula1 and the port with the old certificate
+    if [ -f "$unit" ]; then boot=1; systemctl disable --now --quiet edge-mesh.service || true; fi   # its owner asked for the boot already
+    stop_all "$our_loop" "k3s agent" "$our_nebula"
+    mkdir -p "$nebula"; cp "$bundle/ca.crt" "$bundle/host.crt" "$bundle/host.key" "$bundle/config.yml" "$nebula/"
     nebula_up
     to_lighthouse 30 || { echo "nebula: cannot reach the lighthouse. UDP 4242 to it must be allowed (corporate firewall?); the relay does not help here, it is reached over the same UDP port"; exit 5; }
     mss
@@ -136,18 +157,17 @@ case "$cmd" in
     agent_up "$K3S_TOKEN"
     # no supervisor left looping behind a failed join. By PID from /proc: the k3s image has no pkill (with `set -e` the missing command ended the
     # join with exit 127 and no message, found 2026-10-28)
-    giveup() { kill "$sup" 2>/dev/null || true
-      for p in /proc/[0-9]*; do case "$({ tr '\0' ' ' <"$p/cmdline"; } 2>/dev/null)" in "k3s agent"*) kill "${p#/proc/}" 2>/dev/null || true ;; esac; done
+    giveup() { kill "$sup" 2>/dev/null || true; stop_all "$our_loop" "k3s agent"
       echo "$1"; exit 7; }
     # the agent registers within seconds; a rejected token (burned by the host once a node registered with it, or expired: it lives 8 minutes at most) is only visible in its log, so look for it
-    i=0; until [ -f /var/lib/rancher/k3s/agent/client-kubelet.crt ]; do
+    i=0; until [ -f "$agent/client-kubelet.crt" ]; do
       i=$((i+1)); grep -q "not authorized" /var/log/k3s-agent.log 2>/dev/null && [ $i -gt 15 ] && giveup "refusing to stay: the control plane rejected the join token (already used by a node, or expired: it lives 8 minutes at most). Ask the host for a new invite."
       grep -qi "password rejected" /var/log/k3s-agent.log 2>/dev/null && [ $i -gt 15 ] && giveup "refusing to stay: the control plane refused this node name with this bundle's node password. Ask the host for a new invite."
       [ $i -gt 90 ] && giveup "the node did not register within 90 s: see /var/log/k3s-agent.log"; sleep 1
     done
     # credentials are not a node: the kubelet must start here and create the Node. One that cannot run on this machine never does (seen on WSL2
     # with Docker Desktop's integration: its mount table has a line the kubelet refuses), and "joined" would be a lie. It may read its own Node.
-    i=0; until kc --kubeconfig /var/lib/rancher/k3s/agent/kubelet.kubeconfig get node "$NODE_NAME" >/dev/null 2>&1; do
+    i=0; until kc --kubeconfig "$agent/kubelet.kubeconfig" get node "$NODE_NAME" >/dev/null 2>&1; do
       i=$((i+1)); [ $i -gt 90 ] && giveup "the node did not register within 90 s: the kubelet did not start on this machine. Its last error: $(grep -E '^E[0-9]{4} ' /var/log/k3s-agent.log | tail -1 | cut -c1-300)"
       sleep 1
     done
