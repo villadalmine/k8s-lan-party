@@ -147,7 +147,8 @@ class StartTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("started: ana is Ready", out)
         self.assertIn("nebula -config /etc/nebula/config.yml", calls)
-        self.assertIn("k3s agent --server https://10.77.0.2:6443 --token K10aa::ended.ended --node-name ana --node-ip 10.77.0.9", calls)
+        self.assertIn("k3s agent --server https://10.77.0.2:6443 --token K10aa::ended0.ended00000000000 --node-name ana --node-ip 10.77.0.9", calls)
+        self.assertRegex(calls, r"--token K10aa::[a-z0-9]{6}\.[a-z0-9]{16} ")   # the shape k3s wants (kubeadm's bootstrap token)
         self.assertIn("advmss 860", calls)
         self.assertNotIn("systemctl", calls)
         self.assertEqual((self.tmp / "nebula" / "host.crt").read_text(), "renewed")
@@ -161,7 +162,7 @@ class StartTest(unittest.TestCase):
         self.assertIn("sudo edge-mesh start <bundle-dir>", out)
         rc, out, calls = self.start(str(self.tmp / "bundle"))
         self.assertEqual(rc, 0, out)
-        self.assertIn("--token K10bb::ended.ended", calls)
+        self.assertIn("--token K10bb::ended0.ended00000000000", calls)
         kept = self.tmp / "etc" / "join.env"
         self.assertEqual(kept.stat().st_mode & 0o777, 0o600)
         self.assertNotRegex(kept.read_text(), "secret|hush")

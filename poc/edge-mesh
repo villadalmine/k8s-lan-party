@@ -116,13 +116,13 @@ case "$cmd" in
         echo "edge-mesh start: your lease has ended: ask the host for a new place" >&2; exit 5; fi
       echo "edge-mesh start: the lighthouse is not reached: is this machine on the network? Nebula goes on trying (/var/log/nebula.log); then run this again" >&2; exit 4; }
     mss
-    # the stored credentials do for a second start; the token only says which CA to expect
-    if [ -n "$(pids "$our_loop")$(pids "k3s agent")" ]; then echo "the k3s agent is running already"; else since=$(date -u +%Y%m%d%H%M%S); agent_up "$K3S_CA::ended.ended"; fi
+    # the stored credentials do for a second start; the token only says which CA to expect. It has the shape of one: k3s ends at "invalid token format" otherwise
+    if [ -n "$(pids "$our_loop")$(pids "k3s agent")" ]; then echo "the k3s agent is running already"; else since=$(date -u +%Y%m%d%H%M%S); agent_up "$K3S_CA::ended0.ended00000000000"; fi
     # for some 40 s after a quick reboot the cluster still calls the node Ready: what counts is what this kubelet said since it started
     ready_since() { said=$(kc --kubeconfig "$agent/kubelet.kubeconfig" get node "$NODE_NAME" -o 'jsonpath={range .status.conditions[?(@.type=="Ready")]}{.status} {.lastHeartbeatTime}{end}' 2>/dev/null) || return 1
       case "$said" in "True "*) [ "$(printf '%s' "$said" | tr -dc 0-9)" -ge "$since" ] ;; *) return 1 ;; esac; }
     i=0; until ready_since; do
-      i=$((i+1)); [ $i -le 120 ] || { echo "edge-mesh start: $NODE_NAME is not Ready after 120 s: see /var/log/k3s-agent.log" >&2; exit 7; }; sleep 1; done
+      i=$((i+1)); [ $i -le 120 ] || { echo "edge-mesh start: $NODE_NAME is not Ready after 120 s: see /var/log/k3s-agent.log. Its last error: $(grep -E '^E[0-9]{4} |level=(error|fatal)|^Error' "$logs/k3s-agent.log" 2>/dev/null | tail -n1 | cut -c1-300)" >&2; exit 7; }; sleep 1; done
     keep_env   # only now: these settings work
     echo "started: $NODE_NAME is Ready in the cluster"
     [ -z "$boot" ] || at_boot ;;
