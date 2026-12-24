@@ -465,10 +465,13 @@ the host's existing reconciliation loop. Data sent to the page is redacted for c
 Both are pods in the player's namespace, private, so admission pins them to the player's own node; both take the local Doom image (built
 with `poc/doom/build.sh` and imported into k3s on that node) and need an active party with the game's owner, or the player's own server for
 Play. They count against the player's quota (a spectator 300m CPU and 256Mi, a game client 400m and 384Mi, out of 1000m). A pod left behind
-when a party ends keeps its card, marked inactive, until it is stopped. The routes, all behind the console's token:
+when a party ends keeps its card, marked inactive, until it is stopped. **My agent (#211)** shows the talk with the agent that plays for this person (`edge-mesh agent talk`, [AGENTS.md](AGENTS.md#in-a-friends-game)) and leaves it a
+line. The talk is in files of the person's own home; the model's key stays with the agent and never reaches the console. The routes, all behind the console's token:
 
 | route | what |
 | :--- | :--- |
+| `GET /api/v1/agent`, `POST /api/v1/agent` | the last lines of the talk and whether an agent runs; `{"text": ...}`, up to 500 characters, for it |
+| `GET /api/v1/agent/picture/{name}` | a picture the talk names |
 | `GET /api/v1/watch/{owner}/frame` | the spectator's latest JPEG |
 | `GET /api/v1/play/{owner}/frame` | the game client's latest JPEG (the page asks 10 times a second, less while it is not ready) |
 | `POST /api/v1/play/{owner}/input` | `{"down": [...], "up": [...]}`, at most 8 each, only the game's keys: arrows, Control, space, Alt, Shift, 1-7, comma, period |

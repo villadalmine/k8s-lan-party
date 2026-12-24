@@ -14,6 +14,11 @@
 #   edge-mesh party list                        your consents and what the host says of each (active, waiting, refused, off)
 #   edge-mesh renew [<host.crt>]                install the host's renewal of your mesh certificate (same key, new end; #163): the file the host
 #                                               gave you, or the ConfigMap mesh-cert in your namespace; the old one comes back if Nebula refuses it
+#   edge-mesh agent start <player>|house --image <image>   an AI agent plays for you (#211, docs/AGENTS.md): a player in your namespace, on your
+#                                               machine, joins that game (yours, a party's, the house's under your nickname) with a seat for an agent
+#   edge-mesh agent mcp                         that seat over MCP, on stdio: `claude mcp add doom -- edge-mesh agent mcp`
+#   edge-mesh agent talk [options]              or the terminal agent, with your own key for a model (seat_agent.py --help)
+#   edge-mesh agent status | stop               what it does now; end it
 #   edge-mesh hardware                          say again which NVIDIA GPU this machine has (join does it; for when it changes; #139)
 # The bundle holds: ca.crt host.crt host.key config.yml join.env (K3S_URL, K3S_TOKEN, NODE_NAME, NODE_IP, TRUST) and kubeconfig (the user's).
 set -eu
@@ -21,6 +26,10 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 POC="$SCRIPT_DIR"
 if [ ! -f "$POC/console/player.py" ]; then POC="${EDGE_MESH_POC:-/usr/local/lib/edge-mesh/poc}"; fi
 cmd="${1:-}"; bundle="${2:-}"
+# the player's own credential: KUBECONFIG, or root's from the bundle, or the one `join --user` left to this account
+if [ -n "${KUBECONFIG:-}" ]; then kcfg="$KUBECONFIG"
+elif [ ! -r /etc/edge-mesh/kubeconfig ] && [ -r "${HOME:-/}/.config/edge-mesh/kubeconfig" ]; then kcfg="$HOME/.config/edge-mesh/kubeconfig"
+else kcfg=/etc/edge-mesh/kubeconfig; fi
 case "$cmd" in
   join)
     shift 2 || true
@@ -123,7 +132,7 @@ case "$cmd" in
     echo "hardware: $said; the host sees this, with the CPU and memory your machine offers" ;;
   kubectl)
     shift
-    kc="${KUBECONFIG:-/etc/edge-mesh/kubeconfig}"
+    kc="$kcfg"
     [ -r "$kc" ] || { echo "edge-mesh: no kubeconfig at $kc: join first (sudo edge-mesh join <bundle-dir> --accept-golden-rule) or set KUBECONFIG" >&2; exit 2; }
     ns=$(sed -n 's/^ *namespace: *//p' "$kc" | head -n1)
     # row 6: the API lives only on the control plane's Nebula address, so without the tunnel kubectl would only time out
@@ -193,7 +202,7 @@ case "$cmd" in
         [ -z "$ports" ] || printf '%s' "$ports" | grep -Eqx '[0-9]{1,5}/(TCP|UDP)(,[0-9]{1,5}/(TCP|UDP))*' || { echo "--ports: a list like 10666/UDP,8080/TCP"; exit 2; }
         if [ "$peer" = house ]; then   # #120: the house shows you by a nickname you choose, never your player name
           [ "$verb" = accept ] || { echo "the house invites you; you accept it: edge-mesh party accept house --nick <nickname>"; exit 2; }
-          me=$(tr -d '\r' <"${KUBECONFIG:-/etc/edge-mesh/kubeconfig}" 2>/dev/null | sed -n 's/^ *namespace: *"\{0,1\}play-\([a-z0-9-]*\)"\{0,1\} *$/\1/p' | head -n1)
+          me=$(tr -d '\r' <"$kcfg" 2>/dev/null | sed -n 's/^ *namespace: *"\{0,1\}play-\([a-z0-9-]*\)"\{0,1\} *$/\1/p' | head -n1)
           [ -n "$me" ] || { echo "edge-mesh: your player name is not in the kubeconfig (namespace: play-<name>), so the nickname cannot be checked against it"; exit 2; }
           case "$nick" in *[!a-z0-9-]*|"") nick_ok=no ;; *) nick_ok=yes ;; esac   # one line only: grep -x matches per line
           [ "$nick_ok" = yes ] && printf '%s' "$nick" | grep -Eqx '[a-z][a-z0-9-]{1,14}' && ! printf '%s' "$nick" | grep -Eqx '(robot|watch)-.*|host|house|lh|cp|n1|n2' &&
@@ -210,6 +219,43 @@ case "$cmd" in
       list) "$0" kubectl get configmaps -l edge-mesh/party-consent -o 'custom-columns=PEER:.data.peer,PORTS:.data.ports,NICK:.data.nick,STATUS:.metadata.annotations.edge-mesh/party-status' ;;
       *) echo "usage: edge-mesh party invite|accept <player> [--ports P/TCP,...] | accept house --nick <nickname> | leave [<player>] | list"; exit 2 ;;
     esac ;;
+  agent)
+    self="$SCRIPT_DIR/$(basename -- "$0")"; seat="'$self' kubectl exec -i doom-agent --"
+    usage="usage: edge-mesh agent start <player>|house --image <image> | mcp | talk [options] | status | stop"
+    [ -f "$POC/seat_mcp.py" ] && [ -f "$POC/doom/pod.sh" ] || { echo "the agent's files are missing: install the support files under /usr/local/lib/edge-mesh/poc (docs/JOIN.md)" >&2; exit 2; }
+    verb="${2:-}"; [ $# -lt 2 ] || shift 2
+    case "$verb" in
+      start)
+        peer="${1:-}"; [ $# -eq 3 ] && [ "$2" = --image ] || { echo "$usage" >&2; exit 2; }; image="$3"
+        one_line() { [ "$(printf '%s' "$1" | wc -l)" -eq 0 ]; }   # grep matches line by line
+        one_line "$peer" && printf '%s' "$peer" | grep -Eqx '[a-z][a-z0-9-]{1,19}' || { echo "$usage" >&2; exit 2; }
+        one_line "$image" && printf '%s' "$image" | grep -Eqx 'localhost/emesh-doom:[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}' || { echo "the image is the one poc/doom/build.sh printed: localhost/emesh-doom:..." >&2; exit 2; }
+        me=$(tr -d '\r' <"$kcfg" 2>/dev/null | sed -n 's/^ *namespace: *"\{0,1\}play-\([a-z0-9-]*\)"\{0,1\} *$/\1/p' | head -n1)
+        [ -n "$me" ] || { echo "edge-mesh: your player name is not in the kubeconfig (namespace: play-<name>): join first" >&2; exit 2; }
+        there=$("$0" kubectl get pods -o name) || exit $?
+        ! printf '%s\n' "$there" | grep -qx 'pod/doom-agent' || { echo "an agent's player is there already: edge-mesh agent stop" >&2; exit 2; }
+        name="$me"
+        if [ "$peer" = house ]; then   # broadcast: the nickname of the consent, never the player's name (#120)
+          name=$("$0" kubectl get configmap party-house --ignore-not-found -o 'jsonpath={.data.nick}') || exit $?
+          [ -n "$name" ] || { echo "you are not in the house match: edge-mesh party accept house --nick <nickname>, then again" >&2; exit 2; }
+        fi
+        # you or your agent, one at a time: a second player of one name would be <name>2, and the host closes a house party for that (#148)
+        ! printf '%s\n' "$there" | grep -q '^pod/doom-play-' || { echo "you play from your browser: leave that game first (edge-mesh console)" >&2; exit 2; }
+        pod=$("$POC/doom/pod.sh" agent "$image" "$peer" "$name") || exit $?
+        printf '%s\n' "$pod" | "$0" kubectl apply -f - >/dev/null || exit $?
+        "$0" kubectl wait --for=condition=Ready pod/doom-agent --timeout=120s >/dev/null || { echo "its pod is not ready: edge-mesh kubectl describe pod doom-agent" >&2; exit 1; }
+        i=0; until "$0" kubectl exec doom-agent -- test -s /tmp/seat.json 2>/dev/null; do
+          i=$((i + 1)); [ "$i" -lt 20 ] || { echo "no game answered yet; it goes on trying. Is the party open (edge-mesh party list)? Its log: edge-mesh kubectl logs doom-agent" >&2; exit 3; }; sleep 2
+        done
+        echo "$name is in the game, and plays by itself until an agent gives it orders:"
+        echo "  claude mcp add doom -- $self agent mcp        Claude Code, or any program that starts MCP servers"
+        echo "  OPENROUTER_API_KEY=... edge-mesh agent talk --web    the agent of this project, in the terminal and a page" ;;
+      mcp) exec python3 "$POC/seat_mcp.py" --exec "$seat" "$@" ;;
+      talk) exec python3 "$POC/seat_agent.py" --exec "$seat" "$@" ;;
+      status) "$0" kubectl logs --tail=4 doom-agent; "$0" kubectl exec doom-agent -- cat /tmp/seat.json 2>/dev/null || echo "not in a game now"; echo ;;
+      stop) "$0" kubectl delete pod doom-agent --ignore-not-found --grace-period=2 >/dev/null || exit $?; echo "the agent's player left the game" ;;
+      *) echo "$usage" >&2; exit 2 ;;
+    esac ;;
   console)
     shift
     case "${1:-}" in
@@ -217,5 +263,5 @@ case "$cmd" in
     esac
     [ -f "$POC/console/player.py" ] || { echo "player console files missing; install the console support files under /usr/local/lib/edge-mesh/poc" >&2; exit 2; }
     exec python3 "$POC/console/player.py" serve "$@" ;;
-  *) echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule | edge-mesh kubectl <arguments> | edge-mesh party ... | edge-mesh renew [<host.crt>] | edge-mesh hardware"; exit 2 ;;
+  *) echo "usage: edge-mesh join <bundle-dir> --accept-golden-rule | edge-mesh kubectl <arguments> | edge-mesh party ... | edge-mesh agent ... | edge-mesh renew [<host.crt>] | edge-mesh hardware"; exit 2 ;;
 esac

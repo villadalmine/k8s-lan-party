@@ -624,6 +624,8 @@ class Seen:
         # dead until a bar shows health again: the death scoreboard hides the bar and is not always red (a robot opens no automap)
         was = self.last["dead"] if self.last is not None else False
         p["dead"] = p["dead"] or not p["statusbar"] or (was and not (p["statusbar"] and (p["health"] or 0) > 0))
+        if p["red"] >= DEAD_RED:   # #214: under the red of a death a 1 was read as a 4, and the player told of a kill: the count waits for its next life
+            p["frags"] = (self.bar or {}).get("frags")
         prev = None   # alive or dead: as the last read said; the numbers: as the last read that showed the bar (death hides it)
         if self.last is not None:
             prev = dict(self.bar or self.last, dead=self.last["dead"], statusbar=self.last["statusbar"])

@@ -11,6 +11,7 @@ label (`ROBOT-A`, a few grey pixels under the crosshair). No player is in any of
 | `house-robot-a-a8.rgb.gz`, `house-robot-a-a9.rgb.gz` | alive, then dead: the death screen (red, the scoreboard; the status bar is still there, tinted: ammo 5, health 0 %) |
 | `house-robot-a-pickup-flash.rgb.gz` | 2026-12-15: the gold flash of "You got the rocket launcher!" over the whole screen, status bar included: ammo 20, health 100 %, frags -3, armour 0 %; counters 50/200, 20/50, 5/50 (the launcher brings 5 rockets), 0/300 |
 | `house-robot-a-frags-minus-4.rgb.gz` | 2026-12-15: a real negative frag count: ammo 50, health 100 %, frags -4, armour 0 % |
+| `agent-death-frags-10.rgb.gz` | 2026-12-24, the agent's own screen in the match of v0.19's page: the red of its death over the status bar; the frags are 10 and were read as 40 (#214) |
 | `house-robot-a-team-mate.rgb.gz` | 2026-12-21, a team deathmatch on a workstation (#133): a teammate at arm's length, in the magenta client.sh asks for |
 | `house-robot-a-team-foe.rgb.gz` | the same match: a foe down the corridor, in the default green |
 

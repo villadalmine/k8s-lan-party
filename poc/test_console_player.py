@@ -7,7 +7,9 @@ import http.client
 import io
 import json
 import os
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -191,6 +193,54 @@ class PlayerTest(unittest.TestCase):
                 self.p.act("play-start", {"peer": "bob", "image": img})
         self.assertEqual(e.exception.code, "play-exists")
 
+    def test_play_waits_for_the_agent_that_plays(self):
+        """#211: one player at a time under a name, the person's or their agent's."""
+        self.kc.reply = {"items": [{"metadata": {"name": "doom-agent"}}]}
+        with patch.object(self.p, "get", return_value=[{"peer": "bob", "status": "active: ports 10666/UDP"}]):
+            with self.assertRaises(player.PlayerError) as e:
+                self.p.act("play-start", {"peer": "bob", "image": "localhost/emesh-doom:12.3.0-" + "a" * 12})
+        self.assertEqual((e.exception.status, e.exception.code), (409, "agent-plays"))
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_page_keeps_what_it_said_and_stops_with_a_dead_link(self):
+        """#211's review: a poll cleared every message, and an old tab's token locked the new one out."""
+        js = Path(__file__).resolve().parent / "console" / "player-static" / "player.js"
+        run = """
+const fs = require("fs"), els = {}; let asked = 0, timers = 0, answer = [200, { running: false, talk: [] }];
+const mk = () => ({ children: [], append() {}, appendChild() {}, replaceChildren() {}, addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] });
+global.document = { getElementById: (i) => els[i] ||= mk(), addEventListener() {}, createElement: mk, querySelector: () => null };
+let reloads = 0; global.location = { hash: "", pathname: "/", reload() { reloads++; } }; let kept = "t"; global.sessionStorage = { getItem: () => kept, setItem: (k, v) => { kept = v; } }; const on = {}; global.window = { addEventListener: (k, f) => on[k] = f }; global.history = { replaceState(a, b, url) { location.hash = (/#.*/.exec(url) || [""])[0]; } };
+global.setInterval = () => 0; global.setTimeout = () => { timers++; return 0; }; global.clearTimeout = () => {};
+global.fetch = async () => { asked++; const [s, d] = answer; const r = { status: s, ok: s < 300, json: async () => d, clone: () => r }; return r; };
+const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { nebula: {}, k3s: {} } };
+(0, eval)(fs.readFileSync(process.argv[1], "utf8").replace('"use strict";', "") + ";globalThis.X = { toAgent, pollAgent, poll, api, sendKeys, ask, revive: () => { deadLink = false; banner(''); } };");
+(async () => {
+  const out = {}, say = () => els.banner.textContent; await new Promise((r) => setImmediate(r));
+  answer = [409, { error: "no-agent", message: "nobody plays" }]; const sent = X.toAgent("hi"); answer = [409, { error: "no-agent", message: "nobody plays" }]; await sent;
+  answer = [200, T]; await X.pollAgent(); out.kept = say();
+  answer = [503, { error: "x", message: "no cluster" }]; await X.pollAgent(); out.failed = say(); answer = [200, T]; await X.pollAgent(); out.back = say();
+  const real = global.fetch; global.fetch = async () => { throw new Error("refused"); }; await X.poll(); out.cut = say(); global.fetch = real; await X.pollAgent(); out.again = say();
+  answer = [429, { error: "locked", message: "wait 10 minutes" }]; timers = 0; await X.poll(); out.locked = [say(), timers]; answer = [200, T]; await X.pollAgent(); out.unlocked = say();
+  answer = [401, { error: "token", message: "wrong or expired console token" }]; timers = 0; await X.poll(); out.dead = say(); out.timers = timers;
+  const slow = { status: 504, ok: false, json: async () => ({ error: "x", message: "no answer in 15 s" }) }; let end; X.revive(); global.fetch = () => new Promise((r) => { end = r; });
+  const before = X.poll(); global.fetch = real; await X.sendKeys("bob", ["ArrowUp"], []); end(slow); await before; out.covered = say();
+  X.revive(); await X.sendKeys("bob", ["ArrowUp"], []); out.key = say();
+  asked = 0; await X.pollAgent(); await X.sendKeys("bob", ["ArrowUp"], []); await X.api("GET", "games"); out.asked = asked;
+  const link = "#t=" + "n".repeat(24); location.hash = link; X.revive(); X.ask("status").catch(() => {});   // a request takes the hash first
+  on.hashchange({ newURL: "http://127.0.0.1:1/" + link }); on.hashchange({ newURL: "http://127.0.0.1:1/#other" }); await X.pollAgent(); await X.sendKeys("bob", ["ArrowUp"], []); out.again_from = [reloads, location.hash === link];
+  console.log(JSON.stringify(out));
+})();"""
+        r = subprocess.run(["node", "-e", run, str(js)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual((got["kept"], got["failed"], got["back"], got["timers"], got["asked"]), ("nobody plays", "no cluster", "", 0, 0))
+        self.assertIn("Open the console's new link", got["dead"])
+        self.assertIn("did not answer", got["cut"])
+        self.assertEqual((got["again"], got["locked"], got["unlocked"]), ("", ["wait 10 minutes", 1], ""), "a lock ends by itself: the tab waits for it")
+        self.assertIn("link has ended", got["key"], "a key's answer is enough to know it")
+        self.assertEqual(got["again_from"], [1, True], "the new link pasted into the same tab loads the page again, with the link in the address")
+        self.assertIn("link has ended", got["covered"], "a slow answer from before does not cover it")
+
     def test_120_the_house_is_accepted_with_a_nickname_and_played_under_it(self):
         """#120: the house match is broadcast: the player accepts it with a nickname of their own and plays under it, never their name."""
         before = len(self.kc.calls)
@@ -340,6 +390,35 @@ class PlayerTest(unittest.TestCase):
         status, data = self.request("/api/v1/verbs")
         self.assertEqual(status, 200)
         self.assertNotIn(b"system:serviceaccount", data)
+
+
+class AgentTalk(unittest.TestCase):
+    """#210: the page leaves a line for the agent and shows what it says; it can do nothing else with it."""
+
+    setUp, request = PlayerTest.setUp, PlayerTest.request
+
+    def test_the_page_and_the_agent_talk_through_files(self):
+        import seat_talk
+        self.p.talk = t = seat_talk.Talk(self.home / "seat")
+        self.assertEqual(json.loads(self.request("/api/v1/agent")[1]), {"running": False, "talk": []})
+        self.assertEqual(self.request("/api/v1/agent", "POST", body={"text": "hi"})[0], 409, "nobody plays: nothing is left for later")
+        t.start()
+        self.assertEqual(self.request("/api/v1/agent", "POST", body={"text": "play\nsafe"})[0], 202)
+        for bad in ({"text": ""}, {"text": "x" * 501}, {"text": 5}, {"text": "a", "do": "go"}, ["a"]):
+            self.assertEqual(self.request("/api/v1/agent", "POST", body=bad)[0], 400, str(bad)[:40])
+        self.assertEqual(t.inbox(), ["play safe"])
+        self.assertEqual(t.inbox(), [], "read once")
+        t.say("agent", "I killed one!", str(self.home / "seat" / "20261223-210000-frag-1.png"))
+        got = json.loads(self.request("/api/v1/agent")[1])
+        self.assertEqual((got["running"], got["talk"][0]["text"], got["talk"][0]["picture"]), (True, "I killed one!", "20261223-210000-frag-1.png"))
+        (self.home / "seat" / "20261223-210000-frag-1.png").write_bytes(b"PNG")
+        self.assertEqual(self.request("/api/v1/agent/picture/20261223-210000-frag-1.png"), (200, b"PNG"))
+        for bad in ("talk.jsonl", "..%2f..%2fkubeconfig", "20261223-210000-frag-2.png"):
+            self.assertEqual(self.request("/api/v1/agent/picture/" + bad)[0], 404, bad)
+        self.assertEqual((self.home / "seat" / "talk.jsonl").stat().st_mode & 0o777, 0o600)
+        t.leave("late")
+        t.start()
+        self.assertEqual((t.inbox(), t.last()), ([], []), "a new agent does not obey what was left for the old one")
 
 
 class InstallKubeconfigTest(unittest.TestCase):

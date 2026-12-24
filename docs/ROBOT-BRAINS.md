@@ -429,5 +429,5 @@ how a fight went. A model can still say something silly or untrue without a numb
 | 5 | a small policy that learns to move: tried, no gain, left out | v0.17 (#135) |
 | - | measured against a person | when a person can play the matches (#198) |
 | 4-5 | GPU nodes and the benchmark | v0.18 |
-| - | an AI agent, outside the game, gives orders to the `tactical` brain: [AGENTS.md](AGENTS.md) | v0.19 (#210) |
+| - | an AI agent, outside the game, gives orders to the `tactical` brain: [AGENTS.md](AGENTS.md) | v0.19 (#210); in a friend's game v0.20 (#211) |
 | 6 | an LLM that plans a few times a minute | later (#138) |

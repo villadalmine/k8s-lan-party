@@ -5,6 +5,8 @@ let view = "status", timer = null, expiresAt = null, watchTimer = null, watchUrl
 // #102: the keys the game takes (the pod checks them again); no console key, no Enter, no letters
 const PLAY_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", " ", "Alt", "Shift", ",", ".", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 let playTimer = null, playUrl = null, playPeer = null;
+let lost = false;        // the banner says that a read failed: the next good one clears it, and nothing else on the banner
+let deadLink = false;    // this tab's token is not the console's any more: every further try counts against the right one too
 
 function token() {
   const m = location.hash.match(/^#t=([A-Za-z0-9_-]{20,})$/);
@@ -13,16 +15,28 @@ function token() {
   try { return sessionStorage.getItem("player-token") || window.__playerToken || ""; }
   catch (_) { return window.__playerToken || ""; }
 }
-async function api(method, path, body) {
+const DEAD = "This tab's link has ended, and it has stopped asking. Open the console's new link, here or in another tab (edge-mesh console url).";
+async function ask(path, method = "GET", body) {   // every request of the page: with a dead link none leaves it, or it would lock the new one out
+  if (deadLink) throw new Error(DEAD);
   const opts = { method, cache: "no-store", credentials: "omit", headers: { Authorization: "Bearer " + token() } };
   if (body !== undefined) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
   const r = await fetch("/api/v1/" + path, opts);
+  if (r.status === 401) {
+    const d = await r.clone().json().catch(() => null);
+    if (d && d.error === "token") { deadLink = true; banner(); }
+  }
+  return r;
+}
+async function api(method, path, body) {
+  if (deadLink) { banner(DEAD); return { status: 401, data: { error: "token", message: DEAD } }; }
+  const r = await ask(path, method, body);
   let data; try { data = await r.json(); } catch (_) { data = { message: "the player console returned no JSON" }; }
-  if (r.status === 401 || r.status === 403 || r.status >= 500) banner(data.message || "the API refused the request");
-  else if (r.ok) banner("");
+  if (r.status === 401 || r.status === 403 || (data && data.error === "locked") || r.status >= 500) { banner(data.message || "the API refused the request"); lost = true; }
+  else if (r.ok && lost) banner("");
   return { status: r.status, data };
 }
-function banner(text) { $("banner").textContent = text; $("banner").hidden = !text; }
+function banner(text) { lost = false; if (deadLink) text = DEAD;   // nothing covers it: this tab asks no more
+  $("banner").textContent = text; $("banner").hidden = !text; }
 function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = String(text); if (cls) e.className = cls; return e; }
 function table(rows) {
   if (!Array.isArray(rows) || !rows.length) return el("p", "nothing here", "muted");
@@ -101,8 +115,7 @@ function watching(peer, card) {
   const frame = async () => {
     if (view !== "games" || !card.isConnected) return;
     try {
-      const r = await fetch(`/api/v1/watch/${encodeURIComponent(peer)}/frame`, { cache: "no-store", credentials: "omit",
-        headers: { Authorization: "Bearer " + token() } });
+      const r = await ask(`watch/${encodeURIComponent(peer)}/frame`);
       if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
       if (r.status === 404) { stopImage(card); return; }
       if (r.ok) {
@@ -122,8 +135,7 @@ function stopPlaying() {
 }
 async function sendKeys(peer, down, up) {
   try {
-    await fetch(`/api/v1/play/${encodeURIComponent(peer)}/input`, { method: "POST", cache: "no-store", credentials: "omit",
-      headers: { Authorization: "Bearer " + token(), "Content-Type": "application/json" }, body: JSON.stringify({ down, up }) });
+    await ask(`play/${encodeURIComponent(peer)}/input`, "POST", { down, up });
   } catch (_) { /* a lost key: the next press sends again */ }
 }
 function playing(peer, card) {   // the game in the tab: frames from your own pod, your keys to it; click the picture to play
@@ -151,8 +163,7 @@ function playing(peer, card) {   // the game in the tab: frames from your own po
     if (view !== "games" || playPeer !== peer) return;
     const shown = document.querySelector(".screen img"), said = document.querySelector(".screen p");
     try {
-      const r = await fetch(`/api/v1/play/${encodeURIComponent(peer)}/frame`, { cache: "no-store", credentials: "omit",
-        headers: { Authorization: "Bearer " + token() } });
+      const r = await ask(`play/${encodeURIComponent(peer)}/frame`);
       if (r.status === 401 || r.status === 403) { banner("player console access expired or was refused"); return; }
       if (r.ok && shown) {
         const next = URL.createObjectURL(await r.blob());
@@ -178,8 +189,8 @@ async function poll() {
     if (view === "status" && r.status === 200) draw(r.data);
     else if (view !== "status" && r.status === 200) draw(r.data);
     else if (r.status !== 200) { const box = $("view"); box.replaceChildren(el("p", r.data.message || `HTTP ${r.status}`, "error")); }
-  } catch (e) { banner("the player console did not answer: " + e.message); }
-  finally { timer = setTimeout(poll, 5000); }
+  } catch (e) { banner("the player console did not answer: " + e.message); lost = true; }
+  finally { if (!deadLink) timer = setTimeout(poll, 5000); }
 }
 async function showHostVerbs() {
   const r = await api("GET", "verbs"); if (r.status !== 200 || !Array.isArray(r.data)) return;
@@ -210,4 +221,33 @@ document.addEventListener("DOMContentLoaded", () => {
   $("housejoin").addEventListener("click", () => action("party-accept", "house", "", $("housenick").value.trim()));   // L8; #120: a nickname
   $("houseleave").addEventListener("click", () => action("party-leave", "house"));
   showHostVerbs(); poll();
+});
+
+// #210: the talk with the agent that plays for this person (seat_agent.py on this machine; its key never comes here)
+let agentShown = "";
+async function agentPicture(name, into) {
+  let r; try { r = await ask("agent/picture/" + name); } catch (_) { return; }
+  if (!r.ok) return;
+  const img = el("img"); img.alt = "the player's screen"; img.width = 320; img.src = URL.createObjectURL(await r.blob());
+  img.addEventListener("load", () => URL.revokeObjectURL(img.src)); into.append(img);
+}
+async function pollAgent() {
+  if (deadLink) return;
+  let r; try { r = await api("GET", "agent"); } catch (_) { return; }
+  if (r.status !== 200) return;
+  $("agentstate").textContent = r.data.running ? "Your agent is playing: what you write reaches it in a second."
+    : "No agent plays for you now. Start one on this machine: edge-mesh agent start, then edge-mesh agent talk (docs/AGENTS.md).";
+  $("agentsend").disabled = $("agentphoto").disabled = !r.data.running;
+  const now = JSON.stringify(r.data.talk); if (now === agentShown) return; agentShown = now;
+  $("agenttalk").replaceChildren(...r.data.talk.slice(-20).map((m) => {
+    const p = el("p", `${m.who === "you" ? "You" : "Agent"}: ${m.text}`); if (m.picture) agentPicture(m.picture, p); return p; }));
+}
+async function toAgent(text) { const r = await api("POST", "agent", { text }); banner(r.status === 202 ? "" : r.data.message || "not sent"); pollAgent(); return r.status === 202; }
+$("agentform").addEventListener("submit", async (e) => { e.preventDefault(); const t = $("agenttext").value.trim(); if (t && await toAgent(t)) $("agenttext").value = ""; });
+$("agentphoto").addEventListener("click", () => toAgent("/photo"));
+setInterval(pollAgent, 1500); pollAgent();
+window.addEventListener("hashchange", (e) => {   // the new link pasted into this same tab: begin again, with nothing of the old link in flight
+  if (!/#t=[A-Za-z0-9_-]{20,}$/.test(e.newURL)) return;   // from the event, and back into the address: a request may have taken it already
+  deadLink = true;   // no request until it goes, or it would take the link again
+  history.replaceState(null, "", e.newURL); location.reload();
 });

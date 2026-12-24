@@ -162,6 +162,7 @@ flowchart LR
     p_poc_page_deploy_emesh_live___service["poc/page/deploy/emesh-live-*.service"]
     p_poc_doom_seat_py["poc/doom/seat.py"]
     p_poc_seat_mcp_py["poc/seat_mcp.py"]
+    p_poc_seat_probe_py["poc/seat_probe.py"]
     p_poc_seat_agent_py["poc/seat_agent.py"]
     p_poc_seat_talk_py["poc/seat_talk.py"]
     p_poc_seat_web_py["poc/seat_web.py"]
@@ -361,6 +362,7 @@ flowchart LR
   f_live_page -.-> p_poc_page_static_live_js
   f_live_page -.-> p_poc_page_deploy_emesh_live___service
   s_poc_seat -->|"AS01-AS08"| f_agent_seat
+  s_poc_doom -->|"DM55"| f_agent_seat
   f_agent_seat --> c_Odamex
   f_agent_seat --> c_FreeDM
   f_agent_seat --> c_MCP
@@ -368,6 +370,7 @@ flowchart LR
   f_agent_seat --> c_Python_stdlib
   f_agent_seat -.-> p_poc_doom_seat_py
   f_agent_seat -.-> p_poc_seat_mcp_py
+  f_agent_seat -.-> p_poc_seat_probe_py
   f_agent_seat -.-> p_poc_seat_agent_py
   f_agent_seat -.-> p_poc_seat_talk_py
   f_agent_seat -.-> p_poc_seat_web_py

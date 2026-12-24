@@ -159,5 +159,67 @@ class HouseNickname(unittest.TestCase):
         self.assertIn("your player name is not in the kubeconfig", out)
 
 
+@unittest.skipUnless(SH and os.name == "posix", "needs sh on Linux or macOS")
+class AgentTest(unittest.TestCase):
+    """#211: `edge-mesh agent` makes a pod in the player's own namespace, and reaches it with their own credential."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        b = self.tmp / "bin"
+        b.mkdir()
+        (b / "ip").write_text('#!/bin/sh\necho "    inet 10.77.0.5/24 scope global nebula1"\n')
+        (b / "kubectl").write_text(f'#!/bin/sh\necho "$KUBECONFIG $*" >>{self.tmp}/calls\ncase "$*" in "get pods -o name") echo "$STUB_PODS" ;; "get configmap party-house"*) printf %s "$STUB_NICK" ;;\n'
+                                   f'  "apply -f -") cat >{self.tmp}/pod ;; esac\n')
+        (b / "sleep").write_text("#!/bin/sh\n")
+        for f in b.iterdir():
+            f.chmod(0o755)
+        self.kc = self.tmp / "kubeconfig"
+        self.kc.write_text(KUBECONFIG)
+
+    def agent(self, *args, **env):
+        env = {"PATH": f"{self.tmp / 'bin'}:/usr/bin:/bin", "KUBECONFIG": str(self.kc), **env}
+        r = subprocess.run([SH, str(HERE / "edge-mesh"), "agent", *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        pod = (self.tmp / "pod").read_text() if (self.tmp / "pod").exists() else ""
+        return r.returncode, r.stdout + r.stderr, pod
+
+    IMG = ("--image", "localhost/emesh-doom:12.3.0-abc")
+
+    def test_it_joins_a_friends_game_ones_own_and_the_house_by_nickname(self):
+        code, out, pod = self.agent("start", "bob", *self.IMG)
+        self.assertEqual(code, 0, out)
+        self.assertIn("client.sh doom.play-bob.svc.cluster.local 10666 3600 alice;", pod)
+        self.assertIn("SEAT=1", pod)
+        self.assertIn("automountServiceAccountToken: false", pod)
+        self.assertRegex(out, r"claude mcp add doom -- /.*/edge-mesh agent mcp")
+        self.assertIn("client.sh doom 10666 3600 alice;", self.agent("start", "alice", *self.IMG)[2])
+        self.assertEqual(self.agent("start", "bob", *self.IMG, STUB_PODS="pod/doom-agent-of-mine\npod/my-doom-play-bob")[0], 0, "other pods are no player of theirs")
+        pod = self.agent("start", "house", *self.IMG, STUB_NICK="eagle-eye")[2]
+        self.assertIn("client.sh doom.house.svc.cluster.local 10666 3600 eagle-eye;", pod)
+        self.assertNotIn("alice", pod, "the house is broadcast: never the player's name")
+
+    def test_what_it_refuses_makes_no_pod(self):
+        for args, env, why in ((("start", "bob"), {}, "usage"), (("start", "bob;id", *self.IMG), {}, "usage"), (("start", "bob\nx", *self.IMG), {}, "usage"),
+                               (("start", "bob", "--image", "docker.io/x:1"), {}, "the image"), (("start", "bob", "--image", self.IMG[1] + "\nx: y"), {}, "the image"),
+                               (("start", "house", *self.IMG), {}, "party accept house"), (("start", "bob", *self.IMG), {"STUB_PODS": "pod/doom-agent"}, "there already"),
+                               (("start", "bob", *self.IMG), {"STUB_PODS": "pod/doom-play-bob"}, "from your browser"), (("dance",), {}, "usage"), ((), {}, "usage")):
+            with self.subTest(args=args):
+                code, out, pod = self.agent(*args, **env)
+                self.assertEqual((code, pod), (2, ""), out)
+                self.assertIn(why, out)
+
+    def test_mcp_reaches_only_its_own_pod_with_the_accounts_own_credential(self):
+        home = self.tmp / "home"
+        (home / ".config" / "edge-mesh").mkdir(parents=True)
+        mine = home / ".config" / "edge-mesh" / "kubeconfig"
+        mine.write_text(KUBECONFIG)
+        ask = '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "look"}}\n'
+        r = subprocess.run([SH, str(HERE / "edge-mesh"), "agent", "mcp", "--pictures", str(self.tmp / "pictures")], input=ask, capture_output=True, text=True,
+                           env={"PATH": f"{self.tmp / 'bin'}:/usr/bin:/bin", "HOME": str(home)})
+        self.assertIn('"id": 1', r.stdout, r.stderr)
+        if not os.access("/etc/edge-mesh/kubeconfig", os.R_OK):
+            self.assertEqual((self.tmp / "calls").read_text(), f"{mine} exec -i doom-agent -- sh -c cat /tmp/seat.json\n")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -326,7 +326,7 @@ features:
     docs: [docs/LIVE-PAGE.md, docs/PUBLIC-PAGE.md, docs/CONSOLE-BOTS.md, docs/ROBOT-BRAINS.md]
 
   - id: agent-seat
-    description: a seat for an AI agent on one machine (#210, docs/AGENTS.md) - one command starts a match in containers; an agent gives its player orders over MCP and the robot's reflexes carry them out, a person talks to it in the terminal or a local page, or takes the player and plays by hand
+    description: a seat for an AI agent on one machine (#210, docs/AGENTS.md) - one command starts a match in containers; an agent gives its player orders over MCP and the robot's reflexes carry them out, a person talks to it in the terminal or a local page, or takes the player and plays by hand; on a machine that joined by invite, edge-mesh agent seats the player's own agent in a friend's game with their own credential (#211)
     layer: admission
     user_facing: true
     releases: ["v0.19.0-poc"]
@@ -337,7 +337,8 @@ features:
       seen_in: "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed. v0.19.0-poc: in one match, an agent plays and answers the person who writes to it, and a Claude Code session plays the second seat."
     proven_by:
       - {suite: poc-seat, steps: [AS01-AS08]}
-    paths: [poc/doom/seat.py, poc/seat_mcp.py, poc/seat_agent.py, poc/seat_talk.py, poc/seat_web.py, poc/seat-try.sh, poc/poc-seat.sh, poc/test_seat.py]
+      - {suite: poc-doom, steps: [DM55]}
+    paths: [poc/doom/seat.py, poc/seat_mcp.py, poc/seat_probe.py, poc/seat_agent.py, poc/seat_talk.py, poc/seat_web.py, poc/seat-try.sh, poc/poc-seat.sh, poc/test_seat.py]
     components: [Odamex, FreeDM, MCP, podman or Docker, Python stdlib]
     docs: [docs/AGENTS.md, docs/ROBOT-BRAINS.md]
 

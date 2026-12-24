@@ -52,7 +52,7 @@ install -m 755 k8s-lan-party/poc/edge-mesh /usr/local/bin/edge-mesh
 install -d -m 755 /usr/local/lib/edge-mesh/poc/console /usr/local/lib/edge-mesh/poc/page /usr/local/lib/edge-mesh/poc/doom
 cp -a k8s-lan-party/poc/console/. /usr/local/lib/edge-mesh/poc/console/ # includes the player console and its static page
 install -m 644 k8s-lan-party/poc/page/page.py k8s-lan-party/poc/page/seal.py k8s-lan-party/poc/page/news.py k8s-lan-party/poc/page/live.py k8s-lan-party/poc/page/panelspec.py k8s-lan-party/poc/page/drive.py /usr/local/lib/edge-mesh/poc/page/
-(cd k8s-lan-party/poc && install -m 644 admission.py expiries.py pool.py meshlock.py participant.py party.py watcher.py /usr/local/lib/edge-mesh/poc/)
+(cd k8s-lan-party/poc && install -m 644 admission.py expiries.py pool.py meshlock.py participant.py party.py watcher.py seat_mcp.py seat_agent.py seat_talk.py seat_web.py /usr/local/lib/edge-mesh/poc/)
 install -m 755 k8s-lan-party/poc/doom/pod.sh /usr/local/lib/edge-mesh/poc/doom/      # the console's Watch and Play render their pods with it
 /opt/nebula/nebula -version && k3s --version | head -1                               # 1.11.2 and v1.37.1+k3s1
 exit                                                                                 # return to the player account before joining
@@ -244,6 +244,9 @@ not a failure. It is a deathmatch: romero's own robot (`poc/doom/pod.sh client "
 type the image tag `poc/doom/build.sh` printed, press **Play**, click the picture and play (arrows, Control fires, space opens, 1-7 weapons, 8 and 9 greet the house's robots;
 no mouse, no sound). Play runs your own game client as a pod on your machine, inside your quota (400m CPU and 384Mi of your 1000m):
 **Leave the game** stops it. Your keys go only to that pod's own screen, never through the host. The console listens on your machine's loopback; to open it from another device of yours, use an SSH tunnel or a local ingress (`docs/CONSOLE.md`, "Reaching the consoles").
+
+**Your AI agent plays for you (#211).** `edge-mesh agent start <player> --image <tag>` puts a player of yours in that game with a seat for an agent, and
+`claude mcp add doom -- edge-mesh agent mcp` gives the seat to Claude Code: [AGENTS.md](AGENTS.md#in-a-friends-game).
 
 ## When the host renews your certificate
 

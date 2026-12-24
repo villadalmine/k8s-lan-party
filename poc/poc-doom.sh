@@ -448,6 +448,26 @@ host_game() { # #102, host mode: game stop ends romero's server (typed confirmat
   [ "$(k get pod doom-server -n play-romero -o jsonpath='{.spec.nodeName}')" = romero ] &&
   out_has "runs already" "$MESH" host game start romero &&
   K petersen delete pod doom-play-romero --ignore-not-found --wait=false >/dev/null; }
+agent_joins() { # #211: an AI agent plays from petersen's machine, which joined by invite. As her own account (no root), with what docs/JOIN.md
+  # installs there: `edge-mesh agent start` puts her player in romero's game, a program that speaks MCP gives it orders through
+  # `edge-mesh agent mcp`, and the game shows them done. No model: poc/seat_probe.py says the same a model would
+  local lib=/usr/local/lib/edge-mesh/poc o rc joined
+  incus exec emesh-petersen -- sh -c "id -u player >/dev/null 2>&1 || useradd -m -s /bin/sh player; mkdir -p $lib/doom" &&
+  tar cf - --exclude=__pycache__ -C "$POC" console page/page.py page/seal.py page/news.py page/live.py page/panelspec.py page/drive.py admission.py expiries.py pool.py \
+    meshlock.py participant.py party.py watcher.py seat_mcp.py seat_agent.py seat_talk.py seat_web.py doom/pod.sh | incus exec emesh-petersen -- tar xf - -C "$lib" &&
+  incus file push -q "$POC/seat_probe.py" emesh-petersen/usr/local/bin/seat_probe.py &&
+  incus exec emesh-petersen -- python3 "$lib/console/player.py" install-kubeconfig --source /etc/edge-mesh/kubeconfig --user player >/dev/null || return 1
+  as_player() { local c; printf -v c '%q ' "$@"; incus exec emesh-petersen -- su - player -c "$c"; }
+  joined=$(server_log | grep -c 'petersen joined the game')
+  K petersen wait --for=delete pod/doom-play-romero --timeout=60s >/dev/null 2>&1   # DM33 let go of it
+  say player "petersen's own AI agent plays for her: her player joins romero's game with a seat for it"
+  show player "edge-mesh agent start romero --image $DOOM_IMG" as_player /usr/local/bin/edge-mesh agent start romero --image "$DOOM_IMG" || return 1
+  [ "$(server_log | grep -c 'petersen joined the game')" -gt "$joined" ] && [ "$(K petersen get pod doom-agent -o jsonpath='{.spec.nodeName}')" = petersen ] || return 1
+  show player "an agent's calls, over edge-mesh agent mcp" as_player python3 /usr/local/bin/seat_probe.py /usr/local/bin/edge-mesh agent mcp || return 1
+  # nobody else's: carmack's credential does not reach her seat, and the pod itself holds no credential
+  o=$(K carmack exec -n play-petersen doom-agent -- cat /tmp/seat.json 2>&1); rc=$?; echo "carmack asks for her seat: exit $rc: $o" | tail -2; [ "$rc" -eq 13 ] || return 1
+  K petersen exec doom-agent -- test ! -e /var/run/secrets/kubernetes.io || return 1
+  out_has "left the game" as_player /usr/local/bin/edge-mesh agent stop && [ -z "$(K petersen get pod doom-agent --ignore-not-found -o name)" ]; }
 watch_cap() { # WB05: the host's spectator counts against watch-host's quota (the cap on the host's views); at the cap one more is refused
   # by the API server. Also the measure the cap is sized from: the spectator's real CPU over 20 s, from its own cgroup (cpu.stat).
   local u1 u2 q rq used o
@@ -1196,6 +1216,7 @@ step DM43 "#163: the host's own machine renewed in place (the same key, a later 
 step DM31 "#102: petersen plays romero's game from her browser's path: her own game client on her node, no hostPort; the server says she joined" play_up
 step DM32 "#102: from her node her keys move her game (frames change with keys, hardly without); no secret, the console key, Enter and another node are refused; latency measured" play_keys
 step DM33 "#102: the host stops romero's game server (game stop) and starts it again (game start) on his node; a second start changes nothing" host_game
+step DM55 "#211: petersen's machine, which joined by invite, seats an AI agent: as her own account, edge-mesh agent start puts her player in romero's game; over edge-mesh agent mcp an order takes it to the place it names, what is not an order is refused, and each answer's time is measured; carmack's credential does not reach her seat; stop leaves no pod" agent_joins
 step DM34 "LV08: the house match (#113): house is the host's (own node, no credential); its server, two robots and a spectator for each run on hostpc; its frames change, and when robot-a joins again its spectator follows it again (#120)" dumped house_up
 step DM40 "#121: the robots' brains: robot-a plays reflex (it reads its own screen) and robot-b the old pattern, as asked; over 5 minutes each robot's CPU and throttling are measured and the frags counted (data, not a condition)" dumped brains
 step DM44 "#129: the host changes robot-b's brain to reflex with mesh host bot-profile: only robot-b starts again, its pod runs reflex and reads its own screen, robot-a is not touched; mesh host bots says so" dumped bot_profile

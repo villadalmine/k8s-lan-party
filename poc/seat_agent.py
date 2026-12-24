@@ -184,7 +184,7 @@ def inline(b64: str) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exec", default="edge-mesh kubectl exec -i doom-client --")
+    ap.add_argument("--exec", default="edge-mesh kubectl exec -i doom-agent --")
     ap.add_argument("--model", default="tencent/hy4-flash")
     ap.add_argument("--url", default="https://openrouter.ai/api/v1")
     ap.add_argument("--key-file", type=Path)

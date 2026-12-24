@@ -13,6 +13,8 @@
 #   poc/doom/pod.sh bot "$IMAGE" a [reflex] | kubectl -n house apply -f -    # doom-bot-a: a robot that plays the house match (docs/LIVE-PAGE.md)
 #     for ever, 10 minutes at a time (robot a to d); its brain (#121, brain.py): reflex (the default), pattern, random, tactical, team or detector; then its side in a team match, blue or red (#133); the house's
 #     server and spectator are `server` and `watcher ... house host <bot>`
+#   poc/doom/pod.sh agent "$IMAGE" romero petersen | edge-mesh kubectl apply -f -   # doom-agent: petersen's player in romero's game, with a seat
+#     for an AI agent (#211, `edge-mesh agent start`); in the house's, the nickname of the consent
 #   poc/doom/pod.sh probe "$AGNHOST_IMAGE" | ...                       # doom-probe (only the suite): answers UDP on 10666 with its name, so
 #                                                                       # `client.sh --probe` tells an open party from a closed one without joining the game
 set -eu
@@ -46,8 +48,15 @@ case "${1:-}" in
     side="${5:-}"; [[ "$side" =~ ^(blue|red)?$ ]] || { echo "a bot's side is blue or red" >&2; exit 2; }   # #133
     name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do ${side:+TEAM=$side }${skill:+SKILL=$skill }BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
     port=; pull=Never; cpu=400m; mem=384Mi ;;
+  agent)
+    target="${3:?server owner}"; player="${4:?name in the game}"
+    [[ "$target" =~ ^[a-z][a-z0-9-]{1,19}$ && "$player" =~ ^[a-z][a-z0-9-]{1,19}$ ]] || { echo "invalid player name" >&2; exit 2; }
+    if [ "$target" = "$player" ]; then svc=doom; else svc=$(svc_of "$target"); fi
+    name=doom-agent; cmd="/bin/sh, -c, \"while :; do SEAT=1 BRAIN=tactical SKILL=${SKILL:-normal} CONNECT_WAIT=40 client.sh $svc 10666 3600 $player; sleep 5; done\""
+    [[ "${SKILL:-normal}" =~ ^(easy|normal|hard)$ ]] || { echo "SKILL is easy, normal or hard" >&2; exit 2; }
+    port=; pull=Never; cpu=400m; mem=384Mi ;;
   probe) name=doom-probe cmd="/agnhost, netexec, --udp-port=10666, --http-port=8080" port=10666 pull=IfNotPresent cpu=200m mem=128Mi ;;   # a public image, pulled as poc-party's
-  *) echo "usage: pod.sh server|client|watcher|player|bot|probe <image> [target] [watcher|player] [follow] [view]" >&2; exit 2 ;;
+  *) echo "usage: pod.sh server|client|watcher|player|bot|agent|probe <image> [target] [watcher|player] [follow] [view]" >&2; exit 2 ;;
 esac
 img="${2:?image}"
 printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s, labels: {app: %s}}\nspec:\n  automountServiceAccountToken: false\n' "$name" "$name"
