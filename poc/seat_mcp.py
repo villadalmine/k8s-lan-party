@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """An agent's seat in the game, over MCP (#210): Claude Code, Hermes, opencode, Antigravity or any client that speaks MCP plays through it.
 
-    seat_mcp.py --exec "edge-mesh kubectl exec -i doom-client --"      stdio, one JSON-RPC message a line; it runs on the player's own machine
+    seat_mcp.py --exec "edge-mesh kubectl exec -i doom-agent --"      what `edge-mesh agent mcp` runs (#211); stdio, one JSON-RPC message a line; it runs on the player's own machine
 
 Four tools. `look`: what the player knows now. `order`: what it does next (seat.py, in the pod, says which orders there are); it answers with
 what the player knows a moment later. `wait`: until it kills or dies. `picture`: its screen now, or at a kill. Nothing else can be asked: no text reaches a shell, no console, no cluster verb. Standard library only."""
@@ -149,7 +149,7 @@ def answer(seat: Seat, m: dict) -> dict | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--exec", default="edge-mesh kubectl exec -i doom-client --", help="how to run a command in the player's pod")
+    ap.add_argument("--exec", default="edge-mesh kubectl exec -i doom-agent --", help="how to run a command in the player's pod")
     ap.add_argument("--pictures", default=os.path.expanduser(FOLDER), help="where pictures are saved")
     a = ap.parse_args()
     seat = Seat(shlex.split(a.exec), folder=a.pictures)

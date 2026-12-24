@@ -1,5 +1,5 @@
 """A player's machine gets only some of poc/ (docs/JOIN.md, and poc/doom/week.sh for the week's demo): every module the player console
-imports, and doom/pod.sh, must be in both lists (a missing one failed only on a real machine: ModuleNotFoundError)."""
+and `edge-mesh agent` import, and doom/pod.sh, must be in both lists (a missing one failed only on a real machine: ModuleNotFoundError)."""
 import ast
 import unittest
 from pathlib import Path
@@ -10,7 +10,7 @@ DIRS = [POC, POC / "console", POC / "page"]
 
 
 def closure() -> set[str]:
-    seen, todo = set(), [POC / "console" / "player.py"]
+    seen, todo = set(), [POC / "console" / "player.py", POC / "seat_mcp.py", POC / "seat_agent.py"]   # and what `edge-mesh agent` runs
     while todo:
         f = todo.pop()
         if f in seen:

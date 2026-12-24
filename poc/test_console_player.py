@@ -342,6 +342,35 @@ class PlayerTest(unittest.TestCase):
         self.assertNotIn(b"system:serviceaccount", data)
 
 
+class AgentTalk(unittest.TestCase):
+    """#210: the page leaves a line for the agent and shows what it says; it can do nothing else with it."""
+
+    setUp, request = PlayerTest.setUp, PlayerTest.request
+
+    def test_the_page_and_the_agent_talk_through_files(self):
+        import seat_talk
+        self.p.talk = t = seat_talk.Talk(self.home / "seat")
+        self.assertEqual(json.loads(self.request("/api/v1/agent")[1]), {"running": False, "talk": []})
+        self.assertEqual(self.request("/api/v1/agent", "POST", body={"text": "hi"})[0], 409, "nobody plays: nothing is left for later")
+        t.start()
+        self.assertEqual(self.request("/api/v1/agent", "POST", body={"text": "play\nsafe"})[0], 202)
+        for bad in ({"text": ""}, {"text": "x" * 501}, {"text": 5}, {"text": "a", "do": "go"}, ["a"]):
+            self.assertEqual(self.request("/api/v1/agent", "POST", body=bad)[0], 400, str(bad)[:40])
+        self.assertEqual(t.inbox(), ["play safe"])
+        self.assertEqual(t.inbox(), [], "read once")
+        t.say("agent", "I killed one!", str(self.home / "seat" / "20261223-210000-frag-1.png"))
+        got = json.loads(self.request("/api/v1/agent")[1])
+        self.assertEqual((got["running"], got["talk"][0]["text"], got["talk"][0]["picture"]), (True, "I killed one!", "20261223-210000-frag-1.png"))
+        (self.home / "seat" / "20261223-210000-frag-1.png").write_bytes(b"PNG")
+        self.assertEqual(self.request("/api/v1/agent/picture/20261223-210000-frag-1.png"), (200, b"PNG"))
+        for bad in ("talk.jsonl", "..%2f..%2fkubeconfig", "20261223-210000-frag-2.png"):
+            self.assertEqual(self.request("/api/v1/agent/picture/" + bad)[0], 404, bad)
+        self.assertEqual((self.home / "seat" / "talk.jsonl").stat().st_mode & 0o777, 0o600)
+        t.leave("late")
+        t.start()
+        self.assertEqual((t.inbox(), t.last()), ([], []), "a new agent does not obey what was left for the old one")
+
+
 class InstallKubeconfigTest(unittest.TestCase):
     def test_installs_atomic_user_owned_0600_file_and_refuses_symlink_dir(self):
         with tempfile.TemporaryDirectory() as t:

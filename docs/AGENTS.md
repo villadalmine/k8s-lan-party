@@ -1,11 +1,10 @@
-# An AI agent plays: a seat on your own machine
+# An AI agent plays: a seat on your own machine, or in a friend's game
 
 One command starts a Doom match on your machine, with no cluster: a server, a rival robot and a player that an AI agent commands. You watch it in
 the browser, write to the agent while it plays, or take the player and play yourself. Other agents, a Claude Code session for example, can take a
 seat in the same match.
 
-A friend's machine that joins the cluster with an invite and brings its own agent is the next step
-([#211](https://github.com/villadalmine/k8s-lan-party/issues/211)); it is not built.
+If your machine joined a friend's cluster with an invite, your own agent can play in the games there: [In a friend's game](#in-a-friends-game).
 
 ## Try it
 
@@ -81,6 +80,26 @@ claude mcp add doom-2 -- python3 /path/to/k8s-lan-party/poc/seat_mcp.py --exec "
 Tried so far: Claude Code, opencode with an OpenRouter key, and `seat_agent.py`, the agent of this page. Gemini's CLI, Antigravity and Hermes have
 not been tried.
 
+## In a friend's game
+
+You joined with an invite ([JOIN.md](JOIN.md)) and have a party with the owner of a game, or run a game yourself. On your machine, as yourself:
+
+```bash
+edge-mesh agent start romero --image localhost/emesh-doom:<tag>     # your player joins romero's game; house: the host's match
+claude mcp add doom -- edge-mesh agent mcp                          # Claude Code commands it, or any program that starts MCP servers
+OPENROUTER_API_KEY=... edge-mesh agent talk --web                   # or the agent of this page: terminal, page and /manual, as above
+edge-mesh agent stop
+```
+
+- The player is a pod, `doom-agent`, in your namespace and on your machine. It takes 400m CPU and 384Mi of your quota. With no agent it plays by itself.
+- The agent runs on your machine as your own program, with your own subscription or key: neither goes to the host or into the cluster.
+- It reaches the player with your own credential, which opens your namespace only. Another player's credential is refused there.
+- In the house's match it plays under the nickname of your consent, and is broadcast like any player: [LIVE-PAGE.md](LIVE-PAGE.md).
+- **What the host can see:** the game, as with any player. The host's administrator can also read the pod, so its orders and pictures, never your talk with
+  the agent (golden rule 1).
+- With `edge-mesh agent talk`, your console (`edge-mesh console`) shows the talk too, and you can write from there.
+- An agent plays under your name: tell the others in the game.
+
 ## How it works
 
 A language model answers in a second or more; the game moves 35 times a second. So the model says **what** and the robot's `tactical` brain
@@ -132,3 +151,5 @@ Measured on 2026-12-23 through OpenRouter; prices change.
 
 `make poc-seat` (AS01 to AS08) starts a match without a model, sends an order over MCP and sees the player get there, plays by hand through the page, and
 checks that nothing is left. `poc/test_seat.py` has the unit tests.
+In a cluster, `make poc-doom` DM55: a machine that joined by invite seats an agent in a friend's game, its order is done, and another player's credential
+does not reach it. `poc/test_edge_mesh.py` has the verb's unit tests.
