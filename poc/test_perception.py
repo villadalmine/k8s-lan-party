@@ -149,6 +149,19 @@ class Events(unittest.TestCase):
             self.assertIn("respawned", on_disk["events"])
             self.assertIn("1 self-kills", seen.summary())
 
+    def test_a_count_read_under_the_red_of_a_death_is_no_kill(self):
+        """#214, recorded 2026-12-24: the counter says 10 and the red screen makes it read as 40."""
+        red = pc.load(str(DATA / "agent-death-frags-10.rgb.gz"))
+        self.assertGreaterEqual(pc.perceive(red, FONT)["red"], brain.DEAD_RED)
+        seen = brain.Seen("/nonexistent.wad", "/nonexistent/p.json", 1)
+        seen.font = FONT
+        ten = number(frame("a6"), 10, pc.FIELDS["frags"])
+        got = [seen.frame(f) for f in (ten, red, red, ten)]
+        self.assertEqual([p["frags"] for p in got], [10, 10, 10, 10])
+        self.assertEqual([(seen.count[k]) for k in ("frags", "self-kills", "deaths")], [0, 0, 1])
+        seen.frame(red)
+        self.assertEqual(seen.frame(number(ten, 11, pc.FIELDS["frags"]))["events"].count("frag"), 1, "a rocket that killed after its owner died is told in the next life")
+
     def test_no_font_no_perception_and_the_robot_plays_on(self):
         seen = brain.Seen("/nonexistent.wad", "/nonexistent/p.json", 1)
         self.assertIsNone(seen.frame(frame("a3")))
