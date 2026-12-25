@@ -221,11 +221,11 @@ More rows (and which ones each step tests) are in the [error matrix](docs/DESIGN
 ## Roadmap
 
 **Built and tested:** the join, Cilium with WireGuard, placement by trust, mutual auth by policy, a namespace and a kubeconfig per player, the pool with its
-waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry.
+waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry,
+a machine that comes back after a restart, the match under [Agones](docs/AGONES.md) when the host chooses it.
 Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
-**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.21**, a joined machine
-that comes back after a reboot, and the match as a Kubernetes resource with [Agones](docs/AGONES.md), when the host chooses it; **v0.22**, one door for the AI: a gateway with a budget per
+**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.22**, one door for the AI: a gateway with a budget per
 player, and a robot that plans with a language model; **v0.23**, agents that talk to agents, by A2A; **v0.24**, the GPU as a Kubernetes resource.
 
 Later: the host's panel with actions.

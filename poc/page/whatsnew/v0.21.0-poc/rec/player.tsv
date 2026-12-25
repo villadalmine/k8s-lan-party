@@ -1,0 +1,24 @@
+0.000	note	carmack joined this cluster by invite, and the house offers a party
+0.054	cmd	edge-mesh party accept house --nick eagle
+0.559	out	party with house: your consent is recorded; it opens once house agrees too (the host's next tick); see: edge-mesh party list
+0.559	out	the house match is BROADCAST on the public page (/live): anyone can watch it, you in it, as eagle: your nickname and a view through your eyes are shown there, never your player name. Leave it with: edge-mesh party leave house
+14.551	note	in the game for two minutes, as eagle
+14.601	cmd	edge-mesh kubectl exec doom-client -- client.sh doom.house.svc.cluster.local 10666 120 eagle
+15.036	out	client eagle: connecting to doom.house.svc.cluster.local:10666
+37.297	out	client eagle: server: k8s-lan-party doom
+37.297	out	client eagle: map MAP15 "Shallow Complex"
+40.260	out	client eagle: in the game, playing 120 s
+161.163	out	client eagle: brain reflex: 588 frames (0 dropped), 13 walls, 27 aims, 1 hits, 0 ticks driven; perceived 117 times (32 ms each): 2 frags, 0 self-kills, 7 pickups, 0 hits, 3 deaths; 16 sectors, 74 ms of CPU a second; hard
+162.803	out	client eagle: left the game after 120 s
+162.815	out	client eagle: match.gif 1631200 bytes
+241.887	note	later: this machine is to come back by itself after a restart
+241.932	cmd	sudo edge-mesh start --at-boot
+242.211	out	Nebula is running already
+242.618	out	the k3s agent is running already
+242.794	out	started: carmack is Ready in the cluster
+243.462	out	at every boot this machine joins the mesh again; to end that: sudo systemctl disable edge-mesh
+318.338	note	after the power cut, with nothing typed
+318.385	cmd	uptime -p
+318.478	out	up 0 minutes
+318.539	cmd	systemctl is-active edge-mesh
+318.664	out	active

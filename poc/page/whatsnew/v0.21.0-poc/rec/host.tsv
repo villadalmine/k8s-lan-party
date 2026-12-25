@@ -1,0 +1,52 @@
+0.000	note	Agones is off by default. Asked for, it says what it wants before it installs anything
+0.049	cmd	mesh host house engine agones
+0.397	out	house: Agones's controller may read every Secret of this cluster and create or delete pods in every namespace. It runs on your own machine only, never on a player's (docs/AGONES.md). To accept it: mesh host house engine agones --accept-cluster-wide
+0.451	cmd	mesh host house engine agones --accept-cluster-wide
+22.085	out	house: the match runs under Agones from its next start (mesh host house start)
+22.134	cmd	mesh host house start
+27.349	out	house: its quota (3000m of CPU, 2560 MiB) is more than the machine it runs on can give (hostpc: 2000m, 2830 MiB allocatable). It runs while the pods use less than their limits; if the match stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has what each pod uses)
+32.641	out	house: the match runs (server, robots robot-a and robot-b, the spectators doom-watch-house following robot-a and doom-watch-house-b following robot-b; frames: mesh host house frame [b])
+48.243	note	two robots play: nobody would notice if this match were replaced, so it is Ready
+48.288	cmd	kubectl get gameservers -n house -o custom-columns=MATCH:.metadata.name,STATE:.status.state,VERSION:.spec.template.spec.containers[0].image
+48.554	out	MATCH              STATE   VERSION
+48.554	out	doom-nhxg9-tmsfl   Ready   localhost/emesh-doom:12.3.0-154719b4df0c
+102.215	note	a person came in: the match is Allocated
+102.265	cmd	kubectl get gameservers -n house -o custom-columns=MATCH:.metadata.name,STATE:.status.state,VERSION:.spec.template.spec.containers[0].image
+102.516	out	MATCH              STATE       VERSION
+102.516	out	doom-nhxg9-tmsfl   Allocated   localhost/emesh-doom:12.3.0-154719b4df0c
+110.603	note	the host upgrades the game in the middle of it
+110.650	cmd	mesh host house start
+114.241	out	house: its quota (3000m of CPU, 2560 MiB) is more than the machine it runs on can give (hostpc: 2000m, 2830 MiB allocatable). It runs while the pods use less than their limits; if the match stutters, this is why: a bigger machine, or fewer views (docs/CAPACITY.md has what each pod uses)
+114.823	out	house: its robots and views follow when the match is on localhost/emesh-doom:12.3.0-bc3c7b6635ac (live auto does it, or mesh host house start again)
+115.791	out	house: the match goes to localhost/emesh-doom:12.3.0-bc3c7b6635ac when nobody plays (mesh host house status)
+117.481	out	house: the match runs (server, robots robot-a and robot-b, the spectators doom-watch-house following robot-a and doom-watch-house-b following robot-b; frames: mesh host house frame [b])
+123.948	out	house: a view through eagle's eyes is on (/live)
+144.010	note	20 seconds later: nothing happened to the match, because eagle is still in it
+144.064	cmd	kubectl get gameservers -n house -o custom-columns=MATCH:.metadata.name,STATE:.status.state,VERSION:.spec.template.spec.containers[0].image
+144.298	out	MATCH              STATE       VERSION
+144.298	out	doom-nhxg9-tmsfl   Allocated   localhost/emesh-doom:12.3.0-154719b4df0c
+229.940	note	eagle left by themselves; 7 seconds later the new version was Ready
+229.996	cmd	kubectl get gameservers -n house -o custom-columns=MATCH:.metadata.name,STATE:.status.state,VERSION:.spec.template.spec.containers[0].image
+230.254	out	MATCH              STATE   VERSION
+230.254	out	doom-7tsxf-jnzw6   Ready   localhost/emesh-doom:12.3.0-bc3c7b6635ac
+278.638	note	now the server hangs: its process is stopped with a signal, and it answers nobody
+281.692	cmd	kubectl get pod doom-7tsxf-jnzw6 -n house
+281.939	out	NAME               READY   STATUS    RESTARTS   AGE
+281.939	out	doom-7tsxf-jnzw6   3/3     Running   0          58s
+281.998	note	for Kubernetes all is well: Running
+301.619	note	Agones saw it: 23 seconds after it hung, another match is Ready
+301.662	cmd	kubectl get gameservers -n house -o custom-columns=MATCH:.metadata.name,STATE:.status.state,VERSION:.spec.template.spec.containers[0].image
+301.934	out	MATCH              STATE   VERSION
+301.934	out	doom-7tsxf-jc22j   Ready   localhost/emesh-doom:12.3.0-bc3c7b6635ac
+303.627	note	carmack's machine loses its power
+352.756	cmd	kubectl get nodes -o custom-columns=MACHINE:.metadata.name,READY:.status.conditions[-1].status
+353.054	out	MACHINE   READY
+353.054	out	carmack   Unknown
+353.054	out	cp        True
+353.054	out	hostpc    True
+378.087	note	the power is back; 25 seconds later the machine is in the game again, and nobody touched it
+378.131	cmd	kubectl get nodes -o custom-columns=MACHINE:.metadata.name,READY:.status.conditions[-1].status
+378.373	out	MACHINE   READY
+378.373	out	carmack   True
+378.373	out	cp        True
+378.373	out	hostpc    True

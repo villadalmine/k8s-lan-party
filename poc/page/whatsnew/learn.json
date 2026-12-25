@@ -241,7 +241,7 @@
     "concept": "Overlay mesh (Nebula) and remote node join: a machine on any network becomes a Kubernetes node over an encrypted tunnel.",
     "id": "join",
     "real_world": "Branch offices, rented GPUs and hybrid home and cloud nodes that join a cluster even behind NAT.",
-    "seen_in": "v0.2.0-poc: an AWS machine follows JOIN.md, joins and is Ready in 2 min 30 s."
+    "seen_in": "v0.2.0-poc: an AWS machine follows JOIN.md, joins and is Ready in 2 min 30 s. v0.21.0-poc: a joined machine loses its power, and is Ready again by itself."
    },
    {
     "analogy": "A locker with a timer: you get a key, and it stops working when the hour is over.",
@@ -295,6 +295,22 @@
     "id": "agent-seat",
     "real_world": "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true.",
     "seen_in": "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed. v0.19.0-poc: in one match, an agent plays and answers the person who writes to it, and a Claude Code session plays the second seat. v0.20.0-poc: from a machine that joined by invite, Hermes commands petersen's player in romero's game, and carmack's credential does not reach it."
+   }
+  ],
+  "v0.21.0-poc": [
+   {
+    "analogy": "You plug your PC into the host's LAN with one cable and one password, from wherever you are.",
+    "concept": "Overlay mesh (Nebula) and remote node join: a machine on any network becomes a Kubernetes node over an encrypted tunnel.",
+    "id": "join",
+    "real_world": "Branch offices, rented GPUs and hybrid home and cloud nodes that join a cluster even behind NAT.",
+    "seen_in": "v0.2.0-poc: an AWS machine follows JOIN.md, joins and is Ready in 2 min 30 s. v0.21.0-poc: a joined machine loses its power, and is Ready again by itself."
+   },
+   {
+    "analogy": "A bowling alley: a lane is always kept ready, and nobody is sent off theirs because the shoes were renewed.",
+    "concept": "A custom resource and its controller: Kubernetes learns what a match is (free, somebody plays, over), and a loop keeps one always there.",
+    "id": "agones-match",
+    "real_world": "Studios run their game servers this way; databases, certificates and backups are run by operators built on the same idea.",
+    "seen_in": "v0.21.0-poc and poc-agones: a new version of the match arrives while a player is inside; they play to the end, and the new one takes over when they leave. A server that hangs, with its pod still Running, is replaced."
    }
   ],
   "v0.3.0-poc": [

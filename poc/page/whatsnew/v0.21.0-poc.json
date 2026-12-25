@@ -1,0 +1,90 @@
+{
+ "version": "v0.21.0-poc",
+ "date": "2026-12-25",
+ "title": "the cluster learns what a match is",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.21.0-poc",
+ "summary": "Kubernetes knows whether a program is running. It does not know whether somebody is playing in it. With v0.21.0-poc the host can run the house's match under Agones, an open source add-on that teaches it: a new version waits for whoever plays, and a server that hangs is replaced. It is off by default, because it asks for wide permissions. And a machine that joined a friend's cluster now comes back by itself after a restart. What follows is one real run in this project's lab. The player, eagle, is one of our automated ones.",
+ "issues": [
+  204,
+  207
+ ],
+ "story": {
+  "host": {
+   "title": "The host: upgrade the game while somebody plays",
+   "steps": [
+    "Agones says what it asks for, and installs nothing until the host accepts it.",
+    "Eagle comes in and the match is Allocated. The host starts a new version, and nothing happens to the match.",
+    "Eagle leaves, and the new version is Ready. Then the server hangs, and another match takes its place."
+   ]
+  },
+  "player": {
+   "title": "The player: play to the end, and come back after a power cut",
+   "steps": [
+    "Eagle accepts the house's party and plays for two minutes. The upgrade in the middle does not cut the game off.",
+    "Later, one command asks this machine to come back by itself: edge-mesh start --at-boot.",
+    "The power goes and returns. The machine is in the cluster again, with nothing typed."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's match under Agones",
+   "caption": "a real run in the lab, on 2026-12-25. The new version is the same game with one comment more in a script. What Agones's installer prints was left out."
+  },
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "eagle plays through an upgrade, and the machine comes back",
+   "caption": "the same run, from the player's machine. The last command, a list of pods seconds after the boot, was cut."
+  }
+ ],
+ "features": [
+  {
+   "name": "A match Kubernetes can see",
+   "what": "Under Agones the house's match has a state: Ready when only robots play, Allocated while a person does. A new version waits for the last person to leave: in this run it was Ready 7 seconds after that.",
+   "why": "This is how Kubernetes is extended: a new kind of object, and a program that keeps it true. Databases and certificates are run the same way.",
+   "command": "mesh host house engine agones --accept-cluster-wide",
+   "issues": [
+    207
+   ]
+  },
+  {
+   "name": "A server that hangs is replaced",
+   "what": "A small program beside the server asks it, every two seconds, what a game launcher asks. When it stopped answering, its pod still said Running; 23 seconds later another match was Ready.",
+   "why": "Running is not the same as working. Health has to come from what the program does.",
+   "command": "docs/AGONES.md, The life of a match",
+   "issues": [
+    207
+   ]
+  },
+  {
+   "name": "Nobody plays on alone",
+   "what": "Doom's client does not notice that its server is another one: in the lab, a robot played on alone for up to ten minutes. Robots, views and players now ask the server whether they are still in, and join again.",
+   "why": "This one helps every house, with Agones or without it.",
+   "command": "mesh host house start",
+   "issues": [
+    207
+   ]
+  },
+  {
+   "name": "Off by default, and why",
+   "what": "Agones's controller may read every Secret of the cluster and create pods anywhere. So the command says it, and installs nothing until the host accepts. It runs on the host's own machine only, and taking it back leaves nothing.",
+   "why": "To play with friends the plain pod is enough, and asks for less.",
+   "command": "mesh host house stop && mesh host house engine pod",
+   "issues": [
+    207
+   ]
+  },
+  {
+   "name": "A joined machine comes back after a restart",
+   "what": "Until now, a machine that restarted stayed out of the cluster. One command starts it again, and with --at-boot it does so by itself. In this run it was Ready 25 seconds after the power came back.",
+   "why": "It keeps no join token and needs none: it returns with the certificate it already had.",
+   "command": "sudo edge-mesh start --at-boot",
+   "issues": [
+    204
+   ]
+  }
+ ]
+}
