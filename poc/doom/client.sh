@@ -9,7 +9,7 @@ if [ "${1:-}" = --probe ]; then   # one datagram on a new local port (a new flow
   exit 3
 fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
-PLAN_KEY="${LLM_KEY:-}"; unset LLM_KEY   # #138: for plan.py alone, not the game's nor the brain's
+PLAN_KEY="${LLM_KEY:-}"; unset LLM_KEY   # #138, bench.py: for plan.py alone, not in the game's environment
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=":${DISPLAY_NUM:-99}" SDL_AUDIODRIVER=dummy HOME=/tmp   # another number when clients share a network (doom/bench.py)
 mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/order /tmp/seat.json /tmp/shots /tmp/manual /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's

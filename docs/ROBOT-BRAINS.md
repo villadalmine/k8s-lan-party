@@ -355,14 +355,14 @@ toward a goal picture, its other use, was not tried. On these old cards 16-bit n
 
 ```bash
 mesh host llm key robot-b --names plan
-mesh host bot-profile robot-b strategist        # or `strategist easy`; a new key later needs this again
+mesh host bot-profile robot-b strategist        # or `strategist easy`
 ```
 
 **What a wrong answer can do: nothing.** Only an order of the list, to a place that exists, for 2 to 30 seconds, is written; the rest is dropped.
 An answer older than 4 seconds, or one that comes after the player died, is dropped too. With no gateway, no key or no budget left the robot plays as
 `tactical`, and asks again after half a minute.
 
-**Nobody in the game can talk to it.** What the model reads has no name and no chat line of another player. The key is given to `plan.py` and not to the game.
+**Nobody in the game can talk to it.** What the model reads has no name and no chat line of another player. While a visitor of the live page or a person drives the robot, it asks nothing.
 
 **Measured so far:** that it works, with a stand-in for the model (`poc-doom` DM56). **Not measured yet:** whether it plays better than `tactical`, how long a real model
 takes, and what a match costs. With an AI agent that gave the same four orders from outside the game, 12 matches showed no difference against the brain alone

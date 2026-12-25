@@ -70,9 +70,10 @@ printf '  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile
 printf '  - name: c\n    image: %s\n    imagePullPolicy: %s\n    command: [%s]\n' "$img" "$pull" "$cmd"
 [ -z "$port" ] || { if [ "$port" = 17777 ]; then printf '    ports: [{containerPort: %s, protocol: TCP}]\n' "$port"; else printf '    ports: [{containerPort: %s, protocol: UDP}]\n' "$port"; fi; }
 [ "${1:-}" != watcher ] && [ "${1:-}" != player ] || printf '    env: [{name: WATCH_TOKEN, value: "%s"}]\n' "$WATCH_TOKEN"
-[ -z "$plans" ] || for v in URL:url KEY:key; do [ "$v" != URL:url ] || printf '    env:\n'; printf '    - {name: LLM_%s, valueFrom: {secretKeyRef: {name: llm-robot-%s, key: %s, optional: true}}}\n' "${v%:*}" "$pat" "${v#*:}"; done
+[ -z "$plans" ] || printf '    volumeMounts: [{name: llm, mountPath: /llm, readOnly: true}]\n'
 printf '    resources: {requests: {cpu: 200m, memory: 128Mi}, limits: {cpu: %s, memory: %s, ephemeral-storage: 512Mi}}\n' "$cpu" "$mem"
 printf '    securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n'
 [ -z "$leave" ] || cat <<'YAML'
     lifecycle: {preStop: {exec: {command: [/bin/sh, -c, 'for c in /proc/[0-9]*/comm; do p=${c#/proc/}; [ "$(cat "$c" 2>/dev/null)" != odamex ] || kill "${p%/comm}"; done; sleep 2']}}}
 YAML
+[ -z "$plans" ] || printf '  volumes: [{name: llm, secret: {secretName: llm-robot-%s, optional: true}}]\n' "$pat"
