@@ -59,6 +59,11 @@
 #                                          (#201, poc/talk.py): off until the host names a model (any OpenAI-compatible address); try = how
 #                                          that model does, without a game; run = in the foreground, listens to the house's match and answers
 #   mesh host talk gore robot-a|robot-b ... | none   which robots insult, told that they are people (nobody, until the host says so)
+#   mesh host llm [status [--json]]        the house's language models behind one gateway (#42 #137, docs/AI-GATEWAY.md): names, providers, spent
+#   mesh host llm provider <id> --url <U> [--key-file F] | model <name> <id> <model> --price IN,OUT | --free | forget <id>
+#   mesh host llm on|off [<provider>]      the gateway on the host's own machine (off until the host says so), or one provider of it
+#   mesh host llm key <client> [--day-usd N] [--names plan,talk] | unkey <client>   a key with a budget, for robot-a, robot-b, host or a player
+#   mesh host llm try <name> | down        one question through it; take the gateway and every key away
 #   mesh host live on|off                  the live switch (#119): off stops the streamer (the page says offline) and keeps it stopped, also
 #                                          under `live auto`; the house match and the demo keep running. on lets it stream again
 #   mesh host live auto --url <page> [--cacert F]   (foreground, the unit emesh-live-auto) on the air whenever the cluster is up
@@ -260,6 +265,7 @@ case "$1 ${2:-}" in
     machine_rm "$name"
     rc=0; participant_down "$name" || rc=$?
     party_sync 2>/dev/null || true   # a party with this player ends now, not at the next tick
+    [ ! -s "$STATE/llm/llm.json" ] || "$0" host llm drop-client "$name" >&2 || echo "kick $name: its key for the models may still work: mesh host llm unkey $name" >&2
     [ "$rc" = 0 ] || { echo "kick $name: the namespace play-$name is not gone yet (still terminating, or the API did not answer): run it again"; exit 4; } ;;
   "host activity")
     # active (exit 0): the player's Node is Ready and has a workload; "idle: <why>" (exit 1); the API did not answer (exit 2). The tick's idle kick.
@@ -568,6 +574,10 @@ case "$1 ${2:-}" in
   "host talk")   # #201: the robots talk on the game's chat with the model the host chose; the address and its key stay in $STATE
     sub="${3:-status}"; case "$sub" in on|off|status|try|run|gore) ;; *) usage ;; esac; shift 3 2>/dev/null || shift $#
     exec python3 "$POC/talk.py" "$sub" --state "$STATE" --config "${TALK_CONFIG:-$POC/talk.yaml}" --kc "$POC/kc" "$@" ;;
+  "host llm")   # #42 #137: the house's language models behind one gateway on the host's own machine (poc/llm.py, docs/AI-GATEWAY.md)
+    sub="${3:-status}"; case "$sub" in provider|model|forget|on|off|key|unkey|drop-client|status|try|down) ;; *) usage ;; esac; shift 3 2>/dev/null || shift $#
+    exec python3 "$POC/llm.py" "$sub" --state "$STATE" --config "${LLM_CONFIG:-$POC/llm.yaml}" --kc "$POC/kc" --cni "${CNI:-flannel}" \
+      --image "$AGENTGATEWAY_IMAGE" --meter "$LLM_METER_IMAGE" "$@" ;;
   "host live")
     sub="${3:-status}"; shift 3 2>/dev/null || shift $#; LD="$STATE/house"; pidf="$LD/streamer.pid"; off="$STATE/live.off"   # the switch outlives house down
     alive_streamer() { [ -s "$pidf" ] && ps -p "$(cat "$pidf")" -o args= 2>/dev/null | grep -q streamer.py; }   # ps: Linux and macOS

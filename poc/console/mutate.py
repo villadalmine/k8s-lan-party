@@ -123,6 +123,11 @@ def plan(verb: str, args: dict, reads) -> list[str]:
     if verb == "live-on":
         return ["the house match goes back on the public page (within the live auto check, or at the next live start)",
                 "players in the house's parties are broadcast, as their accept told them"]
+    if verb == "llm-on":
+        d = reads("llm")
+        ways = [f"{n['name']}: {n['model']} at {n['provider']}, {' / '.join(n['usd_per_million'])} USD per million tokens in / out" for n in d["names"] if n.get("model")]
+        return [f"the {'provider ' + args['provider'] if args.get('provider') else 'gateway'} answers from now on", *(ways or ["no name has a model yet"]),
+                f"{len(d['keys'])} key(s) may spend up to {d['house']['given']} USD a day in all"]
     if verb == "party-end":
         return [f"end the party of {args['a']} and {args['b']}: both consents and the NetworkPolicies removed"]
     return [f"{verb} {json.dumps(args, sort_keys=True)}"]

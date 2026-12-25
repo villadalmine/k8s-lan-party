@@ -77,6 +77,7 @@ READS = {   # route -> the engine's pure read (argv after poc/mesh) and how its 
     "watch": (["host", "watch", "status", "--json", "--read-only"], "json"),
     "live": (["host", "live", "status", "--json"], "json"),   # the live switch and whether the streamer runs (#119): a file and a pid
     "panel": (["host", "panel", "--json"], "json"),   # #119: the panel, with the same config as the puller's (poc/panel.yaml), a pure read
+    "llm": (["host", "llm", "status", "--json"], "json"),   # #137: the names, the providers and what each key spent: no address, no key
     "bots": (["host", "bots", "--json", "--read-only"], "json"),   # #129: each house robot's brain, pod, frags and deaths
 }
 WEB_DEFAULT = "127.0.0.1:8090"
@@ -85,7 +86,7 @@ STATIC = HERE / "static"
 STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/console.js": ("console.js", "application/javascript; charset=utf-8"),
                 "/console.css": ("console.css", "text/css; charset=utf-8")}
 ROUTES = ("health", "status", "requests", "leases", "players", "parties", "events", "audit", "metrics", "pool", "page", "actions", "verbs",
-          "watch", "live", "panel", "bots")
+          "watch", "live", "panel", "bots", "llm")
 FRAME_MAX_PER_SECOND = 4               # frames of one spectator per second, per console (a tab polling faster gets 429)
 
 
@@ -345,7 +346,7 @@ class Console:
             return 200, {"ok": True, "version": VERSION, "role": role}, "json"
         if path == "status":
             return 200, self.status(), "json"
-        if path in ("requests", "leases", "players", "parties", "watch", "live", "panel", "bots"):
+        if path in ("requests", "leases", "players", "parties", "watch", "live", "panel", "bots", "llm"):
             return 200, self.read(path), "json"
         if path in ("pool", "page"):
             return 200, getattr(self, path)(), "json"

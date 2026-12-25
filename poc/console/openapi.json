@@ -2627,6 +2627,264 @@
      }
     }
    }
+  },
+  "/api/v1/llm": {
+   "get": {
+    "operationId": "getLlm",
+    "summary": "the house's language models (#137): each name and the model that answers it, the providers, and what each key spent of its budgets; never an address or a key",
+    "tags": [
+     "read"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "on",
+          "ready",
+          "names",
+          "providers",
+          "keys",
+          "house"
+         ],
+         "properties": {
+          "on": {
+           "type": "boolean"
+          },
+          "ready": {
+           "type": "boolean",
+           "description": "the gateway's pod answers"
+          },
+          "names": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "name",
+             "what",
+             "provider",
+             "model",
+             "usd_per_million",
+             "answers"
+            ],
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "what": {
+              "type": "string"
+             },
+             "provider": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "model": {
+              "type": [
+               "string",
+               "null"
+              ]
+             },
+             "usd_per_million": {
+              "type": [
+               "array",
+               "null"
+              ],
+              "items": {
+               "type": "string"
+              },
+              "description": "in, out"
+             },
+             "answers": {
+              "type": "boolean"
+             }
+            }
+           }
+          },
+          "providers": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "name",
+             "on",
+             "with_key"
+            ],
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "on": {
+              "type": "boolean"
+             },
+             "with_key": {
+              "type": "boolean"
+             }
+            }
+           }
+          },
+          "keys": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "required": [
+             "client",
+             "names",
+             "budgets"
+            ],
+            "properties": {
+             "client": {
+              "type": "string"
+             },
+             "names": {
+              "type": "array",
+              "items": {
+               "type": "string"
+              }
+             },
+             "budgets": {
+              "type": "object",
+              "description": "hour_tokens, day_tokens, day_usd as the gateway counts them; empty while it is off",
+              "additionalProperties": {
+               "type": "object",
+               "required": [
+                "used",
+                "limit",
+                "over"
+               ],
+               "properties": {
+                "used": {
+                 "type": "string"
+                },
+                "limit": {
+                 "type": "string"
+                },
+                "over": {
+                 "type": "boolean"
+                }
+               }
+              }
+             }
+            }
+           }
+          },
+          "house": {
+           "type": "object",
+           "required": [
+            "day_usd",
+            "given"
+           ],
+           "properties": {
+            "day_usd": {
+             "type": "string"
+            },
+            "given": {
+             "type": "string",
+             "description": "what the keys' budgets add up to"
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "a bad name, id or query",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "no or wrong credential",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "no such route, or no such job",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "405": {
+      "description": "another method",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "429": {
+      "description": "too many bad tokens",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "500": {
+      "description": "the console could not answer",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "502": {
+      "description": "the engine's read failed or was not JSON",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "too many connections at once",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "504": {
+      "description": "the engine did not answer in time",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
@@ -2931,7 +3189,9 @@
      "bundle",
      "live-on",
      "bot-profile",
-     "live-off"
+     "live-off",
+     "llm-on",
+     "llm-off"
     ]
    },
    "ActionInfo": {
@@ -3709,6 +3969,44 @@
    "arg_roles": {},
    "timeout_seconds": 60,
    "summary": "take the house match off the public page and keep it off; the match and the demo keep running"
+  },
+  {
+   "verb": "llm-on",
+   "engine": "mesh host llm on [{provider}]",
+   "params": {
+    "provider": {
+     "type": "string",
+     "pattern": "^(?!(?:lh|cp|n1|n2|host|watch-host|house)$)[a-z][a-z0-9-]{1,19}$"
+    }
+   },
+   "required": [],
+   "confirm": "click",
+   "roles": [
+    "local",
+    "console"
+   ],
+   "arg_roles": {},
+   "timeout_seconds": 240,
+   "summary": "the gateway to the language models, or one provider of it: from now on it may cost money, up to each key's budget"
+  },
+  {
+   "verb": "llm-off",
+   "engine": "mesh host llm off [{provider}]",
+   "params": {
+    "provider": {
+     "type": "string",
+     "pattern": "^(?!(?:lh|cp|n1|n2|host|watch-host|house)$)[a-z][a-z0-9-]{1,19}$"
+    }
+   },
+   "required": [],
+   "confirm": "none",
+   "roles": [
+    "local",
+    "console"
+   ],
+   "arg_roles": {},
+   "timeout_seconds": 240,
+   "summary": "the gateway to the language models, or one provider of it, stops answering: the robots play on by themselves"
   },
   {
    "verb": "invite",

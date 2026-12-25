@@ -88,6 +88,11 @@ REGISTRY: dict[str, Action] = {a.verb: a for a in (
            summary="#129: the brain a house robot plays with (a profile of poc/brains.yaml, with its difficulty: tactical:easy, #190); that robot alone starts again"),
     Action("live-off", "mesh host live off", {}, timeout_seconds=60,
            summary="take the house match off the public page and keep it off; the match and the demo keep running"),
+    # the house's language models (#137): a provider's address and key are typed on the host; from here it is switched on and off
+    Action("llm-on", "mesh host llm on [{provider}]", {"provider": NAME}, confirm="click", timeout_seconds=240,
+           summary="the gateway to the language models, or one provider of it: from now on it may cost money, up to each key's budget"),
+    Action("llm-off", "mesh host llm off [{provider}]", {"provider": NAME}, timeout_seconds=240,
+           summary="the gateway to the language models, or one provider of it, stops answering: the robots play on by themselves"),
     Action("invite", "mesh host invite {name} --ttl {ttl} --trust {trust}",
            {"name": NAME, "ttl": {"type": "string", "pattern": "^([0-9]+[hms]){1,3}$", "default": "2h"},
             "trust": {"enum": ["friends", "public"], "default": "friends"}}, ("name",), roles=LOCAL, timeout_seconds=300,
@@ -230,6 +235,10 @@ HOST_ONLY = (
      "it creates the namespace, the house's identity and the policies the broadcast match lives in: typed on the host only"),
     ("house-down", "mesh host house down", "remove the house match, its robots and their spectators",
      "it deletes the namespace and the house's state (the live switch stays): typed on the host only"),
+    ("llm-provider", "mesh host llm provider <id> --url <address> [--key-file <file>]", "name a server of language models (docs/AI-GATEWAY.md)",
+     "it takes the address and the file of a paid key: typed on the host only"),
+    ("llm-key", "mesh host llm key <client>", "a client's key and budget for the language models",
+     "it writes a secret into the client's namespace: typed on the host only"),
 )
 WHY_LOCAL = "it signs with the persistent CA, or writes a private key or a running machine's configuration: typed on the host only"
 

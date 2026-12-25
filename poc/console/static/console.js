@@ -123,6 +123,7 @@ async function show() {
   if (view === "metrics") { box.appendChild(el("pre", data.text || "")); return; }
   if (view === "players" && Array.isArray(data)) { box.appendChild(players(data)); return; }
   if (view === "watch") { box.appendChild(watching(data || {})); return; }
+  if (view === "llm") { box.appendChild(models(data || {})); return; }
   const rows = listOf(data);
   box.appendChild(rows ? table(view === "events" || view === "audit" ? rows.slice().reverse() : rows) : pairs(data));
 }
@@ -163,6 +164,33 @@ function verbButton(verb, text, preset) {   // a registry verb with its argument
   b.disabled = !a;
   if (a) b.addEventListener("click", () => openAction(a, preset));
   return b;
+}
+
+function models(d) {   // the house's language models (#137): who answers each name, the providers' switches, and what each key spent
+  const wrap = el("div"), top = el("p", d.on ? (d.ready ? "On. " : "On, but its gateway is not ready. ") : "Off: nothing is asked of a model. ");
+  top.appendChild(verbButton(d.on ? "llm-off" : "llm-on", d.on ? "turn it off" : "turn it on", {}));
+  wrap.appendChild(top);
+  wrap.appendChild(el("h3", "What a client asks for"));
+  wrap.appendChild(table((d.names || []).map((n) => ({ name: n.name, "what for": n.what, model: n.model || "none", provider: n.provider || "",
+    "USD per million tokens, in / out": (n.usd_per_million || []).join(" / "), answers: n.answers ? "yes" : "no" }))));
+  wrap.appendChild(el("h3", "Providers"));
+  const providers = d.providers || [], pt = table(providers.map((p) => ({ provider: p.name, state: p.on ? "on" : "off", key: p.with_key ? "yes" : "no" })));
+  const t = pt.querySelector ? pt.querySelector("table") : null;
+  if (t) {
+    t.querySelector("tr").appendChild(el("th", ""));
+    [...t.querySelectorAll("tr")].slice(1).forEach((tr, i) => {
+      const td = el("td"), p = providers[i];
+      td.appendChild(verbButton(p.on ? "llm-off" : "llm-on", p.on ? "turn off" : "turn on", { provider: p.name }));
+      tr.appendChild(td);
+    });
+  }
+  wrap.appendChild(pt);
+  wrap.appendChild(el("h3", "Keys, and what they spent"));
+  const spent = (b) => (b ? b.used + " of " + b.limit + (b.over ? " (stopped)" : "") : "");
+  wrap.appendChild(table((d.keys || []).map((k) => ({ client: k.client, "may ask for": k.names.join(", "), "tokens this hour": spent(k.budgets.hour_tokens),
+    "tokens today": spent(k.budgets.day_tokens), "USD today": spent(k.budgets.day_usd) }))));
+  if (d.house) wrap.appendChild(el("p", "The keys may spend " + d.house.given + " USD a day in all; the house's limit is " + d.house.day_usd + ". Hours and days are UTC.", "muted"));
+  return wrap;
 }
 
 function watching(data) {   // the host's watcher (D6): its parties with game owners, its spectators and their frames (D7, through the API server)

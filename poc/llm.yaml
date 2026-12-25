@@ -1,0 +1,22 @@
+# The house's language models: one door, on the host's own machine (#42 #137, docs/AI-GATEWAY.md). Checked by poc/llm.py.
+# Off until the host names a model and turns it on (mesh host llm). Which server answers, its address and its key are never here: they
+# stay in the game's state, on the host, and the key reaches the gateway's pod only.
+names:                       # what a client asks for; the host says which model answers each one, and changes it with no client noticing
+  plan:
+    what: "what a robot does in the next seconds, from a text of what it knows"
+    answer: 120              # tokens: the longest answer, whatever the client asks for
+  talk:
+    what: "one short line for the game's chat"
+    answer: 60
+  see:
+    what: "what is on a picture of the screen (a model that sees)"
+    answer: 120
+budgets:                     # of each client's key: past one of them the gateway refuses (429) until its window ends (UTC hours and days)
+  hour_tokens: 250000
+  day_tokens: 3000000
+  day_usd: "0.25"
+house:
+  day_usd: "1.00"            # the keys' budgets may not add up to more: a key that does not fit is refused
+limits:
+  asks_a_minute: 30          # of each key
+  request_kb: 256            # the longest question
