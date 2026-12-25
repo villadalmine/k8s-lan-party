@@ -247,6 +247,8 @@ def home(client: str) -> str:
 
 
 def manifests(cfg: dict, s: dict, image: str, meter: str, cni: str) -> dict:
+    if not s["on"]:   # off needs nothing of a provider: not its key's file, not its name in the DNS. So it always works, and the key leaves the cluster
+        s = {**s, "providers": {}}
     conf, prices = gateway_config(cfg, s)
     files = {"config.yaml": json.dumps(conf), "prices.json": json.dumps(prices)}
     for name in sorted({m["provider"] for m in answering(s).values()}):
@@ -327,8 +329,6 @@ class Cluster:
 def put(cfg: dict, s: dict, kc: Cluster, a) -> None:
     if not kc("get", "namespace", NS, "--ignore-not-found", "-o", "name") and not s["on"]:
         return   # nothing there, and nothing wanted
-    if s["on"] and not s["models"]:
-        raise LlmError("no name has a model yet: mesh host llm provider, then mesh host llm model")
     what = manifests(cfg, s, a.image, a.meter, a.cni)
     kc("apply", "-f", "-", text=(HERE / "watcher-policy.yaml").read_text())   # the guard before its first pod
     kc.apply(what)
@@ -415,6 +415,8 @@ def change(a, cfg: dict, state: Path, kc: Cluster) -> str:
     elif a.cmd in ("on", "off"):
         if first and first not in s["providers"]:
             raise LlmError(f"no provider {first}")
+        if a.cmd == "on" and not first and not s["models"]:   # before it is written down: a refused `on` must not start with the next model
+            raise LlmError("no name has a model yet: mesh host llm provider, then mesh host llm model")
         (s["providers"][first] if first else s)["on"] = a.cmd == "on"
         say = f"{first or 'the gateway'} is {a.cmd}"
     elif a.cmd == "key":
@@ -435,8 +437,8 @@ def change(a, cfg: dict, state: Path, kc: Cluster) -> str:
                 return ""
             raise LlmError(f"{first} has no key")
         write(state, s)
+        gone(first, s, kc, state)   # first what needs no provider: with one that cannot be reached, the client has no key and no way in
         put(cfg, s, kc, a)
-        gone(first, s, kc, state)
         return f"the key of {first} does not work any more"
     else:   # down
         kc("delete", "namespace", NS, "--ignore-not-found", "--wait=true", "--timeout=120s", timeout=150)

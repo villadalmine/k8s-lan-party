@@ -262,6 +262,25 @@ class TestGateway(Case):
         self.assertEqual(self.last("Deployment")["spec"]["replicas"], 0)
         self.assertIn("llm: off", self.do("status"))
 
+    def test_a_refused_on_stays_off(self):
+        self.do("provider", "lab", "--url", "http://model.lan:8000/v1")
+        self.assertIn("no name has a model", self.do("on", code=2))
+        self.do("model", "plan", "lab", "small", "--free")
+        self.assertEqual(self.k.applied, [], "the next model does not start what was refused")
+
+    def test_off_works_without_the_providers_key_or_its_name(self):
+        self.do("provider", "lab", "--url", "http://model.lan:8000/v1", "--key-file", str(self.key))
+        self.do("model", "plan", "lab", "small", "--price", "1,2")
+        self.do("on")
+        self.do("key", "robot-b")
+        self.key.unlink()
+        self.assertIn("real.key", self.do("unkey", "robot-b", code=2))
+        self.assertIn(["delete", "secret", "llm-robot-b", "-n", "house", "--ignore-not-found"], self.k.calls, "it has no key any more all the same")
+        self.do("off")
+        items = {(o["kind"], o["metadata"]["name"]): o for o in self.k.applied[-1]["items"]}
+        self.assertEqual(items["Deployment", "gateway"]["spec"]["replicas"], 0)
+        self.assertEqual(sorted(items["Secret", "config"]["data"]), ["config.yaml", "prices.json"], "and the real key left the cluster")
+
     def test_a_key_taken_away_and_the_whole_thing_down(self):
         self.ready()
         for c in ("robot-a", "robot-b", "romero", "host"):

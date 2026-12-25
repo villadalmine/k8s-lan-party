@@ -42,7 +42,7 @@ Give that key a credit limit at the provider too. It is the last stop, and the o
 | `status [--json]` | each name and its model, the providers, and what each key spent. Never an address or a key |
 | `provider <id> --url U [--key-file F]`, `forget <id>` | write a server down, or forget it |
 | `model <name> <id> <model> --price IN,OUT` or `--free` | which model answers a name |
-| `on`, `off`, and with a provider's name | the gateway, or that provider only. The console has the same switches, in **Models** |
+| `on`, `off`, and with a provider's name | the gateway, or that provider only. `off` needs nothing of the provider, and takes its key out of the cluster. The console has the same switches, in **Models** |
 | `key <client> [--day-usd N] [--names plan,talk]`, `unkey <client>` | for `robot-a`, `robot-b`, `host` or a player's name. Given again, it is a new key and the old one stops |
 | `try <name>` | one question through the gateway, with the host's own key |
 | `down` | the gateway and every key away. The providers stay written down |

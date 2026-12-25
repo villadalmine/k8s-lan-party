@@ -59,7 +59,9 @@ game_up() { "$MESH" host init && { [ "$CNI" != cilium ] || "$POC/cilium.sh"; } |
 off_first() { out_has "llm: off" llm status && [ -z "$(k get namespace "$NS" --ignore-not-found -o name)" ] || return 1
   llm provider lab --url "http://$MODEL_AT:18080/v1" --key-file "$STATE/real.key" || return 1
   refused "say what it costs" llm model plan lab small && refused "no name has a model" llm on && [ -z "$(k get namespace "$NS" --ignore-not-found -o name)" ]; }
-gateway_up() { llm model plan lab small --price 10,20 && llm on || return 1       # a question costs 0.0014 USD
+gateway_up() { llm model plan lab small --price 10,20 || return 1                  # a question costs 0.0014 USD
+  [ -z "$(k get namespace "$NS" --ignore-not-found -o name)" ] || { echo "it started before mesh host llm on"; return 1; }
+  llm on || return 1
   local n; n=$(k get pods -n "$NS" -o jsonpath='{.items[*].spec.nodeName}'); echo "runs on: $n"; [ "$n" = "$OWN" ] || return 1
   [ -z "$(k get services -A -o jsonpath='{range .items[*]}{.spec.type} {.metadata.name}{"\n"}{end}' | grep -E '^(LoadBalancer|NodePort)')" ] || return 1
   [ -z "$(k get clusterrolebindings,rolebindings -A -o json | grep -F "\"$NS\"")" ] || { echo "it has a permission in the cluster"; return 1; }
