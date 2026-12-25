@@ -13,7 +13,7 @@ hand is (poc/doom/brain.py: SKILLS), never its health or damage; only the brains
 
 The effective profile of a robot: HOUSE_BRAIN_A / HOUSE_BRAIN_B (robot-a / robot-b) when set, else the host's choice in the state, else
 the file's. Only profiles the robot's brain runs (poc/doom/brain.py: RUNS) are accepted; the ladder's next levels (#130-#138) join
-this list as they are built. A level that would need a GPU or a provider is refused here until #137 adds llm.yaml.
+this list as they are built. A level above 4 asks a language model through the house's gateway (poc/llm.yaml, #137); without one it plays as `tactical`.
 Standard library only: a small strict reader for this file's two-level shape (no general YAML).
 """
 from __future__ import annotations
@@ -29,12 +29,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROBOTS = ("robot-a", "robot-b")                      # the house's robots (poc/doom/pod.sh bot a, b)
 ENV = {"robot-a": "HOUSE_BRAIN_A", "robot-b": "HOUSE_BRAIN_B"}
-RUNS = ("random", "pattern", "reflex", "tactical", "team", "detector")   # what poc/doom/brain.py runs today
+RUNS = ("random", "pattern", "reflex", "tactical", "team", "detector", "strategist")   # what poc/doom/brain.py runs today
 PROFILE_KEYS = {"level": int, "perception": str, "decision": str, "fps": int}
 PERCEPTION = ("none", "screen", "screen-and-status-bar", "detector")
-DECISION = ("random", "pattern", "rules", "state-machine")
+DECISION = ("random", "pattern", "rules", "state-machine", "language-model")
 SKILLS = ("easy", "normal", "hard")                    # #190, poc/doom/brain.py: SKILLS
-SKILLED = ("tactical", "team", "detector")
+SKILLED = ("tactical", "team", "detector", "strategist")
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 
@@ -118,8 +118,8 @@ def validate(cfg: dict) -> dict:
                 raise BrainsError(f"profile {name}: {k} must be {'a number' if t is int else 'a word'}")
         if name not in RUNS:
             raise BrainsError(f"profile {name}: the robot's brain does not run it yet (it runs {', '.join(RUNS)})")
-        if p["level"] > 4:
-            raise BrainsError(f"profile {name}: level {p['level']} needs a GPU or a provider: not before llm.yaml (#137)")
+        if (p["level"] > 4) != (p["decision"] == "language-model"):
+            raise BrainsError(f"profile {name}: a level above 4 is one a language model decides, through the house's gateway (docs/AI-GATEWAY.md)")
         if p["level"] < 0:
             raise BrainsError(f"profile {name}: level from 0")
         if p["decision"] not in DECISION:
