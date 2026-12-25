@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 import llm  # noqa: E402
 import watcher  # noqa: E402
 
-SECRET = "sk-the-real-key-of-the-host"
+SECRET = "the-real-key-of-the-host"
 STATUS = {"budgets": [{"apiKeyName": "robot-b", "name": "day_usd", "limit": {"unit": "USD", "amount": "0.25"}, "usage": {"used": "0.3", "remaining": "0", "exceeded": True}}]}
 
 
