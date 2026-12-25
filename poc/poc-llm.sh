@@ -26,10 +26,11 @@ asked() { incus exec emesh-lh -- cat /root/fake.log 2>/dev/null; }          # wh
 dumped() { "$@" || { echo "---- the gateway when the step failed"; k get pods,pvc,netpol -n "$NS" -o wide; k get events -n "$NS" --sort-by=.lastTimestamp | tail -15
   k logs -n "$NS" deploy/gateway -c gateway --tail=20; llm status; asked | tail -5 | sed "s/$REAL/<the real key>/"; return 1; }; }
 client() { # client <namespace> <pod> <secret> [label]: a small pod with that client's key in its environment
+  local label=""; [ -z "${4:-}" ] || label=', edge-mesh/llm: "yes"'
   k apply -f - <<YAML
 apiVersion: v1
 kind: Pod
-metadata: {name: $2, namespace: $1, labels: {app: $2${4:+, edge-mesh/llm: "yes"}}}
+metadata: {name: $2, namespace: $1, labels: {app: $2$label}}
 spec:
   automountServiceAccountToken: false
   securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
@@ -65,7 +66,9 @@ gateway_up() { llm model plan lab small --price 10,20 && llm on || return 1     
   # and nowhere else, even when asked by name: the guard refuses a pod that names a player's machine
   k run stray -n "$NS" --image="$LLM_METER_IMAGE" --dry-run=client -o json | python3 -c '
 import json, sys
-p = json.load(sys.stdin); p["spec"]["nodeName"] = "carmack"; print(json.dumps(p))' | refused "denied" k apply -f -; }
+p = json.load(sys.stdin); s = p["spec"]; s["nodeName"] = "carmack"
+s["securityContext"] = {"runAsNonRoot": True, "runAsUser": 65534, "seccompProfile": {"type": "RuntimeDefault"}}
+s["containers"][0]["securityContext"] = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}; print(json.dumps(p))' | refused "ValidatingAdmissionPolicy" k apply -f -; }
 keys_work() { llm key robot-a && llm key carmack --day-usd 0.004 && client house asker llm-robot-a yes && client play-carmack asker llm-carmack yes || return 1
   [ "$(k get pod asker -n play-carmack -o jsonpath='{.spec.nodeName}')" = carmack ] && answers house asker plan && answers play-carmack asker plan || return 1
   asked | tail -1 | python3 -c '
