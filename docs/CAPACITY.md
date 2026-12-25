@@ -67,8 +67,8 @@ Off by default ([AGONES.md](AGONES.md)). Measured on 2026-12-24 in the lab, befo
 | The whole machine, before and after installing it | 64m, then 73m | 745, then 816 MiB; 262 MiB more of disk | | 2026-12-24, lab, 120 s and 180 s |
 | The match's whole pod with a player in it: the server, our hook and Agones's container | 41m | 49 MiB | the match | 2026-12-24, lab, 40 s |
 
-The house's quota gets 600m, 512 MiB and one pod more while Agones is on: the two containers beside the server, and a second match while a
-new version takes over.
+The house's quota gets 600m, 512 MiB and one pod more while Agones is on: the two containers beside the server, and the match that is
+ending while the next one starts.
 
 ## Still to measure
 
