@@ -216,6 +216,10 @@ simulation of a player's machine, not host actions.
 | `host game stop <owner>` | mutates: removes it; everyone in that game is out | high | `game-stop` | type the name | local, console |
 | `host watch init`, `host watch down` | create or remove the watcher's namespace (down closes its parties and removes every spectator) | | **never**: typed on the host (`GET /verbs` shows them disabled) | | |
 | `host watch [status]` | mutates (reconciles, like `party list`) | | `GET /watch` is its pure read | | |
+| `host llm on [<provider>]` | mutates: the gateway to the language models, or one provider of it; from here on it may cost money, up to its budgets ([AI-GATEWAY.md](AI-GATEWAY.md), #42) | medium | `llm-on` | click | local, console |
+| `host llm off [<provider>]` | mutates: nobody reaches the models, or that provider | low: it only stops spending | `llm-off` | none | local, console |
+| `host llm provider`, `host llm key` | write an address and a paid key's file, or make a client's key and its budget | | **never**: typed on the host (`GET /verbs` shows them disabled) | | |
+| `host llm model`, `forget`, `unkey`, `try`, `down` | the rest of the gateway's settings | | **never**: typed on the host | | |
 | `host invite <name>` | mutates, signs (persistent CA for `friends`), writes a private key | high | `invite` | none (local only) | local |
 | `host bundle <name>` | writes a tarball with the player's key | high | `bundle` | none (local only) | local |
 | `host refresh <name>` | rewrites and applies a running machine's Nebula config (`lh`, `cp` too) | high | `refresh` | none (local only) | local |
@@ -238,7 +242,7 @@ the socket and on the loopback; only the role differs.
 | `GET /api/v1/health` | the daemon answers, its version and the caller's role; calls no engine |
 | `GET /api/v1/status` | places used and total, waiting, eligible now, next to end, auto, panic, last tick |
 | `GET /api/v1/requests`, `/leases`, `/players`, `/players/{name}/activity`, `/parties` | the lists, from pure reads |
-| `GET /api/v1/verbs` | every registry verb, plus `init`, `down`, `watch-init`, `watch-down`, `house-init` and `house-down`, with `allowed` for the caller's role; for the others `why`, and the `command` to type on the host (`invite`, `bundle`, `refresh`, and those six, which no role runs). A description for a client to draw disabled buttons: the refusal is each POST's (#103) |
+| `GET /api/v1/verbs` | every registry verb, plus `init`, `down`, `watch-init`, `watch-down`, `house-init`, `house-down`, `llm-provider` and `llm-key`, with `allowed` for the caller's role; for the others `why`, and the `command` to type on the host (`invite`, `bundle`, `refresh`, and those eight, which no role runs). A description for a client to draw disabled buttons: the refusal is each POST's (#103) |
 | `GET /api/v1/events?since=&limit=`, `GET /api/v1/audit?limit=` | the last lines of each log (at most 500) |
 | `GET /api/v1/pool` | capacity and admission switches, active leases and the queue, grouped from existing pure reads; sampled in sequence, so a tick may occur between them |
 | `GET /api/v1/page` | the puller's last local observation: `state` (open/closed/unknown), `reported_at`, `age_seconds`, `admission_closed`; no network call or page control |
@@ -247,6 +251,7 @@ the socket and on the loopback; only the role differs.
 | `GET /api/v1/live` | the live page's switch (`on`/`off`) and whether the streamer runs (`streaming`), from a file and a pid on the host (#119); `live-off` and `live-on` change it. Driving these from a bot: [CONSOLE-BOTS.md](CONSOLE-BOTS.md) |
 | `GET /api/v1/panel` | what the proofs of concept are doing now, with the same config the puller uses (`poc/panel.yaml`, or `PANEL_CONFIG` in the daemon's environment), whether it is published or not: [PANEL.md](PANEL.md) |
 | `GET /api/v1/bots` | each house robot: its brain (profile, level, where the choice comes from), its pod, the brain the pod runs, frags and deaths (the server's obituaries, and the current session's from its playerlist) (#129) |
+| `GET /api/v1/llm` | the house's language models ([AI-GATEWAY.md](AI-GATEWAY.md)): each name and its model, the providers on or off, what each key spent and its limits. Never a key or an address (#42) |
 | `GET /api/v1/actions` | the registry entries the caller's role may run: verb, params, confirmation, timeout |
 | `POST /api/v1/actions/{verb}` | `{"args": {...}}`: starts a job (202), or answers with a plan to confirm (200) |
 | `GET /api/v1/jobs/{id}` | a job: running, done, failed or timeout; the engine's exit code; its output, redacted |

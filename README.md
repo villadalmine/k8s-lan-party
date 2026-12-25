@@ -55,7 +55,7 @@ someone else's machine can be seen by its owner.
   [WSL2 as a player](docs/TRY-IT.md#4-wsl2-on-windows-as-a-player), [a cloud VM](docs/TRY-IT.md#5-a-cloud-vm-lighthouse-or-player);
   the whole game on AWS with Terraform: [DEMO-AWS.md](docs/DEMO-AWS.md) (`examples/aws`).
 - **Learn what you are seeing:** [LEARN.md](docs/LEARN.md) says, for each feature, the platform engineering concept, an analogy, where it is used for real and the tests that prove it.
-- **Laboratory only:** the AI gateway, BGP against a real router (only a test router was used) ([NETWORKING.md](docs/NETWORKING.md)).
+- **Laboratory only:** the AI gateway (with a fake model, [AI-GATEWAY.md](docs/AI-GATEWAY.md)), BGP against a real router (only a test router was used) ([NETWORKING.md](docs/NETWORKING.md)).
 
 ## The robots
 
@@ -111,8 +111,9 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
     part of a match costs in CPU and memory.
 14. [docs/AGENTS.md](docs/AGENTS.md): an AI agent plays on your own machine: one command, talk to it, play yourself, seats for other agents.
 15. [docs/AGONES.md](docs/AGONES.md): Agones, which teaches Kubernetes what a match is: what it is in plain words, what it gives, what it asks for, how to turn it on and back.
-16. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
-16. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
+16. [docs/AI-GATEWAY.md](docs/AI-GATEWAY.md): the house's language models behind one door, with a key and a budget for each robot and player.
+17. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
+18. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 
 ## Three ways in
 

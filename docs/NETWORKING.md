@@ -136,20 +136,15 @@ changes nothing about placement, BGP or TLS (DESIGN section 6).
 
 **What the repo runs today.** `poc/gateway/gateway.yaml` uses **Envoy Gateway** (`ENVOY_GATEWAY_VERSION` in `poc/stack.env`): a `GatewayClass`
 with controller `gateway.envoyproxy.io/gatewayclass-controller`, one HTTPS `Gateway`, an `HTTPRoute` to a plain backend, TLS issued by
-cert-manager from the Gateway. That is a generic Kubernetes Gateway API gateway. **There is no AI routing in the repo yet, and agentgateway is
-not used anywhere in it.** DESIGN section 6 says the AI part would sit on top of this gateway (Envoy AI Gateway extends Envoy Gateway).
+cert-manager from the Gateway. That is a generic Kubernetes Gateway API gateway, for the endpoints the host shows to others.
 
-**Options, from upstream documentation (read 2026-10-29; not exercised in this repo):**
+**The door to the language models is another program:** [agentgateway](https://agentgateway.dev), on its own and off by default (`mesh host llm`,
+#42). It has no public address and is not behind the Gateway API: only pods inside the cluster ask it, each with a key and a budget. How to turn it
+on, what stops the spending and why it was chosen over Agent Router (was Envoy AI Gateway) and over agentgateway's own Kubernetes controller:
+[AI-GATEWAY.md](AI-GATEWAY.md). It runs only on the host's own machine (`poc-llm` LG03).
 
-| Option | What it is | Relation to the Gateway API |
-| :--- | :--- | :--- |
-| Envoy Gateway (used today) | a Kubernetes Gateway API implementation on Envoy | is a Gateway API gateway |
-| Envoy AI Gateway, now branded **Agent Router** (its site shows version 1.2) | OpenAI-compatible routing to many providers, token limits, MCP routing, inference-aware routing; "powered by Envoy", lists Envoy Gateway as a base | how it attaches to the Gateway API: not verified |
-| **agentgateway** (Linux Foundation, Apache-2.0) | proxy for LLM, MCP and A2A traffic, also plain HTTP and gRPC; its docs show version 1.7.x | its docs say it is conformant to the Gateway API (HTTPRoute, GRPCRoute, TCPRoute, TLSRoute); GatewayClass name and install method: not verified |
-
-All of them are used behind a Gateway API `Gateway`, so the choice does not touch the layers above: same `nodeSelector` on own nodes, same
-labelled Service, same BGP (or none), same cert-manager TLS. Choosing one is an open decision; whichever is chosen must pass "runs only on own
-nodes" (`poc-bgp` G17, `poc-golden` rule 7) before it is claimed.
+If the host ever shows models to somebody outside the cluster, that goes through the Gateway above: same own nodes, same labelled Service, same BGP
+(or none), same TLS from cert-manager.
 
 ## 5. What a participant sees and what not
 

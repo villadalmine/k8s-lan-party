@@ -20,6 +20,11 @@
    "concept": "A custom resource and its controller: Kubernetes learns what a match is (free, somebody plays, over), and a loop keeps one always there.",
    "real_world": "Studios run their game servers this way; databases, certificates and backups are run by operators built on the same idea."
   },
+  "ai-gateway": {
+   "analogy": "A shared kitchen tab: each guest has a card with a limit, and only the host knows the number of the bank card behind it.",
+   "concept": "An AI gateway: one door in front of the models, which swaps each client's key for the real one, counts tokens and money, and says no when a budget ends.",
+   "real_world": "Companies put one in front of their paid models, so a team has a budget and a leaked key can be cut off without changing the provider's."
+  },
   "cilium-guard": {
    "analogy": "A player's badge opens his own seat; it cannot rewrite the seating chart.",
    "concept": "Least privilege for a node's own credentials: a node agent's token must not be able to forge another node's identity.",
