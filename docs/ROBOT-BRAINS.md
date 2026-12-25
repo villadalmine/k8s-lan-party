@@ -343,6 +343,35 @@ well, and a rule of one line comes close. A robot decides five times a second: e
 **Limits.** Two maps and 370 questions; the intervals of the second map are wide (0.47 to 0.65). Only the ViT-L size, without tuning it to the game. Planning
 toward a goal picture, its other use, was not tried. On these old cards 16-bit numbers are a trap: the same model took 4.2 s instead of 0.76.
 
+## Level 6: a strategist, a language model that plans (#138)
+
+- **What it does.** The profile `strategist` is `tactical` with somebody who thinks for it. Every 6 seconds a small program in the robot's pod
+  (`plan.py`) tells a language model, in some 250 tokens (estimated), what the player knows: health, weapon, ammunition, when it last saw a foe and the nearest
+  places. The model answers with one order: `go` to a place, `hunt`, `hold` or `retreat`. The reflexes aim, shoot and dodge as always.
+- **Idea.** A slow planner over a fast controller. The game moves 35 times a second and a model answers in about one, so it can say what, never how.
+- **Analogy.** A rally co-driver: they read the road ahead aloud, and never touch the wheel.
+- **For real.** Robots and vehicles with a language model above their own control loop.
+- **Off unless the host asks for it.** It needs the house's gateway and a key for that robot ([AI-GATEWAY.md](AI-GATEWAY.md)), so it has a budget:
+
+```bash
+mesh host llm key robot-b --names plan
+mesh host bot-profile robot-b strategist        # or `strategist easy`; a new key later needs this again
+```
+
+**What a wrong answer can do: nothing.** Only an order of the list, to a place that exists, for 2 to 30 seconds, is written; the rest is dropped.
+An answer older than 4 seconds, or one that comes after the player died, is dropped too. With no gateway, no key or no budget left the robot plays as
+`tactical`, and asks again after half a minute.
+
+**Nobody in the game can talk to it.** What the model reads has no name and no chat line of another player. The key is given to `plan.py` and not to the game.
+
+**Measured so far:** that it works, with a stand-in for the model (`poc-doom` DM56). **Not measured yet:** whether it plays better than `tactical`, how long a real model
+takes, and what a match costs. With an AI agent that gave the same four orders from outside the game, 12 matches showed no difference against the brain alone
+([AGENTS.md](AGENTS.md)), so do not expect a better player. This measures it, with a model's server the containers can reach:
+
+```bash
+LLM_URL=http://<address>/v1 LLM_KEY=<key> poc/doom/bench.py strategist tactical --matches 24
+```
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
@@ -430,4 +459,4 @@ how a fight went. A model can still say something silly or untrue without a numb
 | - | measured against a person | when a person can play the matches (#198) |
 | 4-5 | GPU nodes and the benchmark | v0.18 |
 | - | an AI agent, outside the game, gives orders to the `tactical` brain: [AGENTS.md](AGENTS.md) | v0.19 (#210); in a friend's game v0.20 (#211) |
-| 6 | an LLM that plans a few times a minute | later (#138) |
+| 6 | a language model that plans a few times a minute, through the house's gateway | v0.22 (#138), an option: not measured against `tactical` yet |
