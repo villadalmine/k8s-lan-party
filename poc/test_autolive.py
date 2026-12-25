@@ -99,7 +99,7 @@ class AutoTest(unittest.TestCase):
         started, said = [], []
         a.house_pods = lambda: list(ALL)
         a.say = said.append
-        a.last, a.house_runs = None, False
+        a.last, a.house_runs, a.behind = None, False, []
         class A: mesh = "mesh"
         a.a = A()
         def run(argv, timeout=0):
@@ -113,6 +113,29 @@ class AutoTest(unittest.TestCase):
         a.ensure_house()
         self.assertEqual(started, [["host", "house", "start"]])
         self.assertTrue(any("doom-bot-c, doom-bot-d" in x for x in said), said)
+
+    def test_207_what_a_new_version_left_behind_is_started_again(self):
+        def pod(name, image, **labels):
+            return {"metadata": {"name": name, "labels": labels}, "spec": {"containers": [{"image": image}]}}
+        rest = [n for n in ALL if n != "doom-server"]
+        match = pod("doom-x", "new", **{"agones.dev/role": "gameserver"})
+        for server, image, checkout, passes, want in (
+                (match, "old", "new", (0,), 1), (match, "new", "new", (0,), 0),
+                (match, "older", "newer", (0,), 0),   # this checkout is another version: a start would change the match, which nobody asked for
+                (match, "stuck", "new", (0, 30, 60, autolive.BEHIND_RETRY + 1), 2),   # a robot that start leaves as it is: not at every check
+                (pod("doom-server", "new"), "old", "new", (0,), 0)):   # a plain pod: its host upgrades with a stop and a start
+            calls, self.auto.tried = [], None
+
+            def run(argv, timeout=0):
+                calls.append(argv[1:])
+                out = checkout if "--name" in argv else "namespace/house" if "namespace" in argv else json.dumps({"items": [server, *(pod(n, image) for n in rest)]}) if "pods" in argv else "ok"
+                return subprocess.CompletedProcess(argv, 0, out, "")
+            self.auto.run_cmd = run
+            for self.now[0] in passes:
+                self.auto.ensure_house()
+                self.assertTrue(self.auto.house_runs, "the parties and views are synced all the same")
+            self.assertEqual(calls.count(["host", "house", "start"]), want, (server["metadata"]["name"], image))
+        self.assertTrue(any("runs this version, doom-bot-a" in x for x in self.said), self.said)
 
     def test_a_missing_pod_is_started_again(self):
         self.cluster.pods = ["doom-server"]

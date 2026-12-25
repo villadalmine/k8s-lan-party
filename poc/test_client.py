@@ -13,7 +13,7 @@ import joined  # noqa: E402
 
 
 class Client(unittest.TestCase):
-    def play(self, heard_at: int, says: str, name: str = "robot-a", given: str = "robot-a") -> tuple[int, str, int]:
+    def play(self, heard_at: int, says: str, name: str = "robot-a", given: str = "robot-a", gone: bool = False) -> tuple[int, str, int]:
         """Runs a session of a second in which the game hears only the `heard_at`-th press of F8: exit code, output, presses."""
         d = Path(tempfile.mkdtemp())
         (d / "bin").mkdir()
@@ -23,11 +23,11 @@ class Client(unittest.TestCase):
         fakes = {
             "bin/Xvfb": "exec /bin/sleep 60",
             "bin/sleep": "exec /bin/sleep 0.02",
-            "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; exec /bin/sleep 60",
+            "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; " + ("trap '' TERM; while :; do /bin/sleep 1; done" if gone else "exec /bin/sleep 60"),   # a game may ignore TERM
             "bin/xdotool": f'[ "$1 $2" = "keydown F8" ] || exit 0\n'
                            f"echo x >>{d}/presses; [ $(wc -l <{d}/presses) -ne {heard_at} ] || echo '{says}' >>{log}",
-            "bin/python3": "echo brain: played \"$@\"",
-            "bin/joined.py": f"exec {sys.executable} {HERE / 'doom/joined.py'} \"$@\"",
+            "bin/python3": "exec /bin/sleep 90" if gone else "echo brain: played \"$@\"",
+            "bin/joined.py": ('[ "$1" != --gone ] || { : >"$2"; exit 0; }\n' if gone else "") + f"exec {sys.executable} {HERE / 'doom/joined.py'} \"$@\"",
         }
         for path, body in fakes.items():
             (d / path).write_text("#!/bin/bash\n" + body + "\n")
@@ -85,6 +85,38 @@ class Client(unittest.TestCase):
     def test_the_image_has_it_and_its_hash_counts_it(self):
         for f in ("Containerfile", "build.sh"):
             self.assertEqual((HERE / "doom" / f).read_text().count("joined.py"), 2, f)
+
+    def test_a_client_that_a_new_server_does_not_have_is_out_and_silence_says_nothing(self):
+        import socket
+        import threading
+        # as Odamex 12.3.0 answers: the number of clients, the map, the file, then the names, each ended by a zero
+        answers = [b"", b"\x01\x08MAP15\0robot-a\0", b"\0\x08MAP15\0", b"\0\x08MAP15\0", b"\x01\x08MAP15\0robot-a\0"] + [b"\x01\x08MAP15\0big-robot-a\0"] * 3
+        asked = []
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s, tempfile.TemporaryDirectory() as d:
+            s.bind(("127.0.0.1", 0))
+
+            def serve():
+                for a in answers:
+                    q, who = s.recvfrom(64)
+                    asked.append(q)
+                    s.sendto(a, who)
+            threading.Thread(target=serve, daemon=True).start()
+            log = Path(d) / "log"
+            log.write_text("robot-a has connected.\nWelcome to Odamex\n")
+            joined.wait_gone("127.0.0.1", s.getsockname()[1], "robot-a", str(log), every=0.01)
+        self.assertEqual(asked, [joined.QUERY] * len(answers), "three in a row without it, and not before")
+
+    def test_every_client_asks_and_comes_back(self):
+        for f, after in (("client.sh", "cleanup; exit 3"), ("watch-client.sh", "connecting again"), ("play-client.sh", "starting again")):
+            text = (HERE / "doom" / f).read_text()
+            self.assertEqual(text.count("joined.py --gone "), 1, f)
+            self.assertIn(after, text[text.index('/gone" ]; then' if f != "play-client.sh" else "/gone ]; then"):], f)
+
+    def test_a_session_ends_when_the_server_does_not_have_it(self):
+        code, out, _ = self.play(1, "robot-a joined the game.", gone=True)
+        self.assertEqual(code, 3, out)
+        self.assertIn("does not have it in the game any more", out)
+        self.assertNotIn("left the game after", out)
 
 
 if __name__ == "__main__":

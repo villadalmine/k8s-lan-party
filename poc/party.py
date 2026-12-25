@@ -287,7 +287,8 @@ def console(a, *commands: str, read: bool = False) -> str:
     script = "printf '%s\\n' " + " ".join("'" + c.replace("'", "") + "'" for c in commands) + " > /tmp/console"
     # a server before #148 has no fifo: write nothing (exit 7)
     sh = f"[ -p /tmp/console ] || exit 7; timeout 5 sh -c \"{script}\" || exit 7" + ("; sleep 2; tail -c 65536 /tmp/server.log" if read else "")
-    return kc(a, "exec", "-n", HOUSE, "doom-server", "--", "sh", "-c", sh, timeout=20)
+    # by its Service: under Agones (#207) the match's pod has another name each time
+    return kc(a, "exec", "-n", HOUSE, "--pod-running-timeout=5s", "service/doom", "--", "sh", "-c", sh, timeout=20)
 
 
 def observe_house(a) -> list[dict] | None:

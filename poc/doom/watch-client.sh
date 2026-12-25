@@ -15,8 +15,8 @@ rm -f "$HOME"/doom/*
 Xvfb :99 -screen 0 320x200x24 -nolisten tcp >"$HOME/doom/xvfb.log" 2>&1 & XVFB=$!
 cd "${ODAMEX_DIR:-/opt/odamex}"
 LOG="$HOME/.odamex/odamex.log"
-GAME= STREAM= PAUSE=
-cleanup() { [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$GAME" ] || stop_game; [ -z "$PAUSE" ] || kill "$PAUSE" 2>/dev/null || true; kill "$XVFB" 2>/dev/null || true; }   # no bare `wait`: run from the TERM trap during another wait, bash spins in it
+GAME= STREAM= PAUSE= ASK=
+cleanup() { [ -z "$ASK" ] || kill "$ASK" 2>/dev/null || true; [ -z "$STREAM" ] || kill "$STREAM" 2>/dev/null || true; [ -z "$GAME" ] || stop_game; [ -z "$PAUSE" ] || kill "$PAUSE" 2>/dev/null || true; kill "$XVFB" 2>/dev/null || true; }   # no bare `wait`: run from the TERM trap during another wait, bash spins in it
 pause() { sleep "$1" & PAUSE=$!; wait "$PAUSE" || true; PAUSE=; }   # a stop (TERM) interrupts a pause at once, not when the sleep ends
 trap cleanup EXIT
 trap 'exit 143' INT TERM   # a pod being deleted stops here, even inside the reconnect's retries (cleanup runs on EXIT)
@@ -27,6 +27,9 @@ trap 'exit 143' INT TERM   # a pod being deleted stops here, even inside the rec
 # target disconnects and joins again the spectator connects again; the virtual screen and the frame stream stay up (they read the display, not the game).
 # Typing in the console with xdotool lost keys and sent the text to chat (`<SPEC> watch-host: ers`, the Dell run of 124c098).
 spectate() {
+  # #207: the match may be a new one at the same address, which this client does not notice: joined.py asks the server whether it is still in
+  [ -z "$ASK" ] || kill "$ASK" 2>/dev/null || true
+  rm -f "$HOME/doom/gone"; joined.py --gone "$HOME/doom/gone" "$HOST" "$PORT" "$NAME" "$LOG" >/dev/null 2>&1 & ASK=$!
   rm -f "$LOG"   # the game's log is appended to: an old session's lines would look like this one's
   # +vid_maxfps 35 (Doom's own tic rate, and Odamex's floor): at Odamex's default of 60 frames a second, drawn for nobody, a spectator
   # used its whole 300m limit (DM29); docs/CAPACITY.md has the numbers with the cap (#143). Every reader of it takes 12 or fewer a second.
@@ -61,8 +64,9 @@ python3 "${STREAM_PY:-/usr/local/bin/watch_stream.py}" & STREAM=$!
 echo "watch client $NAME: following $TARGET; authenticated frame stream on pod port 17777"
 while kill -0 "$GAME" 2>/dev/null && kill -0 "$STREAM" 2>/dev/null; do
   pause 2
-  [ "$(back)" -gt 0 ] || continue
-  echo "watch client $NAME: $TARGET joined the game; connecting again to follow"
+  if [ -e "$HOME/doom/gone" ]; then echo "watch client $NAME: the server does not have it any more (a new match?); connecting again"
+  elif [ "$(back)" -gt 0 ]; then echo "watch client $NAME: $TARGET joined the game; connecting again to follow"
+  else continue; fi
   stop_game
   # the server may still hold the old connection under the same name for a while (the week demo: "did not connect in 40s" twice in an
   # hour): try again after a pause before giving up, so the page keeps its frames instead of waiting for the pod's restart backoff

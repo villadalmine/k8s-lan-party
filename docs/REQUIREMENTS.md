@@ -89,6 +89,7 @@ up in Docker or Incus, not on the distro itself.
 | Cilium (Helm chart) | 1.20.3 (tunnel mode, WireGuard) | cluster |
 | SPIRE (inside the Cilium chart, beta) | 1.15.3, trust domain `spiffe.cilium` | control plane |
 | Kyverno (app / chart) | 1.19.1 / 3.9.1 | control plane |
+| Agones (Helm chart) | 1.63.0, only when the host chooses it ([AGONES.md](AGONES.md)) | the host's own machine |
 | Helm | 4.3.1 | control plane (inside the VM or `alpine/helm:4.3.1`) |
 | kubectl image (tools) | `alpine/k8s:1.37.1` | Docker flow |
 | Packet capture | `nicolaka/netshoot:v0.16`; `tcpdump` in the VMs | tests only |

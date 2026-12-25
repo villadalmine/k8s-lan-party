@@ -1,7 +1,7 @@
 #!/bin/bash
 # The automated player (issue #75 part B): joins an Odamex server, plays for N seconds with its brain (BRAIN, #121: brain.py), quits. A virtual screen (Xvfb) holds the game;
 # nothing is shown to anybody. With RECORD=1 the first RECORD_SECONDS of play are also written to /tmp/doom/match.gif (ffmpeg, 320x200).
-#   client.sh <host> <port> <seconds> [name]      exit 0 played; 3 no server answered (the party is not open); 4 other failure
+#   client.sh <host> <port> <seconds> [name]      exit 0 played; 3 no server answered (the party is not open), or it does not have the player any more; 4 other failure
 #   client.sh --probe <host> <port>               exit 0 when a UDP "hostname" is answered (poc/doom/pod.sh probe), 3 when not: a party open or closed
 # It never reaches anything but the server it is told: no master server, no downloads (the wad is in the image).
 if [ "${1:-}" = --probe ]; then   # one datagram on a new local port (a new flow, whatever an old one still has in conntrack), one answer or none in 3 s
@@ -36,7 +36,11 @@ PACE=(); [ -z "${WALK:-}" ] || PACE=(+cl_run 0)     # WALK=1: the game's "always
 ./odamex -iwad /opt/wad/freedm.wad -waddir /opt/wad -width 320 -height 200 +vid_maxfps 35 "${PACE[@]}" +cl_name "$NAME" +bind f8 join "${TEAMARGS[@]}" +idmypos 1 +show_messages 0 -connect "$IP:$PORT" >"$OUT/client.out" 2>&1 & GAME=$!
 LOG=/tmp/.odamex/odamex.log
 key() { xdotool keydown "$1"; sleep 0.25; xdotool keyup "$1"; sleep 0.25; }   # a press shorter than a frame is lost
-cleanup() { kill "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null; rm -f /tmp/where.json /tmp/seat.json /tmp/order /tmp/manual; }
+cleanup() {
+  kill "$GAME" "$XVFB" 2>/dev/null
+  local n=0; while kill -0 "$GAME" 2>/dev/null && [ "$n" -lt 10 ]; do sleep 0.5; n=$((n + 1)); done   # a game may never handle a TERM (SDL makes it a quit event)
+  kill -KILL "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null
+  rm -f /tmp/where.json /tmp/seat.json /tmp/order /tmp/manual; }
 t=0
 until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
   sleep 1; t=$((t + 1))
@@ -58,7 +62,16 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
-echo "client $NAME: $(python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --skill "${SKILL:-hard}" ${SEAT:+--seat} --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS")"
+python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --skill "${SKILL:-hard}" ${SEAT:+--seat} --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS" >"$OUT/brain.out" & BRAIN_PID=$!
+# #207: a server replaced by a new one (it hung, or a new version) does not have this client any more, and the game does not notice
+joined.py --gone "$OUT/gone" "$IP" "$PORT" "$NAME" "$LOG" >/dev/null 2>&1 & ASK_PID=$!
+wait -n "$BRAIN_PID" "$ASK_PID" 2>/dev/null
+if [ -e "$OUT/gone" ]; then
+  echo "client $NAME: the server does not have it in the game any more (a new match?)"
+  kill "$BRAIN_PID" ${REC_PID:+"$REC_PID"} 2>/dev/null; cleanup; exit 3
+fi
+wait "$BRAIN_PID"; kill "$ASK_PID" 2>/dev/null
+echo "client $NAME: $(cat "$OUT/brain.out")"
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done

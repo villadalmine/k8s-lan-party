@@ -15,6 +15,7 @@ flowchart LR
     s_poc_pool["poc-pool"]
     s_poc_party["poc-party"]
     s_poc_seat["poc-seat"]
+    s_poc_agones["poc-agones"]
     s_poc_page["poc-page"]
     s_poc_lighthouse["poc-lighthouse"]
     s_poc_nat["poc-nat"]
@@ -44,6 +45,7 @@ flowchart LR
     f_doom["doom"]
     f_live_page["live-page"]
     f_agent_seat["agent-seat"]
+    f_agones_match["agones-match"]
     f_panel["panel"]
     f_public_page["public-page"]
     f_lighthouse_external["lighthouse-external"]
@@ -85,6 +87,8 @@ flowchart LR
     c_ONNX_Runtime["ONNX Runtime"]
     c_MCP["MCP"]
     c_podman_or_Docker["podman or Docker"]
+    c_Agones["Agones"]
+    c_Helm["Helm"]
     c_kubelet_stats_summary["kubelet stats/summary"]
     c_page["page"]
     c_lighthouse["lighthouse"]
@@ -169,6 +173,11 @@ flowchart LR
     p_poc_seat_try_sh["poc/seat-try.sh"]
     p_poc_poc_seat_sh["poc/poc-seat.sh"]
     p_poc_test_seat_py["poc/test_seat.py"]
+    p_poc_agones_py["poc/agones.py"]
+    p_poc_agones_sh["poc/agones.sh"]
+    p_poc_doom_match_hook_py["poc/doom/match_hook.py"]
+    p_poc_poc_agones_sh["poc/poc-agones.sh"]
+    p_poc_test_agones_py["poc/test_agones.py"]
     p_poc_panel_py["poc/panel.py"]
     p_poc_panel_yaml["poc/panel.yaml"]
     p_poc_page_panelspec_py["poc/page/panelspec.py"]
@@ -377,6 +386,17 @@ flowchart LR
   f_agent_seat -.-> p_poc_seat_try_sh
   f_agent_seat -.-> p_poc_poc_seat_sh
   f_agent_seat -.-> p_poc_test_seat_py
+  s_poc_agones -->|"AG01-AG11"| f_agones_match
+  f_agones_match --> c_Agones
+  f_agones_match --> c_Odamex
+  f_agones_match --> c_k3s
+  f_agones_match --> c_Helm
+  f_agones_match --> c_Python_stdlib
+  f_agones_match -.-> p_poc_agones_py
+  f_agones_match -.-> p_poc_agones_sh
+  f_agones_match -.-> p_poc_doom_match_hook_py
+  f_agones_match -.-> p_poc_poc_agones_sh
+  f_agones_match -.-> p_poc_test_agones_py
   s_poc_doom -->|"DM39"| f_panel
   f_panel --> c_Kubernetes_API
   f_panel --> c_kubelet_stats_summary

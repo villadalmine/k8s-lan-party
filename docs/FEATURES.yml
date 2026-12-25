@@ -63,6 +63,7 @@ suites:
   - {id: poc-console, script: poc/poc-console.sh, runtime: [incus]}
   - {id: poc-player, script: poc/poc-player.sh, runtime: [none]}
   - {id: poc-seat, script: poc/poc-seat.sh, runtime: [docker]}
+  - {id: poc-agones, script: poc/poc-agones.sh, runtime: [incus]}
   - {id: poc-doom, script: poc/poc-doom.sh, runtime: [incus]}
   - {id: poc-participants-e2e, script: poc/poc-participants-e2e.sh, runtime: [incus]}
   - {id: poc-page, script: poc/poc-page.sh, runtime: [incus]}
@@ -341,6 +342,21 @@ features:
     paths: [poc/doom/seat.py, poc/seat_mcp.py, poc/seat_probe.py, poc/seat_agent.py, poc/seat_talk.py, poc/seat_web.py, poc/seat-try.sh, poc/poc-seat.sh, poc/test_seat.py]
     components: [Odamex, FreeDM, MCP, podman or Docker, Python stdlib]
     docs: [docs/AGENTS.md, docs/ROBOT-BRAINS.md]
+
+  - id: agones-match
+    description: the house's match as a Kubernetes resource (#207, docs/AGONES.md) - off by default; mesh host house engine agones, with its permissions accepted by hand, installs a trimmed Agones on the host's own machine and runs the match as a Fleet of one, Ready with nobody in it and Allocated while a person plays, so a new version waits for them to leave; a server that hangs or dies is replaced; no port on the machine, and nothing left when it is taken back
+    layer: admission
+    user_facing: true
+    learn:
+      concept: "A custom resource and its controller: Kubernetes learns what a match is (free, somebody plays, over), and a loop keeps one always there."
+      analogy: "A bowling alley: a lane is always kept ready, and nobody is sent off theirs because the shoes were renewed."
+      real_world: "Studios run their game servers this way; databases, certificates and backups are run by operators built on the same idea."
+      seen_in: "poc-agones: a new version of the match arrives while a player is inside; they play to the end, and the new one takes over when they leave. A server that hangs, with its pod still Running, is replaced."
+    proven_by:
+      - {suite: poc-agones, steps: [AG01-AG11]}
+    paths: [poc/agones.py, poc/agones.sh, poc/doom/match_hook.py, poc/poc-agones.sh, poc/test_agones.py]
+    components: [Agones, Odamex, k3s, Helm, Python stdlib]
+    docs: [docs/AGONES.md, docs/LIVE-PAGE.md]
 
   - id: panel
     description: the panel (#119, docs/PANEL.md) - what the proofs of concept under the game are doing now (nodes on the mesh, the kubelets' CPU and memory, WireGuard, namespaces, parties, games, admission), read from the running cluster by mesh host panel as counts and states only, each next to its feature's learn block on /live; sent to the public page inside the puller's report only when the host's profile config publishes it; a profile is an allowlist that off only narrows

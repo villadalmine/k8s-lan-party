@@ -45,11 +45,12 @@
 #   mesh host watch status --json --read-only   the host's parties and spectators, without reconciling (the host console)
 #   mesh host watch frame <owner>          one JPEG of that spectator on stdout, through the API server (D7: the host's own views only)
 #   mesh host watch down                   remove the watcher namespace and all in it; its parties close
-#   mesh host house init|start|mode|open|close|sync|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
+#   mesh host house init|start|mode|engine|open|close|sync|stop|status|frame|down   the house match (docs/LIVE-PAGE.md): the host's own Doom game, broadcast
 #                                          on the live page: `house` (like watch-host: own node, never the control plane), its server, two
 #                                          robots and a spectator for each (#120); open = it offers a party to every player (each accepts or
 #                                          not); close withdraws the offers (and closes their parties); sync = the parties and the players' views now
-#                                          (live auto runs it every check, #152: never the admission tick); frame [b] = one JPEG of a spectator
+#                                          (live auto runs it every check, #152: never the admission tick); frame [b] = one JPEG of a spectator;
+#                                          engine [pod | agones --accept-cluster-wide] = what runs the match (#207, docs/AGONES.md)
 #   mesh host live start --url <page> [--cacert F] | stop | status [--json]   the streamer (poc/page/streamer.py): the house's frames to
 #                                          the page, outbound only, with the stream token (page-server.sh stream-token makes it)
 #   mesh host panel [--json]               the panel (#119): what the proofs of concept are doing now, counts and states only, as JSON;
@@ -382,7 +383,7 @@ case "$1 ${2:-}" in
     python3 "$POC/brains.py" robots --json --state "$STATE" >"$t/brains.json" || exit 1
     k get pods -n house -o json >"$t/pods.json" 2>/dev/null || echo '{"items": []}' >"$t/pods.json"
     if [ -n "$nolog" ]; then : >"$t/server.log"   # the panel needs no frags: nothing is read from the server
-    else k exec -n house doom-server -- sh -c 'tail -c 500000 /tmp/server.log' >"$t/server.log" 2>/dev/null || : >"$t/server.log"; fi
+    else k exec -n house --pod-running-timeout=5s service/doom -- sh -c 'tail -c 500000 /tmp/server.log' >"$t/server.log" 2>/dev/null || : >"$t/server.log"; fi
     python3 "$POC/brains.py" status --brains "$t/brains.json" --pods "$t/pods.json" --log "$t/server.log" ${json:+--json} --config "$POC/brains.yaml" ;;
   "host bot-profile")   # #129: the host's choice of a robot's brain; that robot alone starts again with it (the other plays on)
     robot="${3:-}"; prof="${4:-}"; [ -n "$robot" ] && [ -n "$prof" ] || usage
@@ -401,6 +402,20 @@ case "$1 ${2:-}" in
     else echo "bots: $robot plays $prof when the house starts"; fi ;;
   "host house")
     sub="${3:-status}"; h=house; HD="$STATE/house"; pod=doom-watch-house
+    engine=$(cat "$HD/engine" 2>/dev/null) || engine=pod; [ "$engine" = agones ] || engine=pod   # #207: mesh host house engine
+    under_agones() { # chosen, and installed. A cluster that does not answer is neither: nothing is done on a guess
+      [ "$engine" = agones ] || return 1
+      local c; c=$(k get customresourcedefinitions fleets.agones.dev --ignore-not-found -o name) || { echo "house: the cluster does not answer; nothing was changed" >&2; exit 1; }
+      [ -n "$c" ]; }
+    old_pods() { # old_pods <image>: the house's pods of another image
+      k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$1" '$1 ~ /^doom-(server|bot-[abcd]|watch-house(-[bcd])?)$/ && $2 != i {print $1}'; }
+    bot_pod() { # bot_pod <a|b|c|d>: the robot's pod, on $img in a $mode match; fails when its brain cannot be read or is none we have
+      local brain side=blue
+      case "$1" in a|b) brain=$(python3 "$POC/brains.py" profile-of "robot-$1" --state "$STATE" --mode "$mode") || return 1 ;; *) brain="${HOUSE_BRAIN_RED:-tactical}" side=red ;; esac
+      [ "$mode" = team ] || side=""
+      "$POC/doom/pod.sh" bot "$img" "$1" "$brain" $side; }
+    moved_on() { [ "$(k get gameservers.agones.dev -n "$h" -o json | python3 "$POC/agones.py" runs)" = "$1" ]; }   # the match itself is on <image> now
+    fleet() { ! under_agones || k get fleets.agones.dev doom -n "$h" --ignore-not-found -o jsonpath="$1"; }   # nothing without Agones
     case "$sub" in
       init)
         nodes=$(k get nodes -o json | python3 "$POC/watcher.py" nodes) || exit 3
@@ -412,34 +427,59 @@ case "$1 ${2:-}" in
         img=$("$POC/doom/build.sh" --name) || exit 1
         mode=$(cat "$HD/mode" 2>/dev/null) || mode=dm; [ "$mode" = team ] || mode=dm   # #133: mesh host house mode
         runs=$(k get pod doom-server -n "$h" --ignore-not-found -o jsonpath='{.spec.containers[0].command}')
+        [ "$engine" != agones ] || [ -z "$runs" ] || { echo "house: a match runs as a plain pod; to run it under Agones: mesh host house stop && mesh host house start" >&2; exit 3; }
+        fimg=""
+        if [ "$engine" = agones ]; then
+          under_agones || { echo "house: Agones is not installed: mesh host house engine agones --accept-cluster-wide" >&2; exit 3; }
+          fimg=$(fleet '{.metadata.annotations.edge-mesh/image}') || exit 1
+          runs=$(fleet '{.spec.template.spec.template.spec.containers[0].command}') || exit 1
+        fi
         # a match that runs stays what it is; its server lost, the robots that still play say which it was
         now=$runs; [ -n "$now" ] || now=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].command}{"\n"}{end}' | grep '^doom-bot-') || now=""
         [ -z "$now" ] || case "$now" in *GAME=team*|*TEAM=*) mode=team ;; *) mode=dm ;; esac
         # the house's quota as this version sets it (a house made before #120 had no room for a spectator per robot); apply changes nothing else
-        python3 "$POC/watcher.py" manifests --house $([ "$mode" != team ] || echo --team) --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
+        python3 "$POC/watcher.py" manifests --house $([ "$mode" != team ] || echo --team) $([ "$engine" != agones ] || echo --agones) --config "${POOL_CONFIG:-$POC/pool.yaml}" | k apply -f - >/dev/null || exit 1
         # #143: said, never refused: the quota is limits, and the pods use less (docs/CAPACITY.md)
         warn=$(k get nodes -o json | python3 "$POC/watcher.py" capacity --config "${POOL_CONFIG:-$POC/pool.yaml}" 2>/dev/null) || warn=""
         [ -z "$warn" ] || echo "house: $warn"
         # start only makes what is missing: a pod of an older image keeps running (its image may be the only one the node has: the pods never
         # pull). Said, so the host upgrades it: an older server holds 4 clients, which two robots and their spectators fill (#120).
-        old=$(k get pods -n "$h" -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].image}{"\n"}{end}' | awk -v i="$img" '$1 ~ /^doom-(server|bot-[abcd]|watch-house(-[bcd])?)$/ && $2 != i {print $1}')
-        if [ -n "$old" ]; then node=$(k get pod doom-server -n "$h" -o jsonpath='{.spec.nodeName}' 2>/dev/null)
+        old=$(old_pods "$img"); bad_brains=""
+        if [ -n "$old" ] && [ "$engine" = agones ]; then   # the robots and the views follow the match, once it is on the new image
+          if moved_on "$img"; then
+            go=""
+            for p in $old; do   # a robot whose brain cannot be read now would not be made again: it stays as it is, and the loop below says so
+              case "$p" in doom-bot-?) bot_pod "${p#doom-bot-}" >/dev/null || { bad_brains=1; continue; } ;; esac
+              go="$go $p"
+            done
+            [ -z "$go" ] || { k delete pod $go -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null || exit 1; echo "house: the match is on $img: its robots and views start again on it"; }
+          else echo "house: its robots and views follow when the match is on $img (live auto does it, or mesh host house start again)"; fi
+        elif [ -n "$old" ]; then node=$(k get pod doom-server -n "$h" -o jsonpath='{.spec.nodeName}' 2>/dev/null)
           echo "house: these pods run an older image than $img: $(echo $old). The pods never pull: to upgrade, build the tarball (poc/doom/build.sh prints its path last), copy it to the house's node ${node:-<the node of doom-server>} and import it there (sudo k3s ctr -n k8s.io images import <the tarball>), then: mesh host house stop && mesh host house start (docs/LIVE-PAGE.md)" >&2
         fi
-        if [ -z "$runs" ]; then
+        if [ "$engine" = agones ]; then   # one match, a Fleet: a new version waits for whoever plays to leave (docs/AGONES.md)
+          lack=""; [ -z "$fimg" ] || [ "$fimg" = "$img" ] || { lack=$(k get nodes -o json | python3 "$POC/agones.py" lacks --image "$img") || exit 1; }
+          if [ -n "$lack" ]; then   # the pods never pull: a new version without its image would leave the house with no match
+            echo "house: the match stays on $fimg: $img is not on $(echo $lack) (import it there and start again: docs/LIVE-PAGE.md, Upgrading the house)" >&2
+          else
+            python3 "$POC/agones.py" fleet --image "$img" --mode "$mode" | k apply -f - >/dev/null || exit 1
+            [ -z "$fimg" ] || [ "$fimg" = "$img" ] || echo "house: the match goes to $img when nobody plays (mesh host house status)"
+          fi
+          [ -n "$(k get service doom -n "$h" --ignore-not-found -o name)" ] ||
+            printf 'apiVersion: v1\nkind: Service\nmetadata: {name: doom, namespace: %s}\nspec: {selector: {app: doom-server}, ports: [{port: 10666, protocol: UDP}]}\n' "$h" | k apply -f - >/dev/null || exit 1
+        elif [ -z "$runs" ]; then
           "$POC/doom/pod.sh" server "$img" "$mode" | k apply -n "$h" -f - >/dev/null || exit 1
         fi
         [ -n "$(k get service doom -n "$h" --ignore-not-found -o name)" ] || k expose pod doom-server -n "$h" --name doom --port 10666 --protocol UDP >/dev/null || exit 1
-        bad_brains=""
         for b in a b; do   # each robot's brain (#129): HOUSE_BRAIN_A/B, else the host's choice (mesh host bot-profile), else poc/brains.yaml
           [ -z "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] || continue
           # a broken brains.yaml skips the missing robot (said, and the exit says so), never the spectators and views below
-          brain=$(python3 "$POC/brains.py" profile-of "robot-$b" --state "$STATE" --mode "$mode") || { bad_brains=1; continue; }
-          "$POC/doom/pod.sh" bot "$img" "$b" "$brain" $([ "$mode" != team ] || echo blue) | k apply -n "$h" -f - >/dev/null || exit 1
+          y=$(bot_pod "$b") || { bad_brains=1; continue; }
+          printf '%s\n' "$y" | k apply -n "$h" -f - >/dev/null || exit 1
         done
         if [ "$mode" = team ]; then for b in c d; do   # #133: the other side: two robots on tactical, the same brain without the team
           [ -n "$(k get pod "doom-bot-$b" -n "$h" --ignore-not-found -o name)" ] ||
-            "$POC/doom/pod.sh" bot "$img" "$b" "${HOUSE_BRAIN_RED:-tactical}" red | k apply -n "$h" -f - >/dev/null || exit 1
+            bot_pod "$b" | k apply -n "$h" -f - >/dev/null || exit 1
         done; fi
         # one spectator per robot (#120): the live page shows each as a view named by the player it follows; one token for the house's spectators
         if [ ! -s "$HD/spectator.token" ]; then
@@ -454,17 +494,45 @@ case "$1 ${2:-}" in
         [ "$mode" != team ] || echo "house: a team match: robot-a and robot-b are blue (a player who joins too), robot-c and robot-d red"
         echo "house: the match runs (server, robots robot-a and robot-b, the spectators $pod following robot-a and $pod-b following robot-b; frames: mesh host house frame [b])"
         house_views_sync || true   # the players who accepted get theirs now, not at the next tick
-        [ -z "$bad_brains" ] || { echo "house: a robot was not started: poc/brains.yaml does not read (poc/brains.py check)" >&2; exit 3; } ;;
+        [ -z "$bad_brains" ] || { echo "house: a robot was not started: poc/brains.yaml does not read (poc/brains.py check), or its brain is none of ours" >&2; exit 3; } ;;
       stop)
+        if under_agones; then
+          k delete fleets.agones.dev doom -n "$h" --cascade=foreground --ignore-not-found --wait=true --timeout=90s >/dev/null &&
+            k delete gameservers.agones.dev --all -n "$h" --wait=true --timeout=90s >/dev/null || exit 1
+        fi
         k delete pod doom-server doom-bot-a doom-bot-b doom-bot-c doom-bot-d "$pod" "$pod-b" "$pod-c" "$pod-d" -n "$h" --ignore-not-found --wait=true --timeout=90s >/dev/null &&
           k delete service doom -n "$h" --ignore-not-found >/dev/null || exit 1
         rm -f "$HD/spectator.token"; echo "house: the match stopped (the offers stay as they are: mesh host house close withdraws them)" ;;
+      engine)   # #207: what runs the match: a plain pod (the default), or Agones, which the host accepts with its permissions
+        e="${4:-}"
+        case "$e" in "") echo "house: $engine"; exit 0 ;; pod|agones) ;; *) echo "usage: mesh host house engine [pod | agones --accept-cluster-wide]" >&2; exit 2 ;; esac
+        # back to a plain pod works without the house too: its permissions must not outlive it
+        [ "$e" = pod ] || [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "no house: run mesh host house init first"; exit 3; }
+        if [ "$e" = agones ] && [ "${5:-}" != --accept-cluster-wide ]; then
+          echo "house: Agones's controller may read every Secret of this cluster and create or delete pods in every namespace. It runs on your own machine only, never on a player's (docs/AGONES.md). To accept it: mesh host house engine agones --accept-cluster-wide" >&2; exit 2
+        fi
+        servers=$(k get pod doom-server -n "$h" --ignore-not-found -o name) || exit 1
+        ! under_agones || servers="$servers$(k get gameservers.agones.dev,fleets.agones.dev -n "$h" -o name)" || exit 1
+        [ "$e" = "$engine" ] || [ -z "$servers" ] || { echo "house: a match runs; first: mesh host house stop" >&2; exit 3; }
+        mkdir -p "$HD"; chmod 700 "$HD"
+        if [ "$e" = agones ]; then
+          k get nodes -o json | python3 "$POC/watcher.py" nodes >/dev/null || exit 3
+          printf 'agones\n' >"$HD/engine"   # before the install: one that fails half way is still removed by `engine pod`
+          "$POC/agones.sh" install >&2 && python3 "$POC/agones.py" net --cni "${CNI:-flannel}" --api "$CP_NEB" | k apply -f - >/dev/null ||
+            { echo "house: Agones did not install; again, or back: mesh host house engine pod" >&2; exit 4; }
+          echo "house: the match runs under Agones from its next start (mesh host house start)"
+        else
+          if [ "$engine" = agones ]; then "$POC/agones.sh" remove >&2 || exit 4; fi
+          k delete networkpolicies.networking.k8s.io match-to-api -n "$h" --ignore-not-found >/dev/null || exit 1
+          [ "${CNI:-flannel}" != cilium ] || k delete ciliumnetworkpolicies.cilium.io match-to-api -n "$h" --ignore-not-found >/dev/null || exit 1
+          rm -f "$HD/engine"; echo "house: the match runs as a plain pod from its next start; Agones is not installed"
+        fi ;;
       mode)   # #133: a deathmatch (dm) or a team match (team), from the next start; said, never restarted under who is playing
         m="${4:-}"; now=$(cat "$HD/mode" 2>/dev/null) || now=dm
         case "$m" in "") echo "house: $now"; exit 0 ;; dm|team) ;; *) echo "usage: mesh host house mode [dm|team]" >&2; exit 2 ;; esac
         mkdir -p "$HD"; chmod 700 "$HD"; printf '%s\n' "$m" >"$HD/mode.new" && mv "$HD/mode.new" "$HD/mode" || exit 1
         echo "house: the match is $m from its next start"
-        [ -z "$(k get pod doom-server -n "$h" --ignore-not-found -o name 2>/dev/null)" ] ||
+        [ -z "$(k get pod doom-server -n "$h" --ignore-not-found -o name 2>/dev/null)$(fleet '{.metadata.name}' 2>/dev/null)" ] ||
           echo "house: one runs now; to change it: mesh host house stop && mesh host house start" ;;
       sync)   # #152: one pass of what the live page needs, run by live auto every check: the parties (a house accept, a close; #148 the
         # in-game names) and the players' views. Never the admission tick: no lease ends, no player is expelled, no machine is removed. The party reconcile is the tick's own: every party, not only the house's
@@ -480,6 +548,7 @@ case "$1 ${2:-}" in
       status)
         [ -n "$(k get namespace "$h" --ignore-not-found -o name)" ] || { echo "house: none (mesh host house init)"; exit 0; }
         echo "house: $( [ "$(k get namespace "$h" -o jsonpath='{.metadata.labels.edge-mesh/house-open}')" = yes ] && echo open || echo closed)"
+        ! under_agones || k get gameservers.agones.dev -n "$h" -o json | python3 "$POC/agones.py" state | sed 's/^/  match /'
         k get pods -n "$h" -o wide --no-headers 2>/dev/null | awk '{print "  " $1, $3, $7}'
         python3 "$POC/party.py" list --read-only --config "${POOL_CONFIG:-$POC/pool.yaml}" --bundles "$STATE/bundles" \
           --nebula-cert "$CACHE/nebula-cert" --kc "$POC/kc" | awk -v h="$h" 'NR == 1 || $1 == h || $2 == h' ;;
@@ -488,6 +557,7 @@ case "$1 ${2:-}" in
         v="${4:-}"; [[ -z "$v" || "$v" =~ ^[a-z0-9]{1,8}$ ]] || { echo "usage: mesh host house frame [view suffix, e.g. b]" >&2; exit 2; }
         python3 "$POC/watcher.py" frame --kc "$POC/kc" --namespace "$h" --pod "$pod${v:+-$v}" --token-file "$HD/spectator.token" ;;
       down)
+        [ "$engine" != agones ] || { "$0" host house stop >&2 && "$0" host house engine pod >&2; } || exit 4   # while its controller is there to end the match
         k delete namespace "$h" --ignore-not-found --wait=true --timeout=120s >/dev/null || exit 4
         rm -rf "$HD"; party_sync; echo "house: removed" ;;
       *) usage ;;

@@ -44,6 +44,7 @@ HOUSE = "house"
 HOUSE_PODS = ("doom-server", "doom-bot-a", "doom-bot-b", "doom-watch-house", "doom-watch-house-b")   # a spectator per robot (#120)
 BACKOFF_MIN, BACKOFF_MAX = 5.0, 300.0
 SYNC_TIMEOUT = 120   # #152: a sync longer than this (the engine's lock held by a long job) is cut; the next check tries again
+BEHIND_RETRY = 600.0   # #207: robots or views that `house start` left on the old version (a brain that does not read): tried again after this
 HEALTHY_SECONDS = 60.0   # a streamer that lived this long earns the short pause again
 
 
@@ -57,6 +58,8 @@ class Auto:
         self.run_cmd = run or self._run
         self.spawn = spawn or self._spawn
         self.sleep, self.clock = sleep, clock
+        self.behind = []   # #207: what the match left on an older version, to start again now
+        self.tried, self.try_again = None, 0.0   # the version and the pods of the last try, and when the same ones are tried again
         self.team = False   # #133: whether the match that runs is a team match
         self.say = say or (lambda m: print(f"autolive: {m}", file=sys.stderr, flush=True))
         self.child = None
@@ -125,9 +128,40 @@ class Auto:
             raise Unknown() from None
         if not isinstance(items, list):
             raise Unknown()
-        self.team = any(i.get("metadata", {}).get("name") == "doom-server" and "GAME=team" in json.dumps(i.get("spec") or {})
-                        for i in items if isinstance(i, dict))
-        return [i.get("metadata", {}).get("name", "") for i in items if isinstance(i, dict)]
+        def name(i: dict) -> str:   # the match's pod under Agones (#207) has a name of its own each time: it is the server
+            md = i.get("metadata", {})
+            under = (md.get("labels") or {}).get("agones.dev/role") == "gameserver" and not md.get("deletionTimestamp")
+            return "doom-server" if under else md.get("name", "")
+        items = [i for i in items if isinstance(i, dict)]
+        self.team = any(name(i) == "doom-server" and "GAME=team" in json.dumps(i.get("spec") or {}) for i in items)
+        self.behind = self.to_follow([(name(i), i) for i in items])
+        return [name(i) for i in items]
+
+    def to_follow(self, pods: list) -> list[str]:
+        """What `house start` can bring to the match's version now. It works on this checkout's version: when the match is on another one, a
+        start would change the match, which is the host's to ask for. And the same pods are not tried again at every check."""
+        names, match = self.left_behind(pods)
+        if not names or ((match, names) == self.tried and self.clock() < self.try_again):
+            return []
+        try:
+            r = self.run_cmd([str(Path(self.a.mesh).parent / "doom" / "build.sh"), "--name"], timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if r.returncode != 0 or r.stdout.strip() != match:
+            return []
+        self.tried, self.try_again = (match, names), self.clock() + BEHIND_RETRY
+        return names
+
+    @staticmethod
+    def left_behind(pods: list) -> tuple[list[str], str]:
+        """#207: under Agones a new version of the match takes over by itself, once nobody plays; the robots and views on another image than
+        the match's, and that image. A plain pod's match changes only with a stop: nothing is behind it."""
+        def image(i: dict) -> str:
+            return ((i.get("spec") or {}).get("containers") or [{}])[0].get("image", "")
+        match = {image(i) for n, i in pods if n == "doom-server" and i["metadata"].get("name") != n}
+        if len(match) != 1:
+            return [], ""
+        return [n for n, i in pods if re.fullmatch(r"doom-(bot-[abcd]|watch-house(-[bcd])?)", n) and image(i) not in match], match.pop()
 
     # --- one pass -------------------------------------------------------------------------------------------------------
     def tell(self, what: str) -> None:
@@ -168,11 +202,12 @@ class Auto:
         missing = [p for p in HOUSE_PODS if p not in pods]
         if self.team:   # #133: the server that runs says whether there are red robots
             missing += [p for p in ("doom-bot-c", "doom-bot-d") if p not in pods]
-        if not missing:
+        if not missing and not self.behind:
             self.tell("the cluster is up and the house match runs")
             self.house_runs = True
             return
-        self.say(f"the house misses {', '.join(missing)}: mesh host house start")
+        self.say(f"the house misses {', '.join(missing)}: mesh host house start" if missing else
+                 f"the match runs this version, {', '.join(self.behind)} another: mesh host house start")
         try:
             r = self.run_cmd([self.a.mesh, "host", "house", "start"], timeout=600)
             self.say((r.stdout or r.stderr).strip().splitlines()[-1] if (r.stdout or r.stderr).strip() else f"house start: exit {r.returncode}")

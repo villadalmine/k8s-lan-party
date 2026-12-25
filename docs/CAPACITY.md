@@ -56,6 +56,20 @@ week demo's) is told this. To quiet it on purpose, lower `house_quota_cpu_millis
 machine has; the house then has less room for a restart's overlap. Code: `poc/watcher.py` `capacity`; tests: `poc/test_watcher.py`
 Capacity.
 
+## The match under Agones
+
+Off by default ([AGONES.md](AGONES.md)). Measured on 2026-12-24 in the lab, before the feature was written: a host machine of its own with
+2 vCPUs and 4 GiB, Agones 1.63.0 trimmed to its controller and its extensions.
+
+| Configuration | CPU | Memory | What it buys | Measured |
+| :- | :- | :- | :- | :- |
+| Agones's controller and extensions, no match | 5m | 31 MiB | a match that is replaced when it hangs, and a new version that waits for whoever plays | 2026-12-24, lab, 180 s |
+| The whole machine, before and after installing it | 64m, then 73m | 745, then 816 MiB; 262 MiB more of disk | | 2026-12-24, lab, 120 s and 180 s |
+| The match's whole pod with a player in it: the server, our hook and Agones's container | 41m | 49 MiB | the match | 2026-12-24, lab, 40 s |
+
+The house's quota gets 600m, 512 MiB and one pod more while Agones is on: the two containers beside the server, and the match that is
+ending while the next one starts.
+
 ## Still to measure
 
 - The house's whole CPU with four views (two robots, two players) on a 2-vCPU host machine: the week demo once a player joins it.
