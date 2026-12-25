@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,7 +27,7 @@ class Client(unittest.TestCase):
             "odamex/odamex": f"printf '%s\\n' 'Requesting server state' 'MAP15: x' 'robot-b has connected.' '{given} has connected.' 'Welcome to Odamex' 'robot-b joined the game.' >{log}; " + ("trap '' TERM; while :; do /bin/sleep 1; done" if gone else "exec /bin/sleep 60"),   # a game may ignore TERM
             "bin/xdotool": f'[ "$1 $2" = "keydown F8" ] || exit 0\n'
                            f"echo x >>{d}/presses; [ $(wc -l <{d}/presses) -ne {heard_at} ] || echo '{says}' >>{log}",
-            "bin/python3": "exec /bin/sleep 90" if gone else "echo brain: played \"$@\"",
+            "bin/python3": "exec /bin/sleep 90" if gone else "echo brain: played \"$@\" key \"${LLM_KEY:-none}\"",
             "bin/joined.py": ('[ "$1" != --gone ] || { : >"$2"; exit 0; }\n' if gone else "") + f"exec {sys.executable} {HERE / 'doom/joined.py'} \"$@\"",
         }
         for path, body in fakes.items():
@@ -50,6 +51,16 @@ class Client(unittest.TestCase):
             code, out, _ = self.play(1, f"{other} joined the game.")
             self.assertEqual(code, 3, other)
             self.assertNotIn("in the game, playing", out, "watching is never called playing")
+
+    def test_a_strategist_is_the_tactical_brain_with_a_seat_and_a_planner_that_alone_has_the_key(self):
+        with unittest.mock.patch.dict(os.environ, {"BRAIN": "strategist", "LLM_KEY": "vk-robot"}):
+            out = self.play(1, "robot-a joined the game.")[1]
+        brain, planner = [l for l in out.splitlines() if "brain: played" in l]
+        self.assertIn("--profile tactical", brain)
+        self.assertIn("--seat", brain)
+        self.assertNotIn("vk-robot", brain)
+        self.assertIn("plan.py key vk-robot", planner)
+        self.assertNotIn("plan.py", self.play(1, "robot-a joined the game.")[1])
 
     def test_a_long_name_is_the_one_the_server_gave(self):
         """As Odamex 12.3.0 says them: 15 characters, and the number eats into the name."""

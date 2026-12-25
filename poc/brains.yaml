@@ -32,6 +32,11 @@ profiles:
     perception: detector    # a small neural network on its screen: a player in any colour, a body, a weapon, an item, a door (#134)
     decision: state-machine # tactical's
     fps: 5
+  strategist:
+    level: 6
+    perception: screen-and-status-bar
+    decision: language-model # tactical, and every few seconds a language model says what to do next (#138); it needs a key: mesh host llm key <robot>
+    fps: 5
 robots:                      # by the benchmark of docs/ROBOT-BRAINS.md: "A real rival" and "Level 4"
   robot-a: tactical:normal   # one a person can beat
   robot-b: detector          # hard, the best there is

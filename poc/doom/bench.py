@@ -4,6 +4,7 @@
   poc/doom/bench.py tactical reflex                       # 12 matches of 180 s, as many at once as the cores allow
   poc/doom/bench.py tactical reflex --matches 20 --seconds 300 --json runs.json
   poc/doom/bench.py tactical tactical --against ../old/poc/doom   # this version of a brain against an older checkout's
+  LLM_URL=http://<address>/v1 LLM_KEY=... poc/doom/bench.py strategist tactical   # a server of language models the containers can reach
 
 Needs podman or docker and the Doom image (poc/doom/build.sh); no cluster. Each match is a server and two robots in containers that share one
 network, with THIS checkout's scripts mounted over the image's, so a change is measured before an image is built. The numbers are the
@@ -30,8 +31,8 @@ sys.path.insert(0, str(HERE.parent))
 import brains  # noqa: E402
 
 FPS = 5
-SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "routes.py", "seat.py", "joined.py", "detector/detector.py", "detector/detector.onnx", "detector/detector.json")
-LOOKS = ("reflex", "tactical", "team", "detector")   # the brains that read the screen: the others count no frames, and cannot starve for them
+SCRIPTS = ("client.sh", "server.sh", "brain.py", "perception.py", "wadmap.py", "routes.py", "seat.py", "plan.py", "joined.py", "detector/detector.py", "detector/detector.onnx", "detector/detector.json")
+LOOKS = ("reflex", "tactical", "team", "detector", "strategist")   # the brains that read the screen: the others count no frames, and cannot starve for them
 LEFT = re.compile(r"^(?:\[[0-9:]+\] )?(robot-[ab])\d* disconnected\. \((-?\d+) FRAGS, (\d+) DEATHS\)$", re.M)
 # the two-sided 95 % values of Student's t for n - 1 degrees of freedom; past the table, the normal's
 T95 = (12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14, 2.13, 2.12, 2.11, 2.10, 2.09, 2.09,
@@ -55,7 +56,7 @@ def judge(log: str, robot: str, said: str, seconds: float) -> dict | None:
     num = lambda what: next((int(x) for x in re.findall(rf"(\d+) {what}", said)), 0)  # noqa: E731
     return {"score": int(left[-1].group(2)), "deaths": int(left[-1].group(3)), "kills": brains.score(log, robot)[0],
             "own_rockets": brains.stood_back(log, robot), "aims": num("aims"), "sectors": num("sectors"), "cpu_ms": num("ms of CPU"),
-            "frames": round(int(frames.group(1)) / (seconds * FPS), 2)}
+            "frames": round(int(frames.group(1)) / (seconds * FPS), 2), **({"plans": p.group(1)} if (p := re.search(r"plans: (.*)", said)) else {})}
 
 
 class Match:
@@ -86,7 +87,8 @@ class Match:
             time.sleep(2)
             for i, (robot, profile) in enumerate(sides.items()):
                 names.append(f"{srv}-{robot}")
-                self.start(names[-1], ["--network", f"container:{srv}"], {"BRAIN": profile.partition(":")[0], "SKILL": profile.partition(":")[2] or "hard", "PATTERN": robot[-1], "DISPLAY_NUM": 91 + i},
+                self.start(names[-1], ["--network", f"container:{srv}"], {"BRAIN": profile.partition(":")[0], "SKILL": profile.partition(":")[2] or "hard", "PATTERN": robot[-1], "DISPLAY_NUM": 91 + i,
+                                                                                        **({k: os.environ[k] for k in ("LLM_URL", "LLM_KEY") if k in os.environ} if profile.startswith("strategist") else {})},
                            "client.sh", "127.0.0.1", "10666", str(self.seconds), robot, scripts=HERE if (i == 0) == (n % 2 == 0) else self.against)
             for c in names[1:]:
                 self.do("wait", c, timeout=self.seconds + 120)
@@ -124,6 +126,7 @@ def table(first: str, second: str, matches: list[dict], versions: bool = False) 
     diff, half = spread([a["score"] - b["score"] for a, b in good])
     verdict = "no difference shown: more matches, or they play alike" if not abs(diff) > half else f"{first if diff > 0 else second} plays better"
     lines.append(f"{first} minus {second}, per match: {diff:+.1f} +- {half:.1f} (95 %, {len(good)} matches): {verdict}")
+    lines += [f"match {m['match']}, {m['sides'][r]}: plans: {m[r]['plans']}" for m in matches for r in ("robot-a", "robot-b") if (m.get(r) or {}).get("plans")]
     lines += [f"not counted: {x}" for x in lost]
     return lines, {"first": first, "second": second, "counted": len(good), "diff": round(diff, 2),
                    "half": None if math.isinf(half) else round(half, 2), "verdict": verdict, "matches": matches}
