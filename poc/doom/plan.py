@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """The strategist (#138): every few seconds a language model says what the robot does next, and the robot's reflexes do it.
 
-    LLM_URL=http://.../v1 LLM_KEY=... plan.py [--every 6] [--model plan]        beside brain.py --seat; ends with TERM and says what it did
+    plan.py [--every 6] [--model plan] [--key-dir /llm]        beside brain.py --seat; ends with TERM and says what it did
+
+The gateway's address and the robot's key are the files `url` and `key` of /llm, the robot's own Secret, read before each question: a key given or
+changed while the robot plays is used a minute later. Where there is no such folder (bench.py): LLM_URL and LLM_KEY.
 
 It reads what the player knows (/tmp/seat.json, seat.py), asks the house's gateway (docs/AI-GATEWAY.md) for one order in a few words, and writes it to
 /tmp/order. Only an order seat.py accepts is written. A late, broken or refused answer changes nothing: the brain plays on as always, and so it does
@@ -19,10 +22,12 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import seat
 
 LATE = 4.0          # s: an older answer is about a game that is gone
+DRIVEN = 10.0       # s after a visitor's last key
 REST = 30.0         # s without asking after the gateway refused or did not answer
 PLACES = 8          # the nearest ones it is told of
 SYSTEM = ("You command one player in a Doom deathmatch. Its reflexes aim, shoot and dodge; you choose what it does next. Answer with one JSON object and nothing else: "
@@ -55,8 +60,9 @@ def order(text: str, places: list) -> dict:
 
 
 class Planner:
-    def __init__(self, url: str, key: str, model: str, every: float, say_file: str = "/tmp/seat.json", order_file: str = "/tmp/order", clock=time.monotonic, wall=time.time):
-        self.url, self.key, self.model, self.every = url.rstrip("/"), key, model, every
+    def __init__(self, way, model: str, every: float, say_file: str = "/tmp/seat.json", order_file: str = "/tmp/order", drive_file: str = "/tmp/drive", clock=time.monotonic, wall=time.time):
+        self.way, self.model, self.every = way, model, every   # way(): (address, key), or None when it has none now
+        self.drive_file = drive_file
         self.say_file, self.order_file, self.clock, self.wall = say_file, order_file, clock, wall
         self.next, self.took, self.tokens = 0.0, [], [0, 0]
         self.n = {"asked": 0, "ordered": 0, "late": 0, "bad": 0, "refused": 0}
@@ -69,11 +75,16 @@ class Planner:
                 v = json.load(f)
         except (OSError, ValueError):
             return None
+        try:      # a visitor of the live page drives it (#122): they stop between two keys, so a while after the last one too
+            if self.wall() - os.stat(self.drive_file).st_mtime < DRIVEN:
+                return None
+        except OSError:
+            pass
         return v if self.wall() - v["at"] < 3 and v.get("here") and not v.get("dead") and not v.get("person_plays") else None
 
-    def ask(self, text: str) -> str:
+    def ask(self, url: str, key: str, text: str) -> str:
         body = {"model": self.model, "max_tokens": 60, "temperature": 0.2, "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": text}]}
-        req = urllib.request.Request(self.url + "/chat/completions", json.dumps(body).encode(), {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"})
+        req = urllib.request.Request(url.rstrip("/") + "/chat/completions", json.dumps(body).encode(), {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=LATE) as r:
             d = json.loads(r.read(100_000))
         used = d.get("usage") or {}
@@ -85,13 +96,14 @@ class Planner:
         """One turn: what became of it, or None when it was not time to ask."""
         t = self.clock()
         v = self.now() if t >= self.next else None
-        if v is None:
+        way = self.way() if v is not None else None
+        if way is None:
             return None
         self.next = t + self.every
         self.n["asked"] += 1
         how = "refused"
         try:
-            text = self.ask(words(v))
+            text = self.ask(*way, words(v))
             took = self.clock() - t
             self.took.append(took)
             how = "bad"
@@ -116,22 +128,30 @@ class Planner:
         return how
 
     def told(self) -> str:
+        if not self.n["asked"] and self.way() is None:
+            return "plans: none: the robot has no key to the house's gateway (mesh host llm key <robot>)"
         t = sorted(self.took)
         pace = f"; an answer in {statistics.median(t):.1f} s (the longest {t[-1]:.1f})" if t else ""
         return ("plans: " + ", ".join(f"{k} {v}" for k, v in self.n.items()) + pace + f"; {self.tokens[0]} tokens in and {self.tokens[1]} out"
                 + (f"; {self.why}" if self.why else ""))
 
 
+def way_in(folder: str) -> tuple | None:
+    """The gateway's address and the robot's key, as they are now."""
+    try:
+        got = [Path(folder, n).read_text(encoding="ascii").strip() for n in ("url", "key")]
+    except (OSError, ValueError):
+        got = [os.environ.get("LLM_URL", ""), os.environ.get("LLM_KEY", "")]
+    return tuple(got) if all(got) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--every", type=float, default=6.0)
     ap.add_argument("--model", default="plan")
+    ap.add_argument("--key-dir", default="/llm")
     a = ap.parse_args(argv)
-    url, key = os.environ.get("LLM_URL", ""), os.environ.get("LLM_KEY", "")
-    if not url or not key:
-        print("plans: none: the robot has no key to the house's gateway (mesh host llm key <robot>)", flush=True)
-        return 0
-    p, over = Planner(url, key, a.model, a.every), []
+    p, over = Planner(lambda: way_in(a.key_dir), a.model, a.every), []
     signal.signal(signal.SIGTERM, lambda *x: over.append(1))
     while not over:
         p.step()

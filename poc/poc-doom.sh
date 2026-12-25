@@ -844,7 +844,7 @@ v = json.load(sys.stdin); sys.exit(0 if "hunt" in ((v["order"] or {}).get("do"),
   "$MESH" host llm status | told host "mesh host llm status"
   incus exec emesh-lh -- tail -1 /root/fake.log
   # the robot that has no key has no way in either
-  ! HouseK get pod doom-bot-a -o yaml | grep -q "LLM_KEY\|edge-mesh/llm" || { echo "robot-a has what only a strategist needs"; ok=1; }
+  ! HouseK get pod doom-bot-a -o yaml | grep -q "llm-robot\|edge-mesh/llm" || { echo "robot-a has what only a strategist needs"; ok=1; }
   "$MESH" host llm down || ok=1; sleep 45      # no gateway, no key: the same pod plays on
   alone() { HouseK exec doom-bot-b -- python3 -c 'import json, time; v = json.load(open("/tmp/seat.json")); raise SystemExit(0 if time.time() - v["at"] < 5 and v["order"] is None else 1)'; }
   wait_for 60 alone || { echo "robot-b does not play on without the gateway"; ok=1; }

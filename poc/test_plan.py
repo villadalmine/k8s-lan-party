@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -48,8 +49,8 @@ class Plan(unittest.TestCase):
         self.addCleanup(self.srv.shutdown)
         self.d = Path(tempfile.mkdtemp())
         self.url = f"http://127.0.0.1:{self.srv.server_port}/v1"
-        self.t = 100.0
-        self.p = plan.Planner(self.url, "vk-robot", "plan", 6, str(self.d / "seat.json"), str(self.d / "order"), clock=lambda: self.t)
+        self.t, self.way = 100.0, (self.url, "vk-robot")
+        self.p = plan.Planner(lambda: self.way, "plan", 6, str(self.d / "seat.json"), str(self.d / "order"), str(self.d / "drive"), clock=lambda: self.t)
         self.see()
 
     def see(self, **other):
@@ -108,7 +109,7 @@ class Plan(unittest.TestCase):
         self.srv.code = 200
         self.see()
         self.assertEqual(self.p.step(), "ordered")
-        self.p.url = "http://127.0.0.1:9/v1"
+        self.way = ("http://127.0.0.1:9/v1", "vk-robot")
         self.t += 6
         self.assertEqual(self.p.step(), "refused")
         self.assertIn("no gateway answered", self.p.told())
@@ -117,21 +118,38 @@ class Plan(unittest.TestCase):
         for other in ({"dead": True}, {"person_plays": True}, {"here": None}, {"at": time.time() - 60}):
             self.see(**other)
             self.assertIsNone(self.p.step(), other)
+        self.see()
+        (self.d / "drive").write_text("{}")
+        self.assertIsNone(self.p.step(), "a visitor drives it: a question would be spent for nothing")
+        (self.d / "drive").unlink()
+        self.way = None
+        self.assertIsNone(self.p.step(), "no key")
         (self.d / "seat.json").unlink()
         self.assertIsNone(self.p.step())
         self.assertEqual(self.srv.asked, [])
 
     def test_without_a_key_it_says_so_and_with_a_term_it_tells_what_it_did(self):
         env = {k: v for k, v in os.environ.items() if not k.startswith("LLM_")}
-        r = subprocess.run([sys.executable, str(HERE / "doom/plan.py")], env=env, capture_output=True, text=True, timeout=20)
-        self.assertEqual(r.returncode, 0)
-        self.assertIn("plans: none", r.stdout)
-        p = subprocess.Popen([sys.executable, str(HERE / "doom/plan.py")], env={**env, "LLM_URL": self.url, "LLM_KEY": "vk-robot"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        time.sleep(1.5)
-        p.terminate()
-        out = p.communicate(timeout=20)[0]
-        self.assertTrue(out.startswith("plans: asked "), out)
-        self.assertNotIn("vk-robot", out)
+        for way, want in (({}, "plans: none"), ({"LLM_URL": self.url, "LLM_KEY": "vk-robot"}, "plans: asked ")):
+            p = subprocess.Popen([sys.executable, str(HERE / "doom/plan.py"), "--key-dir", str(self.d)], env={**env, **way}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            time.sleep(1.5)
+            p.terminate()
+            out = p.communicate(timeout=20)[0]
+            self.assertTrue(out.startswith(want), out)
+            self.assertNotIn("vk-robot", out)
+
+    def test_a_key_given_while_it_plays_is_the_next_one_it_asks_with(self):
+        self.p.way = lambda: plan.way_in(str(self.d))
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("LLM_KEY", None)
+            self.assertIsNone(self.p.step())
+            (self.d / "url").write_text(self.url + "\n")
+            for key in ("vk-first", "vk-second"):
+                (self.d / "key").write_text(key)
+                self.t += 6
+                self.see()
+                self.assertEqual(self.p.step(), "ordered")
+        self.assertEqual([a for a, _ in self.srv.asked], ["Bearer vk-first", "Bearer vk-second"])
 
 
 class Robot(unittest.TestCase):
@@ -141,8 +159,8 @@ class Robot(unittest.TestCase):
     def test_only_a_strategists_pod_reaches_the_gateway_with_its_own_key(self):
         y = self.pod("strategist")
         self.assertIn('edge-mesh/llm: "yes"', y)
-        self.assertEqual(y.count("name: llm-robot-b, "), 2)
-        self.assertEqual(y.count("optional: true"), 2, "without a key it plays all the same")
+        self.assertIn("volumes: [{name: llm, secret: {secretName: llm-robot-b, optional: true}}]", y, "without a key it plays all the same")
+        self.assertIn("mountPath: /llm, readOnly: true", y)
         for other in ("tactical", "detector:easy"):
             self.assertNotIn("llm", self.pod(other))
 
