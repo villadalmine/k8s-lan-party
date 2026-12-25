@@ -110,7 +110,7 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 13. [docs/ROBOT-BRAINS.md](docs/ROBOT-BRAINS.md): the robots' brains, level by level, how they talk, and the benchmark. [docs/CAPACITY.md](docs/CAPACITY.md): what each
     part of a match costs in CPU and memory.
 14. [docs/AGENTS.md](docs/AGENTS.md): an AI agent plays on your own machine: one command, talk to it, play yourself, seats for other agents.
-15. [docs/AGONES.md](docs/AGONES.md): the house's match as a Kubernetes resource: what it gives, what it asks for, how to turn it on and back.
+15. [docs/AGONES.md](docs/AGONES.md): Agones, which teaches Kubernetes what a match is: what it is in plain words, what it gives, what it asks for, how to turn it on and back.
 16. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
 16. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
 
@@ -224,8 +224,8 @@ More rows (and which ones each step tests) are in the [error matrix](docs/DESIGN
 waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry.
 Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
-**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.21**, the match as a
-Kubernetes resource: Agones, first a spike that says whether it belongs here ([#207](https://github.com/villadalmine/k8s-lan-party/issues/207)); **v0.22**, one door for the AI: a gateway with a budget per
+**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.21**, a joined machine
+that comes back after a reboot, and the match as a Kubernetes resource with [Agones](docs/AGONES.md), when the host chooses it; **v0.22**, one door for the AI: a gateway with a budget per
 player, and a robot that plans with a language model; **v0.23**, agents that talk to agents, by A2A; **v0.24**, the GPU as a Kubernetes resource.
 
 Later: the host's panel with actions.

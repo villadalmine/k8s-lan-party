@@ -1,16 +1,53 @@
 # The match as a Kubernetes resource: Agones
 
-By default the house's match ([LIVE-PAGE.md](LIVE-PAGE.md)) is one plain pod. Kubernetes keeps a pod running, and knows nothing about games: it cannot
-tell a server that hangs from one that works, nor an empty match from a full one. [Agones](https://agones.dev) teaches it, with resources
-of its own. This is an option of the host's, **off by default** (#207).
+An option of the host's, **off by default** (#207). Without it the house's match ([LIVE-PAGE.md](LIVE-PAGE.md)) is one plain pod.
 
-| Piece | Here | The idea |
-| :- | :- | :- |
-| `GameServer` | the match, with a state: Ready, Allocated, Unhealthy, Shutdown | a custom resource and the controller that keeps it true |
-| `Fleet` | one match always there | like a Deployment, but it never deletes a match somebody plays |
-| the SDK | our hook tells Agones, from inside the pod, how the match goes | health that comes from the program and not from a port |
+## What Agones is
+
+[Agones](https://agones.dev) is an open source add-on for Kubernetes that runs game servers. The name comes from the Greek *agōn*, a contest.
+
+Kubernetes runs programs in pods, and knows one thing about each: whether the program is running. For a web server that is nearly enough: every copy
+is the same, and one can be stopped at any time while another answers. A game server is not like that:
+
+- **The players are inside it.** The match lives in that program's memory. Stop it, and everybody is thrown out.
+- **Running is not the same as working.** A server that hangs is still "Running", and nobody can play.
+- **Empty and full look the same.** Kubernetes cannot tell which one is safe to replace.
+
+Agones adds the missing word, *match*, to the cluster. You no longer ask Kubernetes for a pod: you ask for a match, and it has a state that says
+whether somebody is playing.
+
+| Piece | In plain words | Here | The Kubernetes idea it teaches |
+| :- | :- | :- | :- |
+| `GameServer` | one match, and how it goes | the house's Doom match | a custom resource: a new kind of object, beside pods and services |
+| `Fleet` | "I always want this many matches" | one | like a Deployment, but it never deletes a match somebody plays |
+| the controller | who reads the two above and makes them true, all the time | on the host's own machine | the control loop, the idea all of Kubernetes is built on |
+| the SDK | how the game tells Agones how it goes | a small program of ours beside the server | health that comes from the program and not from a port |
 
 Think of a bowling alley: a lane is always kept ready, and nobody is sent off theirs because the shoes were renewed.
+
+## The life of a match
+
+```mermaid
+stateDiagram-v2
+    [*] --> Ready: the server answers
+    Ready --> Allocated: a person joins
+    Allocated --> Ready: the last person leaves
+    Ready --> Unhealthy: no answer for about 15 s
+    Allocated --> Unhealthy: no answer for about 15 s
+    Ready --> [*]: a new version takes its place
+    Unhealthy --> [*]: replaced by another match
+```
+
+- **Ready:** the match works and only robots play. It may be replaced.
+- **Allocated:** a person plays. A new version waits for them.
+- **Unhealthy:** the server hangs or died. The Fleet notices that it has no match, and makes another.
+
+An example. You upgrade the game while a friend plays. With a plain pod you stop the match, and your friend is out. With Agones you
+run `mesh host house start`: the match is Allocated, so nothing happens to it. Your friend leaves, the match is Ready, and the new version takes its place.
+
+**Do you need it?** To play with friends, no: the plain pod is enough, and asks for less. Turn it on to learn how Kubernetes is taught something
+new, or if your house is always open and you do not want to watch it. Studios use Agones to run many matches at once and to ask for a free one; here
+there is one match, and that part is not used.
 
 ## Turn it on, and back
 
