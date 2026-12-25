@@ -564,6 +564,8 @@ case "$1 ${2:-}" in
         python3 "$POC/watcher.py" frame --kc "$POC/kc" --namespace "$h" --pod "$pod${v:+-$v}" --token-file "$HD/spectator.token" ;;
       down)
         [ "$engine" != agones ] || { "$0" host house stop >&2 && "$0" host house engine pod >&2; } || exit 4   # while its controller is there to end the match
+        # #137: the robots' keys to the models go with their namespace
+        [ ! -s "$STATE/llm/llm.json" ] || for v in a b; do "$0" host llm drop-client "robot-$v" >&2 || echo "house: robot-$v's key for the models may still work: mesh host llm unkey robot-$v" >&2; done
         k delete namespace "$h" --ignore-not-found --wait=true --timeout=120s >/dev/null || exit 4
         rm -rf "$HD"; party_sync; echo "house: removed" ;;
       *) usage ;;

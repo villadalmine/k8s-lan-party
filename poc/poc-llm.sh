@@ -100,7 +100,8 @@ switches() { llm off lab && says "403\|404" house asker plan && llm on lab && an
   llm off && [ "$(k get deploy gateway -n "$NS" -o jsonpath='{.spec.replicas}')" = 0 ] && ! answers house asker plan && llm on && answers house asker plan || return 1
   llm key host --day-usd 0.10 && out_has "100 tokens in and 20 out" llm try plan; }
 player_leaves() { "$MESH" host kick carmack && ! grep -q carmack "$STATE/llm/llm.json" && ! llm status | grep -q carmack && answers house asker plan; }
-nothing_left() { llm down && [ -z "$(k get namespace "$NS" --ignore-not-found -o name)" ] && [ -z "$(k get secrets,networkpolicies -n house -o name | grep llm)" ] || return 1
+nothing_left() { "$MESH" host house down && ! llm status | grep -q "key robot-a" || { echo "the robot's key outlived the house"; return 1; }
+  llm down && [ -z "$(k get namespace "$NS" --ignore-not-found -o name)" ] && [ -z "$(k get secrets,networkpolicies -n house -o name | grep llm)" ] || return 1
   sleep 5; k get pv; [ -z "$(k get pv -o name)" ] && out_has "llm: off" llm status; }
 
 step LG01 "a game with the host's own machine, a player who joined by invite, the house's namespace, and a model's server outside the cluster" game_up
@@ -113,7 +114,7 @@ step LG07 "the gateway's pod is deleted: the new one remembers what was spent" d
 step LG08 "the provider's key is in the gateway's Secret and nowhere else: no other Secret, log, pod, status or state file" real_key_hidden
 step LG09 "one provider off and on, the gateway off and on, and the host's own question through it" dumped switches
 step LG10 "the player is kicked: their key is gone with them, and the robot's still works" dumped player_leaves
-step LG11 "down: no namespace, no key, no network rule and no volume left" nothing_left
+step LG11 "the house is taken down: the robot's key goes with it; llm down: no namespace, no key, no network rule and no volume left" nothing_left
 
 [ "${KEEP:-0}" = 1 ] || { "$POC/vm/down.sh" >/dev/null 2>&1; }
 if [ "$FAILS" -eq 0 ]; then echo "RESULT PASS"; else echo "RESULT FAIL ($FAILS) - log: $LOG"; fi

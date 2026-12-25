@@ -282,6 +282,20 @@ class TestGateway(Case):
         self.assertEqual(items["Deployment", "gateway"]["spec"]["replicas"], 0)
         self.assertEqual(sorted(items["Secret", "config"]["data"]), ["config.yaml", "prices.json"], "and the real key left the cluster")
 
+    def test_each_of_two_broken_providers_can_be_switched_off_and_forgotten(self):
+        self.do("provider", "lab", "--url", "http://model.lan:8000/v1", "--key-file", str(self.key))
+        self.do("provider", "far", "--url", "https://api.example.com/v1", "--key-file", str(self.key))
+        self.do("model", "plan", "lab", "small", "--free")
+        self.do("model", "talk", "far", "big", "--price", "1,2")
+        self.do("on")
+        self.key.unlink()
+        self.do("off", "lab")
+        self.assertFalse(llm.read(self.state)["providers"]["lab"]["on"])
+        self.do("forget", "far")
+        self.assertEqual(sorted(llm.read(self.state)["providers"]), ["lab"])
+        self.do("on", "lab", code=2)
+        self.assertFalse(llm.read(self.state)["providers"]["lab"]["on"], "what cannot work is not switched on")
+
     def test_a_key_the_cluster_did_not_take_away_is_taken_away_the_next_time(self):
         self.ready()
         self.do("key", "romero")

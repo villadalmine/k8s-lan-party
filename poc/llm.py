@@ -471,9 +471,10 @@ def change(a, cfg: dict, state: Path, kc: Cluster) -> str:
         for c in clients:
             gone(c, s, kc, state)
         return "the gateway and every key are gone; the providers stay written down"
-    manifests(cfg, s, a.image, a.meter, a.cni)   # what cannot be made is refused before it is written down
+    make = reachable(s) if a.cmd in ("off", "forget") else s   # what takes away never waits for another provider that is broken
+    manifests(cfg, make, a.image, a.meter, a.cni)   # what cannot be made is refused before it is written down
     write(state, s)
-    put(cfg, s, kc, a)
+    put(cfg, make, kc, a)
     return say
 
 
