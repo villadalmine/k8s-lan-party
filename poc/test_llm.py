@@ -131,7 +131,6 @@ class TestChoice(Case):
         for p in ("1", "1,2,3", "-1,2", "x,2", "inf,2"):
             self.do("model", "plan", "lab", "small", f"--price={p}", code=2)
         self.do("model", "plan", "lab", "small", "--price", "0.13,0.59")
-        self.assertIn("another price", self.do("model", "talk", "lab", "small", "--price", "0,1", code=2))
 
     def test_addresses_and_key_files(self):
         for u in ("model.lan:8000", "ftp://model.lan", "http://u:p@model.lan", "http://model.lan/v1?key=x", "http://model.lan:0/v1", "http://model.lan:99999/v1"):
@@ -274,12 +273,44 @@ class TestGateway(Case):
         self.do("on")
         self.do("key", "robot-b")
         self.key.unlink()
-        self.assertIn("real.key", self.do("unkey", "robot-b", code=2))
-        self.assertIn(["delete", "secret", "llm-robot-b", "-n", "house", "--ignore-not-found"], self.k.calls, "it has no key any more all the same")
+        self.assertIn("real.key", self.do("unkey", "robot-b"))
+        conf = json.loads(self.files()["config.yaml"])["llm"]
+        self.assertEqual((conf["policies"]["apiKey"]["keys"], conf["models"]), ([], []), "the client is out, and what cannot answer is off")
+        self.assertTrue(llm.read(self.state)["providers"]["lab"]["on"], "the host's own switch is as it was")
         self.do("off")
         items = {(o["kind"], o["metadata"]["name"]): o for o in self.k.applied[-1]["items"]}
         self.assertEqual(items["Deployment", "gateway"]["spec"]["replicas"], 0)
         self.assertEqual(sorted(items["Secret", "config"]["data"]), ["config.yaml", "prices.json"], "and the real key left the cluster")
+
+    def test_a_key_the_cluster_did_not_take_away_is_taken_away_the_next_time(self):
+        self.ready()
+        self.do("key", "romero")
+        self.k.fail = "apply"
+        self.do("drop-client", "romero", code=2)
+        self.k.fail = ""
+        self.assertIn("does not work any more", self.do("unkey", "romero"))
+        self.assertEqual(json.loads(self.files()["config.yaml"])["llm"]["policies"]["apiKey"]["keys"], [])
+        self.assertEqual(self.do("drop-client", "romero"), "", "done, and not again")
+
+    def test_a_provider_written_down_again_keeps_its_switch(self):
+        self.ready()
+        self.do("off", "lab")
+        self.do("provider", "lab", "--url", "http://model.lan:9000/v1")
+        self.assertFalse(llm.read(self.state)["providers"]["lab"]["on"])
+
+    def test_a_price_changes_for_every_name_of_that_model(self):
+        self.do("provider", "lab", "--url", "http://model.lan:8000/v1")
+        self.do("provider", "far", "--url", "https://api.example.com/v1")
+        self.do("model", "plan", "lab", "small", "--price", "1,2")
+        self.do("model", "talk", "lab", "small", "--price", "3,4")
+        self.assertEqual({m["price"][0] for m in llm.read(self.state)["models"].values()}, {"3"})
+        self.do("model", "see", "far", "small", "--price", "5,6", code=2)
+
+    def test_an_extra_that_would_break_the_config_is_refused_and_not_kept(self):
+        self.do("provider", "far", "--url", "https://openrouter.ai/api/v1")
+        for extra in ('{"provider": "x"}', '{"provider": null}', '{"max_completion_tokens": 9000}', '{"n": 4}', "[]"):
+            self.do("model", "plan", "far", "small", "--price", "1,2", "--extra", extra, code=2)
+        self.assertEqual(llm.read(self.state)["models"], {})
 
     def test_a_key_taken_away_and_the_whole_thing_down(self):
         self.ready()

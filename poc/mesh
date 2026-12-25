@@ -167,7 +167,7 @@ case "$1 ${2:-}" in
     name="${3:-}"; [ -n "$name" ] || usage; ttl=2h; trust=friends; shift 3
     # the name becomes a node name, a certificate name and a directory (the same rule as admission.py)
     printf '%s' "$name" | grep -Eqx '[a-z][a-z0-9-]{1,19}' && [ "$(printf '%s' "$name" | wc -l)" -eq 0 ] || { echo "invalid name '$name': 2 to 20 characters, a-z, 0-9 and '-', starting with a letter"; exit 2; }
-    case "$name" in watch-host|host|house) echo "invalid name '$name': reserved for the host (its watcher, D6 of docs/CONSOLE-MODES.md, and its house match, docs/LIVE-PAGE.md)"; exit 2 ;; esac
+    case "$name" in watch-host|host|house|robot-[a-d]) echo "invalid name '$name': reserved for the host (its watcher, D6 of docs/CONSOLE-MODES.md, its house match and robots, docs/LIVE-PAGE.md)"; exit 2 ;; esac
     pub=""
     while [ $# -gt 0 ]; do case "$1" in --ttl) ttl="$2"; shift 2 ;; --trust) trust="$2"; shift 2 ;; --pub) pub="$2"; shift 2 ;; *) usage ;; esac; done
     case "$trust" in friends|public) ;; *) echo "trust must be friends or public (own is for your own machines)"; exit 2 ;; esac

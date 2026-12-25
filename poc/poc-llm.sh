@@ -43,8 +43,8 @@ spec:
     securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
 YAML
   k wait --for=condition=Ready "pod/$2" -n "$1" --timeout=180s; }
-ask() { # ask <namespace> <pod> <name> [key]: one question; the answer, or what wget says of the refusal
-  k exec -n "$1" "$2" -- sh -c 'wget -q -T 8 -O - --header "Authorization: Bearer ${2:-$KEY}" --header "Content-Type: application/json" --post-data "{\"model\": \"$1\", \"max_tokens\": 9999, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}" "$URL/chat/completions" 2>&1; true' sh "$3" "${4:-}"; }
+ask() { # ask <namespace> <pod> <name> [key] [path]: one question; the answer, or what wget says of the refusal
+  k exec -n "$1" "$2" -- sh -c 'wget -q -T 8 -O - --header "Authorization: Bearer ${2:-$KEY}" --header "Content-Type: application/json" --post-data "{\"model\": \"$1\", \"max_tokens\": 9999, \"max_completion_tokens\": 9999, \"n\": 3, \"messages\": [{\"role\": \"user\", \"content\": \"hi\"}]}" "$URL/${3:-chat/completions}" 2>&1; true' sh "$3" "${4:-}" "${5:-}"; }
 answers() { local o; o=$(ask "$@"); echo "$o"; echo "$o" | grep -q "hello from the model"; }
 says() { local want="$1"; shift; local o; o=$(ask "$@"); echo "$o"; echo "$o" | grep -q "$want"; }
 
@@ -75,9 +75,9 @@ keys_work() { llm key robot-a && llm key carmack --day-usd 0.004 && client house
   [ "$(k get pod asker -n play-carmack -o jsonpath='{.spec.nodeName}')" = carmack ] && answers house asker plan && answers play-carmack asker plan || return 1
   asked | tail -1 | python3 -c '
 import json, sys
-d = json.loads(sys.stdin.read()); print({k: v for k, v in d.items() if k != "auth"}); sys.exit(0 if d["auth"] == "Bearer " + sys.argv[1] and d["max_tokens"] == 120 and d["model"] == "small" else 1)' "$REAL"; }
+d = json.loads(sys.stdin.read()); print({k: v for k, v in d.items() if k != "auth"}); sys.exit(0 if d["auth"] == "Bearer " + sys.argv[1] and d["max_tokens"] == 120 and not {"n", "max_completion_tokens"} & set(d) and d["model"] == "small" else 1)' "$REAL"; }
 outsiders() { local before; before=$(asked | wc -l)
-  says "401" house asker plan vk-not-a-key && says "403\|404" house asker talk || return 1                # another key; a name nobody answers
+  says "401" house asker plan vk-not-a-key && says "403\|404" house asker talk && says "403" house asker plan "" completions || return 1   # another key; a name nobody answers; a way in without our limits
   client play-carmack loner llm-carmack && says "timed out" play-carmack loner plan || return 1             # the right key, without the label
   [ "$(asked | wc -l)" = "$before" ] || { echo "a refused question reached the model"; return 1; }
   [ "$(incus exec emesh-carmack -- edge-mesh kubectl auth can-i get secrets -n "$NS" 2>/dev/null | head -1)" = no ]; }

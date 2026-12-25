@@ -58,6 +58,7 @@ A player who is kicked loses the key too. The numbers are in [`poc/llm.yaml`](..
 | USD of all the keys together | 1.00 a day | `mesh host llm key` refuses to make one more |
 | Questions of a key | 30 a minute | refused (429) |
 | Length of a question, and of an answer | 256 kB; 60 or 120 tokens by name | a longer question is refused (413); a longer answer is cut |
+| What may be asked | `/v1/chat/completions`, one answer | another path is refused (403): on those the answer's length was not cut (seen with 1.8.1) |
 
 What was spent is kept on a volume, so a new pod of the gateway remembers it.
 

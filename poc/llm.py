@@ -49,6 +49,7 @@ MODEL = re.compile(r"[A-Za-z0-9._:/@-]{1,120}")
 BUDGETS = {"hour_tokens": "1h", "day_tokens": "24h", "day_usd": "24h"}
 RANGE = {"asks_a_minute": (1, 600), "request_kb": (4, 4096)}
 NOT_PUBLIC = ["10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
+CUT = ("max_completion_tokens", "n")   # other ways to ask for a longer answer, or for several: taken out of every question
 UID = 65532                            # the image's own
 
 
@@ -98,7 +99,7 @@ def read(state: Path) -> dict:
         s = {}
     except (OSError, ValueError) as e:
         raise LlmError(f"llm.json: {e}") from None
-    return {"on": False, "providers": {}, "models": {}, "keys": {}, **s}
+    return {"on": False, "providers": {}, "models": {}, "keys": {}, "leaving": [], **s}
 
 
 def private_file(p: Path, text: str) -> None:
@@ -138,7 +139,8 @@ def provider(s: dict, name: str, url: str, key_file: str | None) -> None:
         port = False
     if not port or u.scheme not in ("http", "https") or not u.hostname or u.username or u.query or u.fragment:
         raise LlmError("--url is http(s)://<host>[:port]/<path>, without a user or a key in it")
-    p = {"url": url.rstrip("/"), "key_file": str(Path(key_file).expanduser().resolve()) if key_file else None, "on": True}
+    p = {"url": url.rstrip("/"), "key_file": str(Path(key_file).expanduser().resolve()) if key_file else None,
+         "on": s["providers"].get(name, {}).get("on", True)}   # written down again, one that was off stays off
     if key_of(p) and u.scheme == "http" and not private(u.hostname):
         raise LlmError("a key over plain http to a public address would be read on the way: use https")
     s["providers"][name] = p
@@ -158,14 +160,16 @@ def model(s: dict, cfg: dict, name: str, prov: str, upstream: str, price: str | 
         raise LlmError("--price IN,OUT: two amounts, USD per million tokens")
     cost = [str(usd(x.strip(), "--price")) for x in a]
     for n, m in s["models"].items():
-        if n != name and m["model"] == upstream and m["price"] != cost:
-            raise LlmError(f"{upstream} answers {n} at another price: a model has one")
+        if n != name and m["model"] == upstream and m["price"] != cost:   # the gateway knows a model by its name: it has one price
+            if m["provider"] != prov:
+                raise LlmError(f"{upstream} answers {n} at another price, from {m['provider']}: a model has one")
+            m["price"] = cost
     try:
         more = json.loads(extra) if extra else {}
     except ValueError:
         more = None
-    if not isinstance(more, dict) or set(more) & {"messages", "stream", "stream_options", "model", "max_tokens", "n"}:
-        raise LlmError("--extra is a JSON object, and not messages, stream, model, max_tokens or n")
+    if not isinstance(more, dict) or set(more) & {"messages", "stream", "stream_options", "model", "max_tokens", *CUT} or not isinstance(more.get("provider", {}), dict):
+        raise LlmError("--extra is a JSON object without messages, stream, model or how long an answer is; its provider, if any, is an object too")
     s["models"][name] = {"provider": prov, "model": upstream, "price": cost, "extra": more}
 
 
@@ -203,13 +207,15 @@ def gateway_config(cfg: dict, s: dict) -> tuple[dict, dict]:
         if urllib.parse.urlsplit(p["url"]).hostname == "openrouter.ai":   # many servers behind one name: none dearer than the price written down
             more["provider"] = {**more.get("provider", {}), "max_price": {"prompt": float(m["price"][0]), "completion": float(m["price"][1])}}
         params = {"model": m["model"], "baseUrl": p["url"], **({"apiKey": {"file": f"/config/{m['provider']}.key"}} if p.get("key_file") else {})}
-        models.append({"name": n, "provider": "openAI", "params": params, "overrides": {**more, "max_tokens": cfg["names"][n]["answer"]}})
+        models.append({"name": n, "provider": "openAI", "params": params, "overrides": {**more, "max_tokens": cfg["names"][n]["answer"]},
+                       "transformation": {k: 'fail("remove")' for k in CUT}})
         prices[m["model"]] = {"rates": {"input": m["price"][0], "output": m["price"][1]}}
     ask = cfg["limits"]["asks_a_minute"]
     return {"config": {"adminAddr": "127.0.0.1:15000", "database": {"url": "sqlite:///data/spent.db"}, "storage": {"mode": "readOnly"},
                        "modelCatalog": [{"file": "/config/prices.json"}]},
             "frontendPolicies": {"http": {"maxBufferSize": cfg["limits"]["request_kb"] * 1024}},
-            "llm": {"port": PORT, "policies": {"apiKey": {"mode": "strict", "keys": keys}, "localRateLimit": [
+            # one way in: on the others (/v1/completions, /v1/responses) the answer's length was not cut, or the model's name not changed (seen, 1.8.1)
+            "llm": {"port": PORT, "policies": {"apiKey": {"mode": "strict", "keys": keys}, "authorization": {"rules": [{"require": 'request.path == "/v1/chat/completions"'}]}, "localRateLimit": [
                 {"maxTokens": ask, "tokensPerFill": ask, "fillInterval": "60s", "type": "requests", "key": "apiKey.name"}]}, "models": models}
             }, {"providers": {"openai": {"models": prices}}}
 
@@ -326,6 +332,19 @@ class Cluster:
         return self("exec", "-i", "-n", NS, "deploy/gateway", "-c", "meter", "--", "sh", "-c", script, text=text, timeout=60)
 
 
+def reachable(s: dict) -> dict:
+    """The same, with a provider whose key or name is not there now as one that is off: for what must not wait for it."""
+    out = {**s, "providers": dict(s["providers"])}
+    for name in {m["provider"] for m in answering(s).values()}:
+        try:
+            key_of(s["providers"][name])
+            way_out({**s, "providers": {name: s["providers"][name]}})
+        except LlmError as e:
+            print(f"llm: provider {name} does not answer until this is mended: {e}", file=sys.stderr)
+            out["providers"][name] = {**s["providers"][name], "on": False}
+    return out
+
+
 def put(cfg: dict, s: dict, kc: Cluster, a) -> None:
     if not kc("get", "namespace", NS, "--ignore-not-found", "-o", "name") and not s["on"]:
         return   # nothing there, and nothing wanted
@@ -424,6 +443,7 @@ def change(a, cfg: dict, state: Path, kc: Cluster) -> str:
         if ns and not kc("get", "namespace", ns, "--ignore-not-found", "-o", "name"):
             raise LlmError(f"{first} has no namespace here ({ns})")
         key = add_key(s, cfg, first, a.day_usd, a.names)
+        manifests(cfg, s, a.image, a.meter, a.cni)
         write(state, s)
         put(cfg, s, kc, a)          # the gateway knows it before the client has it
         if ns:
@@ -432,21 +452,26 @@ def change(a, cfg: dict, state: Path, kc: Cluster) -> str:
             private_file(state / "llm" / "host.key", key + "\n")
         return f"{first} has a key: {s['keys'][first]['day_usd']} USD a day" + (f", in the Secret llm-{first} of {ns}" if ns else "") + ("" if s["on"] else "; the gateway is off (mesh host llm on)")
     elif a.cmd in ("unkey", "drop-client"):
-        if s["keys"].pop(first, None) is None:
+        had = s["keys"].pop(first, None) is not None
+        if not had and first not in s["leaving"]:
             if a.cmd == "drop-client":
                 return ""
             raise LlmError(f"{first} has no key")
+        s["leaving"] = sorted({*s["leaving"], first})   # until the gateway forgot it too: said again after a failure, it is done again
         write(state, s)
-        gone(first, s, kc, state)   # first what needs no provider: with one that cannot be reached, the client has no key and no way in
-        put(cfg, s, kc, a)
+        gone(first, s, kc, state)
+        put(cfg, reachable(s), kc, a)
+        s["leaving"] = []
+        write(state, s)
         return f"the key of {first} does not work any more"
     else:   # down
         kc("delete", "namespace", NS, "--ignore-not-found", "--wait=true", "--timeout=120s", timeout=150)
-        clients, s["keys"], s["on"] = list(s["keys"]), {}, False
+        clients, s["keys"], s["on"], s["leaving"] = [*s["keys"], *s["leaving"]], {}, False, []
         write(state, s)
         for c in clients:
             gone(c, s, kc, state)
         return "the gateway and every key are gone; the providers stay written down"
+    manifests(cfg, s, a.image, a.meter, a.cni)   # what cannot be made is refused before it is written down
     write(state, s)
     put(cfg, s, kc, a)
     return say
