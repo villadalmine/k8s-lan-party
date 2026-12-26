@@ -343,6 +343,48 @@ well, and a rule of one line comes close. A robot decides five times a second: e
 **Limits.** Two maps and 370 questions; the intervals of the second map are wide (0.47 to 0.65). Only the ViT-L size, without tuning it to the game. Planning
 toward a goal picture, its other use, was not tried. On these old cards 16-bit numbers are a trap: the same model took 4.2 s instead of 0.76.
 
+## Level 6: a strategist, a language model that plans (#138)
+
+- **What it does.** The profile `strategist` is `tactical` with somebody who thinks for it. Every 6 seconds a small program in the robot's pod
+  (`plan.py`) tells a language model, in some 250 tokens (estimated), what the player knows: health, weapon, ammunition, when it last saw a foe and the nearest
+  places. The model answers with one order: `go` to a place, `hunt`, `hold` or `retreat`. The reflexes aim, shoot and dodge as always.
+- **Idea.** A slow planner over a fast controller. The game moves 35 times a second and a model answers in about one, so it can say what, never how.
+- **Analogy.** A rally co-driver: they read the road ahead aloud, and never touch the wheel.
+- **For real.** Robots and vehicles with a language model above their own control loop.
+- **Off unless the host asks for it.** It needs the house's gateway and a key for that robot ([AI-GATEWAY.md](AI-GATEWAY.md)), so it has a budget:
+
+```bash
+mesh host llm key robot-b --names plan
+mesh host bot-profile robot-b strategist        # or `strategist easy`
+```
+
+**What a wrong answer can do: nothing.** Only an order of the list, to a place that exists, for 2 to 30 seconds, is written; the rest is dropped.
+An answer older than 4 seconds, or one that comes after the player died, is dropped too. With no gateway, no key or no budget left the robot plays as
+`tactical`, and asks again after half a minute.
+
+**Nobody in the game can talk to it.** What the model reads has no name and no chat line of another player. While a visitor of the live page or a person drives the robot, it asks nothing.
+
+**Measured so far:** that it works, with a stand-in for the model (`poc-doom` DM56). **Not measured yet:** whether it plays better than `tactical`, how long a real model
+takes, and what a match costs. With an AI agent that gave the same four orders from outside the game, 12 matches showed no difference against the brain alone
+([AGENTS.md](AGENTS.md)), so do not expect a better player. This measures it, with a model's server the containers can reach:
+
+```bash
+LLM_URL=http://<address>/v1 LLM_KEY=<key> poc/doom/bench.py strategist tactical --matches 24
+```
+
+**Short live trials across model tiers (2026-12-26, walking on MAP15, `seat.py`):** before a full 24-match `bench.py` run, five models spanning local 7B GPU to frontier cloud were tested in 45 s matches against `tactical:normal` (plus one 60 s agent-vs-agent match), sending the same four orders through an OpenAI-compatible gateway:
+
+| Tier / backend | Model | Mode | Valid orders | Median latency | Frags / deaths | Session cost |
+| :--- | :--- | :--- | ---: | ---: | :---: | ---: |
+| Frontier cloud | `openai/gpt-6.1-terra` | tools | 10/10 (100 %) | 1.47 s | 5 / 0 | $0.0107 |
+| Mid-tier cloud | `anthropic/claude-haiku-5.5` | tools | 7/11 (64 %) | 1.61 s | 2 / 0 | $0.0030 |
+| Mid-tier cloud | `google/gemini-3.8-flash` | tools | 3/7 (43 %) | 3.07 s | 2 / 1 | — |
+| Fast cheap cloud | `deepseek/deepseek-v4.1-flash-1214` | tools | 5/9 (56 %) | 1.84 s | 6 / 0 | $0.0007 |
+| Local GPU (Tesla P4) | `qwen2.5-7b` | JSON | 9/9 (100 %) | 1.70 s | 3 / 1 | $0.00 |
+| 60 s 1v1 duel | `gpt-6.1-terra` vs `gemini-3.8-flash` | tools | 12/12 (100 %) vs 5/11 | 1.08 s / 3.29 s | 3 vs 6 | $0.0122 |
+
+*Limits:* single 45–60 s matches are too short to rank playing strength (frags have wide variance); the initial run used `tool_choice: auto`, so mid-tier/fast models answered several turns in prose instead of a tool call. The practical finding matches `plan.py`'s design: plain JSON mode lets even a small local 7B GPU reach 100 % valid tactical orders in ~1.7 s because `tactical` carries the 35 FPS fight.
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
@@ -430,4 +472,4 @@ how a fight went. A model can still say something silly or untrue without a numb
 | - | measured against a person | when a person can play the matches (#198) |
 | 4-5 | GPU nodes and the benchmark | v0.18 |
 | - | an AI agent, outside the game, gives orders to the `tactical` brain: [AGENTS.md](AGENTS.md) | v0.19 (#210); in a friend's game v0.20 (#211) |
-| 6 | an LLM that plans a few times a minute | later (#138) |
+| 6 | a language model that plans a few times a minute, through the house's gateway | v0.22 (#138), an option: not measured against `tactical` yet |

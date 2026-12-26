@@ -828,6 +828,29 @@ print(f"robot-b on the detector, {secs} s, by the server: {frags} frags, {deaths
 print(f"its pod: {cpu:.0f}m of CPU, throttled {100 * held:.1f}% of the time")
 sys.exit(0 if aims > 0 else 1)' "$POC" "$o" "$nb" "$c0" "$c1" $((T1 - T0))); rc=$?
   printf '%s\n' "$out" | told host "the detector in the match (data: a frag is never a condition)"; return $rc; }
+plans() { # #138: a language model says what robot-b does next, through the house's gateway and with the robot's own key; here a stand-in in the
+  # lighthouse's VM, outside the cluster, that always says "hunt". Then the gateway goes, and the robot plays on
+  say host "robot-b gets a strategist: every few seconds a language model says what to do, and its reflexes do it"
+  local o i ok=1 fake="http://$LH_DOCKER_IP:18080/v1"
+  incus file push -q "$POC/llm_fake.py" emesh-lh/root/llm_fake.py &&
+    incus exec emesh-lh -- sh -c "FAKE_SAYS='{\"do\": \"hunt\", \"seconds\": 8}' nohup python3 /root/llm_fake.py $LH_DOCKER_IP 18080 /root/fake.log >/root/fake.out 2>&1 &" || return 1
+  "$MESH" host llm provider lab --url "$fake" && "$MESH" host llm model plan lab stand-in --free && "$MESH" host llm on && "$MESH" host llm key robot-b --names plan || return 1
+  o=$(env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b strategist 2>&1); printf '%s\n' "$o" | told host "mesh host bot-profile robot-b strategist"
+  printf '%s\n' "$o" | grep -q "robot-b starts again with strategist" || return 1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null && wait_for 90 named b >/dev/null || { echo "robot-b is not in the game"; return 1; }
+  hunts() { HouseK exec doom-bot-b -- cat /tmp/seat.json 2>/dev/null | python3 -c 'import json, sys
+v = json.load(sys.stdin); sys.exit(0 if "hunt" in ((v["order"] or {}).get("do"), (v["last_order"] or {}).get("do")) else 1)' 2>/dev/null; }
+  for i in 1 2 3; do wait_for 60 hunts && { ok=0; break; }; done; [ "$ok" = 0 ] || echo "no order of the model reached robot-b"
+  "$MESH" host llm status | told host "mesh host llm status"
+  incus exec emesh-lh -- tail -1 /root/fake.log
+  # the robot that has no key has no way in either
+  ! HouseK get pod doom-bot-a -o yaml | grep -q "llm-robot\|edge-mesh/llm" || { echo "robot-a has what only a strategist needs"; ok=1; }
+  "$MESH" host llm down || ok=1; sleep 45      # no gateway, no key: the same pod plays on
+  alone() { HouseK exec doom-bot-b -- python3 -c 'import json, time; v = json.load(open("/tmp/seat.json")); raise SystemExit(0 if time.time() - v["at"] < 5 and v["order"] is None else 1)'; }
+  wait_for 60 alone || { echo "robot-b does not play on without the gateway"; ok=1; }
+  env -u HOUSE_BRAIN_B "$MESH" host bot-profile robot-b detector >/dev/null 2>&1 || ok=1
+  HouseK wait --for=condition=Ready pod/doom-bot-b --timeout=240s >/dev/null || ok=1
+  return "$ok"; }
 where_am_i() { # #177: robot-a's own game says where it stands and faces; its brain puts it on the map: a sector of MAP15, fresh, and moving
   say host "where am I: robot-a's own game says where it stands and faces; its brain finds the room on the map it read from the WAD"
   local o rc=1 i; for i in 1 2; do   # twice: a session may end and the next begin right then (about 17 s without a game)
@@ -1229,6 +1252,7 @@ step DM35 "L3-L5: a page server and the streamer: the page shows the house's cha
 step DM36 "L8, LV09: the open house offers a party to every player and opens nothing; petersen accepts with a nickname (never without one or with her player name), plays in the house match from her node under it, the server never sees her player name, and the page counts her; #120: each player in the house gets a view by nickname (petersen and carmack: two players, two views), a nickname taken is refused, romero who never accepted is never shown; #148: carmack playing under petersen's nickname closes his house party and his view" dumped house_offer
 step DM52 "#190: the host sets robot-b to easy with mesh host bot-profile robot-b tactical easy: only robot-b starts again, its brain runs with that difficulty, mesh host bots says so; a difficulty that is not one is refused" dumped difficulty
 step DM53 "#134: robot-b looks at its screen with a small neural network, on its pod's CPU: it finds the players in pictures of matches it never learned from (precision and recall of 0.6 or more, under 100 ms each), then plays 5 minutes against foes in their own colours and aims at them; its CPU and throttling are shown" dumped detects
+step DM56 "#138: robot-b plays strategist: a language model (a stand-in outside the cluster) says what to do next, asked through the house's gateway with the robot's own key, and its reflexes do it; the gateway and the key go, and the same pod plays on" dumped plans
 step DM54 "#201: petersen greets robot-a from her tab (the key 8, a fixed line on the game's chat) and robot-a answers there, in words of a model the host chose (here a stand-in on the host, one request at a time); a line with a number nobody told it is not said; switched off, it is silent, and neither the model's address nor its key is in a log or a pod" dumped talks
 step DM41 "#122, LV15-LV19: with the house open and on the air, a visitor drives robot-a from the page: a puzzle buys a session cookie (HttpOnly, Secure, SameSite=Strict), a second robot from the same address and a key not in the list are refused, the held keys reach robot-a only, letting go empties them" dumped drive
 step DM46 "#172, #180: a visitor's key reaches the robot's pod in under 500 ms (median of six presses and releases, measured from the page to the pod's /tmp/drive): the page holds the host's pull until the keys change, one channel stays open to the robot; and what the driver sees keeps up: turning for 4 s gives at least 6 new frames (the host's checks never hold the frames)" dumped drive_lag

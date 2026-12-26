@@ -11,7 +11,7 @@
 #     from her browser (#102): frames and keys on 17777, behind the token; the server owner's own game is `pod.sh player "$IMAGE" romero romero`
 #     (<server owner> <watcher> [<player to follow>, default the server owner]; the host's watcher is `host`: Odamex name watch-host, D6)
 #   poc/doom/pod.sh bot "$IMAGE" a [reflex] | kubectl -n house apply -f -    # doom-bot-a: a robot that plays the house match (docs/LIVE-PAGE.md)
-#     for ever, 10 minutes at a time (robot a to d); its brain (#121, brain.py): reflex (the default), pattern, random, tactical, team or detector; then its side in a team match, blue or red (#133); the house's
+#     for ever, 10 minutes at a time (robot a to d); its brain (#121, brain.py): reflex (the default), pattern, random, tactical, team, detector or strategist; then its side in a team match, blue or red (#133); the house's
 #     server and spectator are `server` and `watcher ... house host <bot>`
 #   poc/doom/pod.sh agent "$IMAGE" romero petersen | edge-mesh kubectl apply -f -   # doom-agent: petersen's player in romero's game, with a seat
 #     for an AI agent (#211, `edge-mesh agent start`); in the house's, the nickname of the consent
@@ -42,8 +42,8 @@ case "${1:-}" in
     port=17777; pull=Never; cpu=400m; mem=384Mi ;;   # 400m: the player's quota (1000m) also holds the robot and the probe
   bot)
     pat="${3:?robot a, b, c or d}"; [[ "$pat" =~ ^[abcd]$ ]] || { echo "a bot is a, b, c or d" >&2; exit 2; }
-    brain="${4:-reflex}"; skill=""; case "$brain" in tactical:*|team:*|detector:*) skill=${brain#*:}; brain=${brain%%:*} ;; esac   # tactical:easy (#190)
-    [[ "$brain" =~ ^(pattern|random|reflex|tactical|team|detector)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical, team or detector" >&2; exit 2; }   # #121
+    brain="${4:-reflex}"; skill=""; case "$brain" in tactical:*|team:*|detector:*|strategist:*) skill=${brain#*:}; brain=${brain%%:*} ;; esac   # tactical:easy (#190)
+    [[ "$brain" =~ ^(pattern|random|reflex|tactical|team|detector|strategist)$ ]] || { echo "a bot's brain is pattern, random, reflex, tactical, team, detector or strategist" >&2; exit 2; }   # #121
     [[ "$skill" =~ ^(easy|normal|hard)?$ ]] || { echo "a bot's difficulty is easy, normal or hard" >&2; exit 2; }; [ "$skill" != hard ] || skill=""
     side="${5:-}"; [[ "$side" =~ ^(blue|red)?$ ]] || { echo "a bot's side is blue or red" >&2; exit 2; }   # #133
     name="doom-bot-$pat"; cmd="/bin/sh, -c, \"while :; do ${side:+TEAM=$side }${skill:+SKILL=$skill }BRAIN=$brain PATTERN=$pat CONNECT_WAIT=40 client.sh doom 10666 600 robot-$pat; sleep 5; done\""
@@ -62,14 +62,18 @@ img="${2:?image}"
 # a person's player (from the browser, or their agent's): when its pod is deleted, by whoever, the kubelet runs preStop first and the game leaves by itself.
 # Killed outright, the server keeps the player for another half a minute or more, and one who comes back meanwhile is called <name>2 (#148, #219)
 leave=; [ "$1" != player ] && [ "$1" != agent ] || leave=1
-printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s, labels: {app: %s}}\nspec:\n  automountServiceAccountToken: false\n' "$name" "$name"
+# #138: a strategist's pod may reach the house's gateway, with the robot's own key; without one it starts all the same, and plays with its reflexes
+plans=; [ "$1" != bot ] || [ "$brain" != strategist ] || plans=1
+printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: %s, labels: {app: %s%s}}\nspec:\n  automountServiceAccountToken: false\n' "$name" "$name" "${plans:+, edge-mesh/llm: \"yes\"}"
 [ -z "$leave" ] || printf '  terminationGracePeriodSeconds: 5\n'
 printf '  securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}\n  containers:\n'
 printf '  - name: c\n    image: %s\n    imagePullPolicy: %s\n    command: [%s]\n' "$img" "$pull" "$cmd"
 [ -z "$port" ] || { if [ "$port" = 17777 ]; then printf '    ports: [{containerPort: %s, protocol: TCP}]\n' "$port"; else printf '    ports: [{containerPort: %s, protocol: UDP}]\n' "$port"; fi; }
 [ "${1:-}" != watcher ] && [ "${1:-}" != player ] || printf '    env: [{name: WATCH_TOKEN, value: "%s"}]\n' "$WATCH_TOKEN"
+[ -z "$plans" ] || printf '    volumeMounts: [{name: llm, mountPath: /llm, readOnly: true}]\n'
 printf '    resources: {requests: {cpu: 200m, memory: 128Mi}, limits: {cpu: %s, memory: %s, ephemeral-storage: 512Mi}}\n' "$cpu" "$mem"
 printf '    securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n'
 [ -z "$leave" ] || cat <<'YAML'
     lifecycle: {preStop: {exec: {command: [/bin/sh, -c, 'for c in /proc/[0-9]*/comm; do p=${c#/proc/}; [ "$(cat "$c" 2>/dev/null)" != odamex ] || kill "${p%/comm}"; done; sleep 2']}}}
 YAML
+[ -z "$plans" ] || printf '  volumes: [{name: llm, secret: {secretName: llm-robot-%s, optional: true}}]\n' "$pat"

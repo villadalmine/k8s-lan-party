@@ -9,6 +9,7 @@ if [ "${1:-}" = --probe ]; then   # one datagram on a new local port (a new flow
   exit 3
 fi
 HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-player}"
+PLAN_KEY="${LLM_KEY:-}"; unset LLM_KEY   # #138, bench.py: for plan.py alone, not in the game's environment
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=":${DISPLAY_NUM:-99}" SDL_AUDIODRIVER=dummy HOME=/tmp   # another number when clients share a network (doom/bench.py)
 mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/order /tmp/seat.json /tmp/shots /tmp/manual /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
@@ -62,16 +63,19 @@ if [ "$REC" = 1 ]; then   # RECORD_AFTER seconds into the game, RECORD_SECONDS o
 fi
 # the robot's brain (#121, brain.py): BRAIN=pattern (the default: fixed patterns a, b, c, one per PATTERN), random, or reflex (it looks at
 # its own screen); it prints one line of what it did
+# strategist (#138): the tactical brain with a seat, and beside it plan.py, which asks a language model for orders
+PLAN_PID=; [ "${BRAIN:-}" != strategist ] || { BRAIN=tactical; SEAT=1; LLM_KEY="$PLAN_KEY" python3 /usr/local/bin/plan.py >"$OUT/plan.out" 2>&1 & PLAN_PID=$!; }
 python3 /usr/local/bin/brain.py --profile "${BRAIN:-pattern}" --pattern "${PATTERN:-a}" --name "$SHOWN" --team "${TEAM:-}" --skill "${SKILL:-hard}" ${SEAT:+--seat} --display "$DISPLAY" --screen-file "$OUT/fb/Xvfb_screen0" --seconds "$SECS" >"$OUT/brain.out" & BRAIN_PID=$!
 # #207: a server replaced by a new one (it hung, or a new version) does not have this client any more, and the game does not notice
 joined.py --gone "$OUT/gone" "$IP" "$PORT" "$NAME" "$LOG" >/dev/null 2>&1 & ASK_PID=$!
 wait -n "$BRAIN_PID" "$ASK_PID" 2>/dev/null
 if [ -e "$OUT/gone" ]; then
   echo "client $NAME: the server does not have it in the game any more (a new match?)"
-  kill "$BRAIN_PID" ${REC_PID:+"$REC_PID"} 2>/dev/null; cleanup; exit 3
+  kill "$BRAIN_PID" ${REC_PID:+"$REC_PID"} ${PLAN_PID:+"$PLAN_PID"} 2>/dev/null; cleanup; exit 3
 fi
 wait "$BRAIN_PID"; kill "$ASK_PID" 2>/dev/null
 echo "client $NAME: $(cat "$OUT/brain.out")"
+[ -z "$PLAN_PID" ] || { kill "$PLAN_PID" 2>/dev/null; wait "$PLAN_PID" 2>/dev/null; echo "client $NAME: $(cat "$OUT/plan.out")"; }
 [ -z "${REC_PID:-}" ] || wait "$REC_PID"
 key grave; xdotool type --delay 100 "quit"; sleep 0.3; key Return
 t=0; while kill -0 "$GAME" 2>/dev/null && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done
