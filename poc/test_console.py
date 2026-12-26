@@ -64,6 +64,10 @@ elif key == "host live status":
     print(json.dumps({"switch": "on", "streaming": True}))
 elif key == "host panel --json":
     print(json.dumps({"at": 1, "profile": "host", "publish": False, "up": True, "fields": {"nodes_total": 3, "wireguard": True}}))
+elif key == "host llm status":
+    print(json.dumps({"on": True, "ready": True, "house": {"day_usd": "1.00", "given": "0.25"}, "providers": [{"name": "lab", "on": True, "with_key": False}],
+                      "names": [{"name": "plan", "what": "a plan", "provider": "lab", "model": "small", "usd_per_million": ["0", "0"], "answers": True}],
+                      "keys": [{"client": "robot-b", "names": ["plan"], "budgets": {"day_usd": {"used": "0.1", "limit": "0.25", "over": False}}}]}))
 elif key == "host bots --json":
     print(json.dumps([{"robot": "robot-a", "profile": "reflex", "level": 1, "from": "brains.yaml", "pod": "running", "runs": "reflex",
                        "frags": 3, "deaths": 2, "session_frags": 1, "session_deaths": 0, "restarts": 0}]))
@@ -181,14 +185,14 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual({a["verb"] for a in actions.describe("console")} & {"invite", "bundle", "refresh"}, set())
         # GET /verbs shows them to the console role as not allowed, with where to type them; init and down are never anybody's
         shown = {v["verb"]: v for v in actions.verbs("console")}
-        self.assertEqual({k for k, v in shown.items() if not v["allowed"]}, {"invite", "bundle", "refresh", "init", "down", "watch-init", "watch-down", "house-init", "house-down"})
+        self.assertEqual({k for k, v in shown.items() if not v["allowed"]}, {"invite", "bundle", "refresh", "init", "down", "watch-init", "watch-down", "house-init", "house-down", "llm-provider", "llm-key"})
         self.assertEqual(shown["invite"]["command"], "mesh host invite <name> --ttl <ttl> --trust <trust>")
         self.assertTrue(all(v["why"] for v in shown.values() if not v["allowed"]) and not any(v["why"] for v in shown.values() if v["allowed"]))
         local = {v["verb"]: v["allowed"] for v in actions.verbs("local")}
-        self.assertEqual({k for k, ok in local.items() if not ok}, {"init", "down", "watch-init", "watch-down", "house-init", "house-down"})
+        self.assertEqual({k for k, ok in local.items() if not ok}, {"init", "down", "watch-init", "watch-down", "house-init", "house-down", "llm-provider", "llm-key"})
         self.assertEqual([c["value"] for v in actions.verbs("console") for c in v["closed_values"]], ["friends"])
         self.assertEqual([c for v in actions.verbs("local") for c in v["closed_values"]], [])
-        self.assertEqual(set(shown) - {"init", "down", "watch-init", "watch-down", "house-init", "house-down"}, set(actions.REGISTRY))
+        self.assertEqual(set(shown) - {"init", "down", "watch-init", "watch-down", "house-init", "house-down", "llm-provider", "llm-key"}, set(actions.REGISTRY))
 
 
 @unittest.skipUnless(LINUX, "the daemon needs Linux (SO_PEERCRED)")

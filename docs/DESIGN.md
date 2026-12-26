@@ -326,8 +326,8 @@ all. Four things keep it that way, each tested: a kubelet cannot set the `node-r
 and no other credential on a joined machine can either (`poc/node-trust-freeze.yaml`, below; G09, G09b); the Cilium
 agent's token (which a remote owner can read from his disk) may not write any BGP object, the pool, a Node or a Service; and the edge router
 peers only with the addresses of `own` nodes, so root on a remote machine that speaks BGP to it gets no session. The test router is an FRR
-container in the test's own network; the real router is configured by the maintainer, never by a test. The AI part (model routes, token
-limits) sits on top of this gateway later (Envoy AI Gateway extends Envoy Gateway); placement, BGP and TLS do not change with it.
+container in the test's own network; the real router is configured by the maintainer, never by a test. The door to
+the language models is a separate program inside the cluster, on the same own nodes and with no address outside ([AI-GATEWAY.md](AI-GATEWAY.md), #42).
 
 **The public lighthouse** is a member of the mesh: it has a `nebula1` address and outbound `any`. Since 2026-10-28 every host accepts `tcp/6443`,
 WireGuard and VXLAN only from the member groups (`own`, `friends`, `public`), one rule per group, so a compromised lighthouse server reaches the hosts with

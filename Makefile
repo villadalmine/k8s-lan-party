@@ -9,7 +9,7 @@ PR_TITLE ?=
 ONLY     ?=
 NAME     ?=
 
-.PHONY: regression features-check learn learn-check diagrams poc-lighthouse poc-cilium help labels-check test verify-ci pr-check install-hooks uninstall-hooks poc-join poc-host poc-weakness poc-down poc-ca poc-placement poc-kind poc-vm poc-revoke poc-admission poc-admission-auto poc-participants poc-participants-e2e poc-nat poc-bgp poc-golden poc-pool poc-party poc-console poc-player poc-seat poc-agones poc-doom poc-page showcase showcase-doom showcase-console showcase-build
+.PHONY: regression features-check learn learn-check diagrams poc-lighthouse poc-cilium help labels-check test verify-ci pr-check install-hooks uninstall-hooks poc-join poc-host poc-weakness poc-down poc-ca poc-placement poc-kind poc-vm poc-revoke poc-admission poc-admission-auto poc-participants poc-participants-e2e poc-nat poc-bgp poc-golden poc-pool poc-party poc-console poc-player poc-seat poc-agones poc-llm poc-doom poc-page showcase showcase-doom showcase-console showcase-build
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -103,6 +103,9 @@ poc-seat: ## issue #210: a match on this machine with one command; orders over M
 
 poc-agones: ## issue #207: the house's match as a Kubernetes resource (Agones): Ready, Allocated while a player is in it, a new version waits for them, a server that hangs is replaced; off by default, nothing left when taken back; needs Incus
 	poc/poc-agones.sh
+
+poc-llm: ## issues #42 and #137: the house's language models behind one gateway on the host's own machine: a key and a budget per client, a budget stops one client and nobody else, the provider's key stays there; needs Incus
+	poc/poc-llm.sh
 
 poc-player: ## issue #100: player console's loopback, RBAC scope, lease countdown, party actions, redaction and credential installation
 	poc/poc-player.sh

@@ -142,6 +142,8 @@ udp_blocked() { # the lighthouse cannot be reached (firewall): the join fails wi
   new_container n4 172.31.0.7
   dx n4 ip route add blackhole "$LH_DOCKER_IP/32"
   out=$(dx n4 edge-mesh join /bundle --accept-golden-rule 2>&1); rc=$?
+  # seen once in the lab (2026-12-25): the join went past the lighthouse although it was blocked. What says why, before the machine goes
+  [ "$rc" = 5 ] || dx n4 sh -c "echo \"join ended with $rc; the block:\"; ip route show type blackhole; ip route get $LH_DOCKER_IP; ip route get $LH_NEB; ping -c2 -W1 $LH_NEB; ps | grep '[n]ebula' || ps ax | grep '[n]ebula'; tail -n 25 /var/log/nebula.log" 2>&1 | cut -c1-400
   machine_rm n4
   echo "$out"; [ "$rc" = 5 ] && echo "$out" | grep -q "UDP 4242"
 }

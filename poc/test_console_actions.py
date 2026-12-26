@@ -43,6 +43,9 @@ if k == "host waitlist --json":
     print(json.dumps([{"name": "beto", "state": "waiting"}])); sys.exit(0)
 if k.startswith("host players") or k.startswith("host party list"):
     print("[]"); sys.exit(0)
+if a[:3] == ["host", "llm", "status"]:
+    print(json.dumps({"names": [{"name": "plan", "provider": "lab", "model": "small", "usd_per_million": ["0.1", "0.2"]}], "keys": [], "house": {"given": "0"}}))
+    sys.exit(0)
 # a mutation
 assert os.environ.get("EMESH_AUDITED") == "1", "the daemon audits; the engine must not write a second line"
 if os.environ.get("FAKE_TERM_IGNORE"):

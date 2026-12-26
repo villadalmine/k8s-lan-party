@@ -64,6 +64,7 @@ suites:
   - {id: poc-player, script: poc/poc-player.sh, runtime: [none]}
   - {id: poc-seat, script: poc/poc-seat.sh, runtime: [docker]}
   - {id: poc-agones, script: poc/poc-agones.sh, runtime: [incus]}
+  - {id: poc-llm, script: poc/poc-llm.sh, runtime: [incus]}
   - {id: poc-doom, script: poc/poc-doom.sh, runtime: [incus]}
   - {id: poc-participants-e2e, script: poc/poc-participants-e2e.sh, runtime: [incus]}
   - {id: poc-page, script: poc/poc-page.sh, runtime: [incus]}
@@ -358,6 +359,22 @@ features:
     paths: [poc/agones.py, poc/agones.sh, poc/doom/match_hook.py, poc/poc-agones.sh, poc/test_agones.py]
     components: [Agones, Odamex, k3s, Helm, Python stdlib]
     docs: [docs/AGONES.md, docs/LIVE-PAGE.md]
+
+  - id: ai-gateway
+    description: the house's language models behind one gateway on the host's own machine (#42 #137, docs/AI-GATEWAY.md) - off by default; a client asks for a name (plan, talk, see) with a key of its own, and the host says which model answers; budgets per key in tokens and USD, and one for the house; the provider's key is in the gateway's Secret only; the console shows what was spent and switches it off
+    layer: admission
+    user_facing: true
+    releases: []
+    learn:
+      concept: "An AI gateway: one door in front of the models, which swaps each client's key for the real one, counts tokens and money, and says no when a budget ends."
+      analogy: "A shared kitchen tab: each guest has a card with a limit, and only the host knows the number of the bank card behind it."
+      real_world: "Companies put one in front of their paid models, so a team has a budget and a leaked key can be cut off without changing the provider's."
+      seen_in: "poc-llm: a player's budget ends and the player is refused, while a robot with another key is still answered; the provider's key is found nowhere but in the gateway."
+    proven_by:
+      - {suite: poc-llm, steps: [LG01-LG11]}
+    paths: [poc/llm.py, poc/llm.yaml, poc/llm_fake.py, poc/poc-llm.sh, poc/test_llm.py]
+    components: [agentgateway, k3s, Python stdlib]
+    docs: [docs/AI-GATEWAY.md, docs/NETWORKING.md, docs/CONSOLE.md]
 
   - id: panel
     description: the panel (#119, docs/PANEL.md) - what the proofs of concept under the game are doing now (nodes on the mesh, the kubelets' CPU and memory, WireGuard, namespaces, parties, games, admission), read from the running cluster by mesh host panel as counts and states only, each next to its feature's learn block on /live; sent to the public page inside the puller's report only when the host's profile config publishes it; a profile is an allowlist that off only narrows
