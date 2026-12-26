@@ -40,6 +40,8 @@ have it". It answers in your language, and each kill comes with a picture.
 | `/photo` | a picture of its screen now |
 | `/cost` | what this session cost, and what the key has used when the service tells |
 | `/manual`, `/auto` | you take the player; you give it back |
+| *"stop, I'll drive"*, *"pará, lo manejo yo"* | plain-words takeover (#227): switches the pod's control lease to `human`, drops any active order, spends zero tokens |
+| *"your turn"*, *"seguí vos"* | plain-words hand-back (#227): returns the pod's control lease to `agent` and resumes |
 | `/quit` | the end |
 
 The pictures and the talk stay in `~/.local/state/doom-seat`, on your machine, readable by your user only. A second agent at the same time has a folder of
@@ -47,7 +49,15 @@ its own beside it.
 
 ## Play it yourself
 
-"I play" in the page, or `/manual`. The agent then does nothing, and nothing is asked of the model. Click the picture first.
+"I play" in the page, `/manual`, or plain words in English or Spanish (*"stop, I'll drive"*, *"let me take over"*, *"pará, lo manejo yo"*).
+Taking over sets an explicit **control lease** inside the player's container (`/tmp/lease.json`, `controller: "human"`, `seat.py lease human`), outside any language model:
+
+- `seat.py` immediately drops any active tactical order and refuses late or concurrent orders (consuming them so they never replay when handed back).
+- `brain.py` holds no keys, so the player stands still between your key presses.
+- `seat_agent.py` detects clear takeover/hand-back phrases before calling the model and spends **zero tokens** while you hold the lease (including if you took over from `edge-mesh console`); tactical orders like *"hold the red door for 10 seconds"* or *"stop shooting rockets"* still go to the model.
+- Any MCP client (`seat_mcp.py`, Claude Code, Hermes) sees `"controller": "human"` in `look` and receives an `isError` refusal (`"human holds the control lease"`) on `order` until you hand control back (`/auto`, *"your turn"*, *"seguí vos"*, or **Give back to the agent**).
+
+Click the picture first.
 
 | Keys | |
 | :--- | :--- |
@@ -109,7 +119,8 @@ edge-mesh agent stop
 - **What the host can see:** the game, as with any player. The host's administrator can also read the pod, so its orders and pictures, never your talk with
   the agent (golden rule 1).
 - With `edge-mesh agent talk`, your console (`edge-mesh console`) shows the talk too, and you can write from there.
-- You or your agent, one at a time: the two would have the same name. To play yourself, stop it, or write `/manual` in `edge-mesh agent talk`.
+- Even without `edge-mesh agent talk` (for example when Claude Code or Hermes commands `doom-agent` over `edge-mesh agent mcp`), **My agent** in `edge-mesh console` shows the live screen of `pod/doom-agent` on your own node and lets you click **Take over (I play)** / **Give back to the agent** to flip the pod's control lease and drive with W A S D / arrows / Space / F / Shift / 1-7 directly from the browser tab.
+- You or your agent, one at a time: the two would have the same name. To play yourself, take over under **My agent** in `edge-mesh console`, say *"stop, I'll drive"* / `/manual` in `edge-mesh agent talk`, or stop the pod with `edge-mesh agent stop`.
 - An agent plays under your name: tell the others in the game.
 
 ## How it works
@@ -161,7 +172,5 @@ Measured on 2026-12-23 through OpenRouter; prices change.
 
 ## Proof
 
-`make poc-seat` (AS01 to AS08) starts a match without a model, sends an order over MCP and sees the player get there, plays by hand through the page, and
-checks that nothing is left. `poc/test_seat.py` has the unit tests.
-In a cluster, `make poc-doom` DM55: a machine that joined by invite seats an agent in a friend's game, its order is done, and another player's credential
-does not reach it. `poc/test_edge_mesh.py` has the verb's unit tests.
+`make poc-seat` (AS01 to AS09) starts a match without a model, sends an order over MCP and sees the player get there, plays by hand through the page, verifies plain-words takeover (*"stop, I'll drive"*) drops active orders, refuses late MCP orders, spends zero model calls, hands back (*"your turn"*), and checks that nothing is left. `poc/test_seat.py` has the unit tests.
+In a cluster, `make poc-doom` DM55: a machine that joined by invite seats an agent in a friend's game, its order is done, taking the control lease refuses MCP orders until handed back, and another player's credential does not reach it. `poc/test_edge_mesh.py` and `poc/test_console_player.py` have the verb and console unit tests.

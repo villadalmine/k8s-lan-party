@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(POC))
 import actions  # noqa: E402
 import seat_talk  # noqa: E402
+import seat_web  # noqa: E402
 import server  # noqa: E402
 
 NAME = re.compile(r"[a-z][a-z0-9-]{1,19}")
@@ -47,6 +48,8 @@ DOOM_IMAGE = re.compile(r"localhost/emesh-doom:12\.3\.0-[a-f0-9]{12}")
 DEFAULT_PORTS = ["10666/UDP"]
 # the keys the tab may send (poc/doom/watch_stream.py KEYS): no console key, no Enter, no letters
 PLAY_KEYS = {"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Control", " ", "Alt", "Shift", ",", ".", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+# the keys seat.py accepts while a person drives doom-agent (#227; matches poc/doom/seat.py KEYS)
+AGENT_KEYS = {"forward", "back", "left", "right", "side-left", "side-right", "fire", "use", "run", *(f"weapon-{n}" for n in range(1, 8))}
 MAX_BODY = 4096
 STATIC = HERE / "player-static"
 STATIC_FILES = {"/": ("index.html", "text/html; charset=utf-8"),
@@ -226,7 +229,7 @@ def install_kubeconfig(source: Path, home: Path, uid: int, gid: int) -> Path:
 
 
 class Player:
-    def __init__(self, kubeconfig: Path, kubectl: str | None = None, clock=time.time, runner=subprocess.run):
+    def __init__(self, kubeconfig: Path, kubectl: str | None = None, clock=time.time, runner=subprocess.run, popen=subprocess.Popen):
         self.kubeconfig = kubeconfig
         self.state = config_dir()
         if kubectl:
@@ -239,7 +242,11 @@ class Player:
             raise PlayerError(2, "kubectl", "install kubectl or k3s before starting the player console")
         self.clock = clock
         self.runner = runner
+        self.popen = popen
         self._endpoints: dict = {}
+        self._agent_state: tuple[float, bool, str] = (0.0, False, "agent")
+        self._agent_stream: seat_web.Stream | None = None
+        self._agent_hand: seat_web.Hand | None = None
         self.talk = seat_talk.Talk()   # #210: the agent that plays for this person, when they run one
         self.namespace, self.name = namespace_from_kubeconfig(kubeconfig)
         claims = token_claims(kubeconfig)
@@ -275,7 +282,12 @@ class Player:
         if route == "health":
             return {"ok": True, "role": "player", "name": self.name}
         if route == "agent":
-            return {"running": self.talk.alive(), "talk": self.talk.last()}
+            out = {"running": self.talk.alive(), "talk": self.talk.last()}
+            pod_ok, controller = self._agent_pod()
+            if pod_ok:
+                out["pod"] = True
+                out["controller"] = controller
+            return out
         if route == "status":
             # The player RBAC is intentionally namespace-only. Show the local Nebula link and own namespace API reachability,
             # never query cluster-scoped Nodes.
@@ -420,6 +432,89 @@ class Player:
         data = self._run(["get", "pods", "-n", self.namespace, "-o", "json"])
         return next((pod for pod in data.get("items", []) if pod.get("metadata", {}).get("name") == name), None)
 
+    def _agent_prefix(self) -> list[str]:
+        return [*self.kubectl, "--kubeconfig", str(self.kubeconfig), "exec", "-i", "-n", self.namespace, "doom-agent", "--"]
+
+    def _agent_pod(self, *, fresh: bool = False) -> tuple[bool, str]:
+        """Whether this player's doom-agent pod is Running on this player's own node (D7), and who holds its control lease."""
+        now = self.clock()
+        if not fresh and self._agent_state[0] and now - self._agent_state[0] < ENDPOINT_TTL:
+            return self._agent_state[1], self._agent_state[2]
+        pod = self._pod("doom-agent")
+        spec = pod.get("spec", {}) if pod else {}
+        status = pod.get("status", {}) if pod else {}
+        if not pod or status.get("phase") != "Running" or spec.get("nodeName") != self.name:
+            if self._agent_hand is not None:
+                self._agent_hand.give()
+            self._agent_state = (now, False, "agent")
+            return False, "agent"
+        controller = "agent"
+        try:
+            r = self.runner([*self._agent_prefix(), "python3", "/usr/local/bin/seat.py", "lease", "status"],
+                            capture_output=True, timeout=5, check=False)
+            if r.returncode == 0:
+                raw = r.stdout if isinstance(r.stdout, str) else (r.stdout or b"").decode("utf-8", "replace")
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and parsed.get("controller") in ("agent", "human"):
+                    controller = parsed["controller"]
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            pass
+        self._agent_state = (now, True, controller)
+        return True, controller
+
+    def agent_frame(self) -> bytes:
+        pod_ok, _ = self._agent_pod()
+        if not pod_ok:
+            raise PlayerError(404, "no-agent-pod", "no doom-agent pod is running on your machine")
+        if self._agent_stream is None:
+            self._agent_stream = seat_web.Stream(self._agent_prefix(), popen=self.popen)
+        shot = self._agent_stream.latest()
+        if not shot or not shot.startswith(b"\x89PNG"):
+            raise PlayerError(503, "agent-frame", "the frame is not available yet")
+        return shot
+
+    def agent_lease(self, body) -> dict:
+        if not isinstance(body, dict) or set(body) != {"controller"} or body.get("controller") not in ("human", "agent"):
+            raise PlayerError(400, "bad-body", "send {\"controller\": \"human\"} or {\"controller\": \"agent\"}")
+        want = body["controller"]
+        pod_ok, _ = self._agent_pod(fresh=True)
+        if not pod_ok:
+            raise PlayerError(404, "no-agent-pod", "no doom-agent pod is running on your machine")
+        try:
+            r = self.runner([*self._agent_prefix(), "python3", "/usr/local/bin/seat.py", "lease", want],
+                            capture_output=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            raise PlayerError(502, "agent-lease", "could not reach doom-agent to change the control lease") from None
+        if r.returncode != 0:
+            raise PlayerError(502, "agent-lease", "could not change the control lease")
+        if want == "human":
+            if self._agent_hand is None:
+                self._agent_hand = seat_web.Hand(self._agent_prefix(), popen=self.popen)
+            self._agent_hand.take()
+        elif self._agent_hand is not None:
+            self._agent_hand.give()
+        if self.talk.alive():
+            self.talk.leave("/manual" if want == "human" else "/auto")
+        self._agent_state = (self.clock(), True, want)
+        return {"ok": True, "controller": want}
+
+    def agent_keys(self, body) -> dict:
+        if (not isinstance(body, dict) or set(body) != {"hold"} or not isinstance(body.get("hold"), list) or
+                len(body["hold"]) > 8 or not all(isinstance(k, str) and k in AGENT_KEYS for k in body["hold"])):
+            raise PlayerError(400, "bad-keys", "only seat keys: forward, back, left, right, side-left, side-right, fire, use, run, weapon-1..7")
+        pod_ok, controller = self._agent_pod()
+        if not pod_ok:
+            raise PlayerError(404, "no-agent-pod", "no doom-agent pod is running on your machine")
+        if controller != "human":
+            raise PlayerError(409, "not-driving", "take over the agent first before sending keys")
+        if self._agent_hand is None:
+            self._agent_hand = seat_web.Hand(self._agent_prefix(), popen=self.popen)
+        if not self._agent_hand.on() and not self._agent_hand.take():
+            raise PlayerError(503, "agent-keys", "could not open the key channel to doom-agent")
+        if not self._agent_hand.hold(body["hold"]):
+            raise PlayerError(503, "agent-keys", "could not send keys to doom-agent")
+        return {"ok": True}
+
     def frame(self, kind: str, peer: str) -> bytes:
         addr, token = self._endpoint(kind, peer)
         conn = http.client.HTTPConnection(addr, 17777, timeout=2)
@@ -509,7 +604,7 @@ class Player:
             if any(name.startswith("doom-play-") for name in here):
                 raise PlayerError(409, "play-exists", "stop the game you play before starting another")
             if "doom-agent" in here:   # #211: two players of one name; in the house's match the host closes the party for it (#148)
-                raise PlayerError(409, "agent-plays", "your agent plays for you now: end it first with edge-mesh agent stop, or take its player in its page")
+                raise PlayerError(409, "agent-plays", "your agent plays for you now: take over under My agent below, or end it first with edge-mesh agent stop")
             env = {**os.environ, "WATCH_TOKEN": secrets.token_hex(32)}
             # #120: in the house match (broadcast) the player is their nickname, the one their consent recorded, never their player name
             in_game = self._house_nick() if peer == "house" else self.name
@@ -634,6 +729,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if query_text:
                         return self.send(400, {"error": "query", "message": "the frame route takes no query parameters"})
                     return self.send(200, self.player.frame(match.group(1), match.group(2)), ctype="image/jpeg")
+                if route == "agent/frame":
+                    if query_text:
+                        return self.send(400, {"error": "query", "message": "the frame route takes no query parameters"})
+                    return self.send(200, self.player.agent_frame(), ctype="image/png")
                 if route.startswith("agent/picture/"):
                     png = self.player.talk.picture(route[len("agent/picture/"):])
                     return self.send(200, png, ctype="image/png") if png else self.send(404, {"error": "not-found", "message": "no such picture"})
@@ -646,6 +745,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             match = re.fullmatch(r"play/([a-z][a-z0-9-]{1,19})/input", route)
             if match:
                 return self.send(200, self.player.keys(match.group(1), body))
+            if route == "agent/lease":
+                return self.send(200, self.player.agent_lease(body))
+            if route == "agent/keys":
+                return self.send(200, self.player.agent_keys(body))
             if route == "agent":
                 text = body.get("text") if isinstance(body, dict) and set(body) == {"text"} else None
                 if not isinstance(text, str) or not text.strip() or len(text) > seat_talk.MOST:
@@ -719,6 +822,8 @@ def serve(addr: str, kubeconfig: Path):
     except KeyboardInterrupt:
         pass
     finally:
+        if player._agent_hand is not None:
+            player._agent_hand.give()
         web.server_close()
         server.token_file(state).unlink(missing_ok=True)
 

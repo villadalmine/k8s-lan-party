@@ -52,9 +52,16 @@
   <section id="agent">
     <h2>My agent</h2>
     <p id="agentstate" class="muted">loading</p>
+    <div class="actions">
+      <button type="button" id="agenttake" hidden>Take over (I play)</button>
+    </div>
+    <div id="agentscreen" class="screen" tabindex="0" hidden>
+      <img id="agentimg" alt="Your agent's screen">
+      <p id="agenthelp" class="muted"></p>
+    </div>
     <div id="agenttalk" aria-live="polite"></div>
     <form id="agentform" class="actions">
-      <label>Write to your agent <input id="agenttext" autocomplete="off" maxlength="500" placeholder="play safe and tell me when you kill someone"></label>
+      <label>Write to your agent <input id="agenttext" autocomplete="off" maxlength="500" placeholder="play safe, or 'stop, I'll drive' / 'your turn'"></label>
       <button type="submit" id="agentsend">Send</button>
       <button type="button" id="agentphoto">Picture now</button>
     </form>

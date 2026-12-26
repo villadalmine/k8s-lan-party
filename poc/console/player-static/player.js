@@ -223,8 +223,38 @@ document.addEventListener("DOMContentLoaded", () => {
   showHostVerbs(); poll();
 });
 
-// #210: the talk with the agent that plays for this person (seat_agent.py on this machine; its key never comes here)
-let agentShown = "";
+// #210, #227: the talk with the agent that plays for this person, plus live takeover of doom-agent under a pod control lease
+let agentShown = "", agentPod = false, agentDriving = false, agentFrameTimer = null, agentFrameUrl = null, agentKeyLine = Promise.resolve();
+const AGENT_KEYMAP = { KeyW: "forward", ArrowUp: "forward", KeyS: "back", ArrowDown: "back", KeyA: "side-left", KeyD: "side-right",
+  ArrowLeft: "left", ArrowRight: "right", KeyQ: "left", KeyE: "right", Space: "fire", KeyF: "use", Enter: "use",
+  ShiftLeft: "run", ShiftRight: "run", Digit1: "weapon-1", Digit2: "weapon-2", Digit3: "weapon-3", Digit4: "weapon-4",
+  Digit5: "weapon-5", Digit6: "weapon-6", Digit7: "weapon-7" };
+const agentHeld = new Map();
+function stopAgentFrames() {
+  clearTimeout(agentFrameTimer); agentFrameTimer = null;
+  if (agentFrameUrl) { URL.revokeObjectURL(agentFrameUrl); agentFrameUrl = null; }
+}
+function startAgentFrames() {
+  if (agentFrameTimer) return;
+  const tick = async () => {
+    if (!agentPod || deadLink) { stopAgentFrames(); return; }
+    let wait = 700;
+    try {
+      const r = await ask("agent/frame");
+      if (r.status === 200) {
+        const next = URL.createObjectURL(await r.blob());
+        if (agentFrameUrl) URL.revokeObjectURL(agentFrameUrl);
+        agentFrameUrl = next; $("agentimg").src = next; wait = 100;
+      } else if (r.status === 404) { stopAgentFrames(); return; }
+    } catch (_) { /* retry */ }
+    agentFrameTimer = setTimeout(tick, wait);
+  };
+  tick();
+}
+function sendAgentKeys() {
+  const hold = [...new Set(agentHeld.values())];
+  agentKeyLine = agentKeyLine.then(() => ask("agent/keys", "POST", { hold })).catch(() => {});
+}
 async function agentPicture(name, into) {
   let r; try { r = await ask("agent/picture/" + name); } catch (_) { return; }
   if (!r.ok) return;
@@ -235,7 +265,19 @@ async function pollAgent() {
   if (deadLink) return;
   let r; try { r = await api("GET", "agent"); } catch (_) { return; }
   if (r.status !== 200) return;
-  $("agentstate").textContent = r.data.running ? "Your agent is playing: what you write reaches it in a second."
+  agentPod = Boolean(r.data.pod);
+  agentDriving = agentPod && r.data.controller === "human";
+  $("agenttake").hidden = !agentPod;
+  $("agenttake").textContent = agentDriving ? "Give back to the agent" : "Take over (I play)";
+  $("agentscreen").hidden = !agentPod;
+  $("agenthelp").textContent = agentDriving
+    ? "You hold the control lease; the agent's orders are paused. Click the picture, then W A S D move, arrows/Q/E turn, Space fires, F uses/respawns, Shift runs, 1-7 weapons."
+    : "Live view of doom-agent. Press Take over (I play) or write 'stop, I'll drive' to take the controls.";
+  if (agentPod) startAgentFrames(); else { stopAgentFrames(); agentHeld.clear(); }
+  $("agentstate").textContent = agentDriving
+    ? "You hold the controls: the agent does nothing and spends zero tokens until you hand it back."
+    : r.data.running ? "Your agent is playing: what you write reaches it in a second (say 'stop, I'll drive' or press Take over)."
+    : agentPod ? "Your doom-agent pod is running: take over below, or run edge-mesh agent talk on this machine."
     : "No agent plays for you now. Start one on this machine: edge-mesh agent start, then edge-mesh agent talk (docs/AGENTS.md).";
   $("agentsend").disabled = $("agentphoto").disabled = !r.data.running;
   const now = JSON.stringify(r.data.talk); if (now === agentShown) return; agentShown = now;
@@ -245,6 +287,26 @@ async function pollAgent() {
 async function toAgent(text) { const r = await api("POST", "agent", { text }); banner(r.status === 202 ? "" : r.data.message || "not sent"); pollAgent(); return r.status === 202; }
 $("agentform").addEventListener("submit", async (e) => { e.preventDefault(); const t = $("agenttext").value.trim(); if (t && await toAgent(t)) $("agenttext").value = ""; });
 $("agentphoto").addEventListener("click", () => toAgent("/photo"));
+$("agenttake").addEventListener("click", async () => {
+  const next = agentDriving ? "agent" : "human";
+  if (next === "agent" && agentHeld.size) { agentHeld.clear(); sendAgentKeys(); }
+  const r = await api("POST", "agent/lease", { controller: next });
+  banner(r.status === 200 ? "" : (r.data && r.data.message) || `HTTP ${r.status}`);
+  pollAgent();
+});
+$("agentscreen").addEventListener("keydown", (e) => {
+  const k = AGENT_KEYMAP[e.code];
+  if (!agentDriving || !k || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  if (!agentHeld.has(e.code)) { agentHeld.set(e.code, k); sendAgentKeys(); }
+});
+$("agentscreen").addEventListener("keyup", (e) => {
+  if (agentHeld.delete(e.code)) { e.preventDefault(); sendAgentKeys(); }
+});
+$("agentscreen").addEventListener("blur", () => {
+  if (agentHeld.size) { agentHeld.clear(); sendAgentKeys(); }
+});
+setInterval(() => { if (agentDriving && agentHeld.size) sendAgentKeys(); }, 500);
 setInterval(pollAgent, 1500); pollAgent();
 window.addEventListener("hashchange", (e) => {   // the new link pasted into this same tab: begin again, with nothing of the old link in flight
   if (!/#t=[A-Za-z0-9_-]{20,}$/.test(e.newURL)) return;   // from the event, and back into the address: a request may have taken it already

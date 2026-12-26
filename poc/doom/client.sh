@@ -12,7 +12,7 @@ HOSTNAME_ARG="${1:?host}"; PORT="${2:?port}"; SECS="${3:?seconds}"; NAME="${4:-p
 PLAN_KEY="${LLM_KEY:-}"; unset LLM_KEY   # #138, bench.py: for plan.py alone, not in the game's environment
 OUT="${OUT:-/tmp/doom}"; WAIT="${CONNECT_WAIT:-20}"; REC="${RECORD:-0}"; RECSECS="${RECORD_SECONDS:-24}"
 export DISPLAY=":${DISPLAY_NUM:-99}" SDL_AUDIODRIVER=dummy HOME=/tmp   # another number when clients share a network (doom/bench.py)
-mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/order /tmp/seat.json /tmp/shots /tmp/manual /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
+mkdir -p "$OUT"; rm -rf "${OUT:?}"/* /tmp/where.json /tmp/order /tmp/seat.json /tmp/shots /tmp/manual /tmp/lease.json /tmp/.odamex/odamex.log   # the game's log is appended to: an old session's lines would look like this one's
 IP=$(getent ahostsv4 "$HOSTNAME_ARG" 2>/dev/null | awk '{print $1; exit}'); [ -n "$IP" ] || IP="$HOSTNAME_ARG"
 echo "client $NAME: connecting to $HOSTNAME_ARG:$PORT"
 mkdir -p "$OUT/fb"   # #188: Xvfb keeps its picture in a file there, read by the brain as it is now
@@ -41,7 +41,7 @@ cleanup() {
   kill "$GAME" "$XVFB" 2>/dev/null
   local n=0; while kill -0 "$GAME" 2>/dev/null && [ "$n" -lt 10 ]; do sleep 0.5; n=$((n + 1)); done   # a game may never handle a TERM (SDL makes it a quit event)
   kill -KILL "$GAME" "$XVFB" 2>/dev/null; wait 2>/dev/null
-  rm -f /tmp/where.json /tmp/seat.json /tmp/order /tmp/manual; }
+  rm -f /tmp/where.json /tmp/seat.json /tmp/order /tmp/manual /tmp/lease.json; }
 t=0
 until grep -q 'Requesting server state' "$LOG" 2>/dev/null && grep -q '^MAP[0-9][0-9]:' "$LOG" 2>/dev/null; do
   sleep 1; t=$((t + 1))

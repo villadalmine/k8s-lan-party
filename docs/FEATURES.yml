@@ -24,7 +24,7 @@ meta:
   id: k8s-lan-party-features
   version: 0.2.0
   fecha_alta: 2026-11-03
-  fecha_ultimo_cambio: 2026-11-04
+  fecha_ultimo_cambio: 2026-12-26
   categoria: plataforma
   dueno_agente: casa-orquestador
   pieza: k8s-lan-party
@@ -328,17 +328,17 @@ features:
     docs: [docs/LIVE-PAGE.md, docs/PUBLIC-PAGE.md, docs/CONSOLE-BOTS.md, docs/ROBOT-BRAINS.md]
 
   - id: agent-seat
-    description: a seat for an AI agent on one machine (#210, docs/AGENTS.md) - one command starts a match in containers; an agent gives its player orders over MCP and the robot's reflexes carry them out, a person talks to it in the terminal or a local page, or takes the player and plays by hand; on a machine that joined by invite, edge-mesh agent seats the player's own agent in a friend's game with their own credential (#211)
+    description: a seat for an AI agent on one machine (#210, #227, docs/AGENTS.md) - one command starts a match in containers; an agent gives its player orders over MCP and the robot's reflexes carry them out, a person talks to it in the terminal or a local page, or takes over in plain words or from the player console under a pod control lease that drops active orders, refuses late MCP orders and spends zero model calls until handed back; on a machine that joined by invite, edge-mesh agent seats the player's own agent in a friend's game with their own credential (#211)
     layer: admission
     user_facing: true
     releases: ["v0.19.0-poc", "v0.20.0-poc"]
     learn:
-      concept: "A slow planner over a fast controller: the model says what to do every few seconds, a small loop beside the game does it many times a second."
-      analogy: "A rally co-driver: they call the next turn, and the driver's hands do the steering."
-      real_world: "A Kubernetes controller works this way: you declare what you want now and then, and a loop near the work keeps making it true."
-      seen_in: "poc-seat: a second player gets an order over MCP and walks to the weapon it named; then a person takes the first one and it stands still until a key is pressed. v0.19.0-poc: in one match, an agent plays and answers the person who writes to it, and a Claude Code session plays the second seat. v0.20.0-poc: from a machine that joined by invite, Hermes commands petersen's player in romero's game, and carmack's credential does not reach it."
+      concept: "A slow planner over a fast controller with a supervisory control lease: the model says what to do every few seconds, a loop beside the game carries it out, and a pod-enforced lease lets the human step in at zero model cost."
+      analogy: "A rally co-driver: they call the next turn while the driver steers, and when the driver says 'I've got it' the co-driver goes silent until invited back."
+      real_world: "Supervisory human-in-the-loop control in robotics and Kubernetes operators: an explicit lease or pause gate outside the planner guarantees the human wins every race."
+      seen_in: "poc-seat: an order over MCP walks to a weapon, a person takes over by keys or in plain words ('stop, I'll drive') at zero model calls while late MCP orders are refused, and hands back ('your turn'). v0.19.0-poc: an agent plays and answers on one machine. v0.20.0-poc: Hermes commands petersen's player across a cluster while carmack is refused."
     proven_by:
-      - {suite: poc-seat, steps: [AS01-AS08]}
+      - {suite: poc-seat, steps: [AS01-AS09]}
       - {suite: poc-doom, steps: [DM55]}
     paths: [poc/doom/seat.py, poc/seat_mcp.py, poc/seat_probe.py, poc/seat_agent.py, poc/seat_talk.py, poc/seat_web.py, poc/seat-try.sh, poc/poc-seat.sh, poc/test_seat.py]
     components: [Odamex, FreeDM, MCP, podman or Docker, Python stdlib]

@@ -896,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
                 seat.hear(told["events"] if told else [], told["frags"] if told else None)
                 seat.tell(brain, game.where, seen.last if seen is not None else None, len([1 for s in brain.sight[-1:] if s]))
             held = driven(a.drive_file)
-            if seat is not None and seats.by_hand():   # a person plays with their own keys (seat.py keys): the brain holds none
+            if seat is not None and seats.by_hand(seat.manual_file, seat.lease_file):   # a person plays with their own keys (seat.py keys or lease): the brain holds none
                 held = new = set()
             if held is not None:   # a visitor drives: their keys, the brain's decision dropped for this tick
                 new, ticks_driven = held, ticks_driven + 1

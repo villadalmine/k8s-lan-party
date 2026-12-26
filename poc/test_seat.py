@@ -36,7 +36,8 @@ class Orders(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
         self.t, self.g = [1000.0], Guide()
-        self.s = seat.Seat(self.g, str(self.d / "order"), str(self.d / "seat.json"), clock=lambda: self.t[0])
+        self.s = seat.Seat(self.g, str(self.d / "order"), str(self.d / "seat.json"), clock=lambda: self.t[0],
+                           manual_file=str(self.d / "manual"), lease_file=str(self.d / "lease.json"))
 
     def give(self, **o):
         f = self.d / "new"
@@ -119,6 +120,30 @@ class Orders(unittest.TestCase):
             self.s.hear(events, frags)
         self.assertEqual(self.s.kills, 2)
 
+    def test_human_lease_drops_active_order_and_refuses_late_ones(self):
+        b = types.SimpleNamespace(state="explore", tick=50, seen_at=40, fps=5)
+        lease = str(self.d / "lease.json")
+        self.give(do="go", to="medikit-2", seconds=10)
+        self.assertEqual(self.s.step((0, 0, 0), {})["to"], "medikit-2")
+        st = seat.set_lease("human", lease, clock=lambda: self.t[0])
+        self.assertEqual((st["controller"], st["epoch"]), ("human", 1))
+        self.assertIsNone(self.s.step((0, 0, 0), {}))
+        self.assertIsNone(self.g.order)
+        self.assertEqual(self.s.last["ended"], "human")
+        told = self.s.tell(b, (0, 0, 0), {"health": 90}, 0, force=True)
+        self.assertEqual((told["controller"], told["lease_epoch"], told["person_plays"]), ("human", 1, True))
+        # Late order written while human holds lease is consumed and refused, never replayed on handover
+        self.t[0] += 1
+        self.give(do="hunt", seconds=10)
+        self.assertIsNone(self.s.step((0, 0, 0), {}))
+        self.assertEqual(self.s.last["ended"], "refused: human holds the lease")
+        st2 = seat.set_lease("agent", lease, clock=lambda: self.t[0])
+        self.assertEqual((st2["controller"], st2["epoch"]), ("agent", 2))
+        self.assertIsNone(self.s.step((0, 0, 0), {}), "late order refused during human lease must not replay")
+        self.t[0] += 1
+        self.give(do="hold", seconds=8)
+        self.assertEqual(self.s.step((0, 0, 0), {})["do"], "hold")
+
 
 class Mcp(unittest.TestCase):
     def setUp(self):
@@ -193,6 +218,20 @@ class Mcp(unittest.TestCase):
         r = subprocess.run([sys.executable, str(HERE / "seat_mcp.py"), "--exec", "false"], input='x\n{"jsonrpc":"2.0","id":7,"method":"ping"}\n',
                            capture_output=True, text=True, timeout=20)
         self.assertEqual([json.loads(x).get("id") for x in r.stdout.splitlines()], [None, 7])
+
+    def test_order_is_refused_while_human_holds_lease(self):
+        def run(argv, input=None, **kw):
+            self.ran.append((argv, input))
+            if argv[-1] == seat_mcp.LEASE:
+                return types.SimpleNamespace(returncode=0, stdout='{"controller":"human","epoch":1,"at":1.0}', stderr="")
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps({
+                "health": 100, "controller": "human", "last_order": {"do": None, "ended": "refused: human holds the lease"}, "places": []}), stderr="")
+        self.seat.run = run
+        self.assertEqual(self.seat.lease("human")["controller"], "human")
+        self.assertEqual(self.ran[-1][0][-1], seat_mcp.LEASE)
+        r = self.ask("tools/call", name="order", arguments={"do": "hunt", "seconds": 5})["result"]
+        self.assertTrue(r["isError"])
+        self.assertIn("human holds the control lease", r["content"][0]["text"])
 
 
 class Agent(unittest.TestCase):
@@ -314,6 +353,39 @@ class Agent(unittest.TestCase):
         r = subprocess.run([sys.executable, str(HERE / "seat_agent.py")], capture_output=True, text=True, env=env, timeout=20)
         self.assertEqual(r.returncode, 2)
         self.assertNotIn('"--key"', (HERE / "seat_agent.py").read_text())
+
+    def test_intent_recognizes_bilingual_takeover_and_never_tactical_orders(self):
+        for phrase in ("stop, I'll drive", "Stop, I drive!", "step aside, I drive", "step aside", "let me take over",
+                       "give me control", "I have the wheel", "my turn", "pará, lo manejo yo", "para que manejo yo",
+                       "dejame manejar", "dejame el bot", "yo manejo", "tomo el control", "juego yo", "mi turno"):
+            self.assertEqual(seat_agent.intent(phrase), "manual", phrase)
+        for phrase in ("your turn", "you drive", "you play", "ok, take it back", "keep playing", "play again",
+                       "resume playing", "back to auto", "all yours", "seguí vos", "segui jugando", "jugá vos",
+                       "maneja vos", "tu turno", "retomá", "volvé a jugar", "listo, todo tuyo"):
+            self.assertEqual(seat_agent.intent(phrase), "auto", phrase)
+        for tactical in ("hold the red door for 10 seconds", "stop shooting rockets", "stop going to medikit-1",
+                         "wait there until I say", "play safe and get health", "go to super-shotgun-1",
+                         "jugá seguro y buscá vida", "no dispares cohetes", "stop", "wait"):
+            self.assertIsNone(seat_agent.intent(tactical), tactical)
+
+    def test_human_lease_spends_zero_model_calls_and_yield_tool_hands_over(self):
+        self.view["controller"] = "human"
+        self.t[0] += 10
+        self.p.once([])
+        self.p.once(["status?"])
+        self.assertEqual(self.asked, [], "zero model calls while human holds the lease")
+        self.assertIn("You play", self.said[-1])
+        # Model-triggered yield fallback (control: "yield") hands over without sending an order
+        self.view["controller"] = "agent"
+        yielded = []
+        self.p.on_yield = lambda: yielded.append(True)
+        self.reply = {"do": "hold", "seconds": 5, "control": "yield", "say": "Stepping aside, all yours."}
+        self.t[0] += 10
+        self.p.once(["please let me try the next corner"])
+        self.assertTrue(self.p.manual)
+        self.assertEqual(yielded, [True])
+        self.assertEqual(self.orders, [], "yield must not issue a tactical order")
+        self.assertEqual(self.said[-1], "Stepping aside, all yours.")
 
 
 class ByHand(unittest.TestCase):

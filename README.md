@@ -75,6 +75,7 @@ The house's robots are the project's second subject: how a program that only see
 | v0.19 | an AI agent commands a player on your own machine and you talk with it, or you play yourself ([how](docs/AGENTS.md)); a robot a visitor takes stands still between two keys |
 | v0.20 | your own AI agent, or Hermes or Claude Code, plays in a friend's game from your machine, with no new permission ([how](docs/AGENTS.md#in-a-friends-game)) |
 | v0.22 | `strategist`: a language model gives one tactical order every 6 seconds through the house's AI gateway ([AI-GATEWAY.md](docs/AI-GATEWAY.md)), with a key and a budget per robot, while `tactical` reflexes carry the fight |
+| v0.23 | step aside, I drive: tell your agent in plain words to yield, drive from its page or the player console under a pod control lease that refuses late orders and spends zero tokens, then hand it back ([how](docs/AGENTS.md)) |
 
 The host picks one with `mesh host bot-profile robot-a tactical normal`, lets them talk with a model of their choice ([how](docs/ROBOT-BRAINS.md#the-robots-talk-201)), and may let
 one insult its rivals with `mesh host talk gore robot-b` (nobody does until then). A change to a brain stays only if the benchmark shows it plays better,
@@ -115,6 +116,7 @@ Live list: `gh issue list --repo villadalmine/k8s-lan-party --state open`; proof
 16. [docs/AI-GATEWAY.md](docs/AI-GATEWAY.md): the house's language models behind one door, with a key and a budget for each robot and player.
 17. [docs/LEARN.md](docs/LEARN.md): every feature as a lesson.
 18. [docs/DECISIONS.md](docs/DECISIONS.md): every decision that shaped the project, who made it, why, and what to check later.
+19. [docs/CODEBASE.md](docs/CODEBASE.md): deterministic codebase X-ray (generated from Python AST and `docs/FEATURES.yml`): every runtime module, its imports, features and unit tests.
 
 ## Three ways in
 
@@ -228,8 +230,8 @@ a machine that comes back after a restart, the match under [Agones](docs/AGONES.
 ([AI-GATEWAY.md](docs/AI-GATEWAY.md)) with a key and a budget each, and a robot that plans with one.
 Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
-**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.23**, agents that talk to agents, by A2A (#217);
-**v0.24**, the GPU as a Kubernetes resource (#218); **v0.25**, tell the AI in words to step aside while you drive (#227).
+**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.23**, tell the AI in words to step aside while you drive under a pod control lease (#227);
+**v0.24**, agents that talk to agents, by A2A (#217); **v0.25**, the GPU as a Kubernetes resource (#218).
 
 Later: the host's panel with actions.
 

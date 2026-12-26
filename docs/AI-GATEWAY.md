@@ -87,7 +87,7 @@ Three were compared on 2026-12-25 for this case: one small host, a few friends, 
 | :--- | :--- | :--- | :--- |
 | A budget for each key | in USD and in tokens, kept in a small file | in tokens; its documentation says the one in USD is not applied correctly yet | in tokens |
 | What else must run | nothing | its controller; a rate limit service for a budget that several copies share | its controller, Envoy Gateway, and Redis for the budgets |
-| Agent-to-agent traffic (v0.23) | yes | yes | yes, with a filter Envoy marks as alpha |
+| Agent-to-agent traffic (v0.24) | yes | yes | yes, with a filter Envoy marks as alpha |
 
 Agent Router can also run on its own (`aigw run`), without Kubernetes. We did not find a budget per key documented for that mode, and did not try it.
 
@@ -104,7 +104,7 @@ In-cluster clients ask the gateway for a logical name (`plan`, `talk`, or `see` 
 - **`talk` and `see` (reserved names in `poc/llm.yaml`):** `poc/talk.py` currently runs on the host against its own URL (`mesh host talk on --url`), where it enforces client-side concurrency 1 (no queue), accepts prose remarks up to 10 seconds late, drops upstream `429`/`503` responses without retrying, and reads answers as a stream (`stream: true`) so closing a late line frees a small local NPU or CPU immediately instead of holding the next turn for 20 seconds. Reserving `talk` and `see` on the gateway keeps those roles separate from `plan` for future in-cluster clients.
 - **External agent harnesses without forking:** only pods with `edge-mesh/llm: "yes"` in a keyed namespace can reach the ClusterIP-only `ai-gateway` Service directly. Any OpenAI- or MCP-compatible agent loop running outside the cluster sits beside a player via `edge-mesh agent mcp` or `poc/seat_mcp.py` ([AGENTS.md](AGENTS.md)) using its own model endpoint—or runs inside a labeled pod in `play-<player>` when it should share the house's gateway budget—keeping personal personas and routing policies out of the cluster scripts.
 
-This boundary carries forward into the next milestones: agent-to-agent coordination over parties in **v0.23** (#217), sharing GPUs as Kubernetes DRA resources behind the gateway rather than scheduling foreign pods on a GPU node in **v0.24** (#218), and telling an AI agent in plain words to step aside while a human takes the controls and hands them back in **v0.25** (#227).
+This boundary carries forward into the next milestones: telling an AI agent in plain words to step aside while a human takes the controls under a pod-enforced control lease and hands them back in **v0.23** (#227), agent-to-agent coordination over parties respecting that human lease in **v0.24** (#217), and sharing GPUs as Kubernetes DRA resources behind the gateway rather than scheduling foreign pods on a GPU node in **v0.25** (#218).
 
 ## Proof
 

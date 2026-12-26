@@ -17,6 +17,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import shlex
 import sys
 import threading
@@ -32,17 +33,57 @@ import seat_web
 EVERY = 4.0       # s between two questions to the model when nothing happens
 SYSTEM = (seat_mcp.HOW + " You play for a person, who writes to you while you play: follow what they ask (it stays in force until they change it), and win. You need "
           "health and a good weapon; time standing still is lost. Always answer with the tool `play`. Fill `say` only when the person just wrote or something they asked "
-          "to be told happened: one or two short sentences, in their language, true to what your player knows; otherwise leave it out. You know your own frags only: never say anybody else's score, or who is winning.")
+          "to be told happened: one or two short sentences, in their language, true to what your player knows; otherwise leave it out. You know your own frags only: never say anybody else's score, or who is winning. "
+          "If the person asks to drive or take over themselves, set control to yield.")
 PLAY = [{"type": "function", "function": {"name": "play", "description": seat_mcp.TOOLS[1]["description"], "parameters": {
     "type": "object", "required": ["do", "seconds"], "properties": {**seat_mcp.TOOLS[1]["inputSchema"]["properties"],
+                                                                    "control": {"type": "string", "enum": ["play", "yield"],
+                                                                                "description": "yield only when the person asks to drive or take over themselves"},
                                                                     "say": {"type": "string", "description": "to your person, only when there is something to say"}}}}}]
+
+# #227: deterministic bilingual supervisory intent parser (zero tokens, checked before any model call)
+_ACCENTS = str.maketrans("áéíóúüñ", "aeiouun")
+_TACTICAL = re.compile(
+    r"\b(?:medikit|shotgun|rocket|rockets|plasma|chaingun|pistol|armour|armor|ammo|door|doors|room|foe|foes|enemy|enemies|"
+    r"health|weapon|weapons|frag|frags|kill|kills|seconds|secs|sec|shooting|firing|going|running|walking|waiting|"
+    r"vida|arma|armas|cohete|cohetes|puerta|enemigo|enemigos|segundos|disparar|disparando|seguro|segura)\b"
+)
+_TAKEOVER = re.compile(
+    r"^(?:(?:ok|hey|wait|stop|hold on|pause|step aside|move aside|para|espera|frena|pausa|correte)[,!\s]+)*"
+    r"(?:i(?:'?ll| will)?\s+(?:drive|play|take over|take the wheel)|i\s+(?:have|got)\s+(?:the wheel|control)|"
+    r"let me\s+(?:drive|play|take over)|give me\s+(?:control|the controls|the wheel)|"
+    r"hand over\s+(?:control|the controls|the wheel)|my turn|i play now|step aside|"
+    r"(?:que\s+)?(?:lo\s+)?manejo yo|yo manejo|(?:que\s+)?juego yo|yo juego|"
+    r"dejame\s+(?:manejar|jugar|el bot|el control|controlar)|tomo el control|dame el control|mi turno)$"
+)
+_RESUME = re.compile(
+    r"^(?:(?:ok|alright|good|done|thanks|bueno|listo|dale|gracias)[,!\s]+)*"
+    r"(?:your turn|you(?:'re| are)? up|you\s+(?:drive|play|take over|take it|can play|can drive|go)|"
+    r"take(?:\s+it)?\s+back|take back(?:\s+the)?\s+control|keep playing|play again|"
+    r"resume(?:\s+playing)?|go on(?:\s+playing)?|back to auto|all yours|"
+    r"segui(?:\s+vos|\s+jugando|\s+manejando)?|sigue(?:\s+tu|\s+jugando|\s+manejando)?|"
+    r"juga(?:\s+vos)?|maneja(?:\s+vos)?|tu turno|retoma(?:\s+el control|\s+vos)?|"
+    r"volve(?:\s+a jugar)?|vuelve(?:\s+a jugar)?|toma el control|todo tuyo)$"
+)
+
+
+def intent(text: str) -> str | None:
+    """Recognize unambiguous English/Spanish supervisory handover ('manual' or 'auto'); None for tactical orders."""
+    clean = " ".join(text.replace("\u2019", "'").lower().translate(_ACCENTS).split()).strip(" .!?;:\"'¡¿-()")
+    if not clean or len(clean) > 80 or _TACTICAL.search(clean):
+        return None
+    if _TAKEOVER.fullmatch(clean):
+        return "manual"
+    if _RESUME.fullmatch(clean):
+        return "auto"
+    return None
 
 
 # what the game itself says happened, in the person's language (LANG)
-WORDS = {"en": {"bye": "bye", "yours": "You play: I do nothing until /auto.", "mine": "I play again.", "yourkill": "You killed one! {n} in this match",
+WORDS = {"en": {"bye": "bye", "yours": "You play: I do nothing until /auto or 'your turn'.", "mine": "I play again.", "yourkill": "You killed one! {n} in this match",
                "youdied": "They killed you: F brings you back.", "nokey": "I have no key for the model: only /manual.", "nohand": "I cannot reach the player's keys now.",
                "kill": "I killed one! {n} in this match", "gone": "I killed one! (its picture is gone)", "died": "They killed me; I am coming back.", "now": "My screen now"},
-         "es": {"bye": "chau", "yours": "Jugás vos: yo no hago nada hasta /auto.", "mine": "Vuelvo a jugar yo.", "yourkill": "¡Mataste a uno! Van {n} en esta partida",
+         "es": {"bye": "chau", "yours": "Jugás vos: yo no hago nada hasta /auto o 'seguí vos'.", "mine": "Vuelvo a jugar yo.", "yourkill": "¡Mataste a uno! Van {n} en esta partida",
                "youdied": "Te mataron: con F volvés.", "nokey": "No tengo clave para el modelo: solo /manual.", "nohand": "Ahora no llego a las teclas del jugador.",
                "kill": "¡Maté a uno! Van {n} en esta partida", "gone": "¡Maté a uno! (la foto ya no está)", "died": "Me mataron; ya vuelvo.", "now": "Mi pantalla ahora"}}
 W = WORDS["es" if os.environ.get("LC_ALL", os.environ.get("LANG", "")).startswith("es") else "en"]
@@ -95,8 +136,9 @@ def account(model: Model) -> str:
 class Player:
     """The loop: look, ask, order; what the person wrote goes first."""
 
-    def __init__(self, seat, model, tell, show, max_usd: float = 0.25, max_asks: int = 600, clock=time.monotonic):
+    def __init__(self, seat, model, tell, show, max_usd: float = 0.25, max_asks: int = 600, clock=time.monotonic, on_yield=None):
         self.seat, self.model, self.tell, self.show, self.max_usd, self.clock = seat, model, tell, show, max_usd, clock
+        self.on_yield = on_yield
         self.max_asks, self.fails, self.deaf, self.warned = max_asks, 0, "", False
         self.talk: list = []        # the last lines between the person and the agent
         self.manual = False         # a person plays: nothing is asked and nothing ordered
@@ -114,7 +156,7 @@ class Player:
             return
         self.trouble = ""
         self.news(v)
-        if self.manual:
+        if self.manual or v.get("controller") == "human":
             if wrote:
                 self.tell(W["yours"])
             return
@@ -150,11 +192,19 @@ class Player:
                 self.deaf = str(e)
             return
         self.fails, self.deaf = 0, ""
+        control = a.pop("control", "play")
         say = a.pop("say", None)
         if isinstance(say, str) and say.strip():
             say = " ".join(say.split())[:400]
             self.talk = (self.talk + [("you", say)])[-12:]
             self.tell(say)
+        if control == "yield":
+            self.manual = True
+            if self.on_yield is not None:
+                self.on_yield()
+            elif not (isinstance(say, str) and say.strip()):
+                self.tell(W["yours"])
+            return
         try:
             self.seat.order(a)
         except RuntimeError:
@@ -162,17 +212,18 @@ class Player:
 
     def news(self, v: dict) -> None:
         """What the game itself says happened: never the model's word."""
+        by_person = self.manual or v.get("controller") == "human"
         ids = [p["id"] for p in v.get("pictures", [])]
         if self.pictures is not None:
             for n in [i for i in ids if i not in self.pictures]:
                 try:
                     b64, path = self.seat.picture(n)
-                    self.show(W["yourkill" if self.manual else "kill"].format(n=v.get("frags")), b64, path)
+                    self.show(W["yourkill" if by_person else "kill"].format(n=v.get("frags")), b64, path)
                 except (RuntimeError, ValueError, OSError):
                     self.tell(W["gone"])
         self.pictures = ids
         if v.get("dead") and not self.dead:
-            self.tell(W["youdied" if self.manual else "died"])
+            self.tell(W["youdied" if by_person else "died"])
         self.dead = bool(v.get("dead"))
 
 
@@ -221,14 +272,40 @@ def main() -> int:
         if draws:
             print(inline(b64), flush=True)
     seat = seat_mcp.Seat(shlex.split(a.exec), folder=a.pictures)
-    player, lines = Player(seat, Model(a.url, a.model, key), tell, show, a.max_usd, a.max_asks), queue.Queue()
+    lines = queue.Queue()
+    hand = seat_web.Hand(shlex.split(a.exec))
+
+    def take_manual(announce: bool = True) -> None:
+        leased = False
+        try:
+            seat.lease("human")
+            leased = True
+        except (RuntimeError, ValueError):
+            pass
+        ok = hand.take() if a.web else leased
+        player.manual = bool(ok or leased)
+        if announce:
+            tell(W["yours" if player.manual else "nohand"])
+
+    def give_auto() -> None:
+        if not key:
+            tell(W["nokey"])
+            return
+        hand.give()
+        try:
+            seat.lease("agent")
+        except (RuntimeError, ValueError):
+            pass
+        player.manual = False
+        tell(W["mine"])
+
+    player = Player(seat, Model(a.url, a.model, key), tell, show, a.max_usd, a.max_asks, on_yield=lambda: take_manual(announce=False))
 
     def read() -> None:
         for line in sys.stdin:
             lines.put(line.strip())
         lines.put("/quit")
     threading.Thread(target=read, daemon=True).start()
-    hand = seat_web.Hand(shlex.split(a.exec))
     if a.manual:
         lines.put("/manual")
     if a.web:
@@ -260,23 +337,41 @@ def main() -> int:
                     tell(f"(no picture: {e})")
             if "/cost" in wrote:
                 tell(account(player.model))
+            forward = []
             for w in wrote:
-                if w == "/manual" and not player.manual:
-                    player.manual = hand.take()
-                    tell(W["yours" if player.manual else "nohand"])
-                elif w == "/auto" and player.manual:
-                    if key:
-                        hand.give()
-                        player.manual = False
-                    tell(W["mine" if key else "nokey"])
-            if player.manual and not hand.on():      # the channel broke: opened again, the player is still the person's
+                if not w or w == "/quit":
+                    continue
+                if w == "/manual":
+                    if not player.manual:
+                        take_manual()
+                elif w == "/auto":
+                    give_auto()
+                elif w.startswith("/"):
+                    continue
+                else:
+                    act = intent(w)
+                    if act == "manual":
+                        if not player.manual:
+                            take_manual()
+                        else:
+                            tell(W["yours"])
+                    elif act == "auto":
+                        give_auto()
+                    else:
+                        forward.append(w)
+            if player.manual and a.web and not hand.on():      # the channel broke: opened again, the player is still the person's
                 hand.take()
             if "/quit" in wrote:
                 break
-            player.once([w for w in wrote if w and not w.startswith("/")])
+            player.once(forward)
     except KeyboardInterrupt:
         pass
     hand.give()
+    if player.manual:
+        try:
+            seat.lease("agent")
+        except (RuntimeError, ValueError):
+            pass
     ended.set()
     talk.stop()
     tell(f"{W['bye']}: {account(player.model)}")

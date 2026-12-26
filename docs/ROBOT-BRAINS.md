@@ -475,6 +475,6 @@ how a fight went. A model can still say something silly or untrue without a numb
 | 4-5 | GPU nodes and the benchmark | v0.18 |
 | - | an AI agent, outside the game, gives orders to the `tactical` brain: [AGENTS.md](AGENTS.md) | v0.19 (#210); in a friend's game v0.20 (#211) |
 | 6 | a language model that plans a few times a minute, through the house's gateway | v0.22 (#138), an option: not measured against `tactical` yet |
-| - | agents talking to agents over a party (A2A) | v0.23 (#217) |
-| - | a GPU as a Kubernetes resource (DRA), with answers shared behind the gateway | v0.24 (#218) |
-| - | supervisory takeover: tell the agent in words to step aside while you drive, then hand back | v0.25 (#227) |
+| - | supervisory takeover: tell the agent in plain words to step aside while you drive under a pod control lease, then hand back | v0.23 (#227) |
+| - | agents talking to agents over a party (A2A), respecting the human control lease | v0.24 (#217) |
+| - | a GPU as a Kubernetes resource (DRA), with answers shared behind the gateway | v0.25 (#218) |
