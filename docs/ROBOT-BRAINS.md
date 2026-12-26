@@ -372,6 +372,19 @@ takes, and what a match costs. With an AI agent that gave the same four orders f
 LLM_URL=http://<address>/v1 LLM_KEY=<key> poc/doom/bench.py strategist tactical --matches 24
 ```
 
+**Short live trials across model tiers (2026-12-26, walking on MAP15, `seat.py`):** before a full 24-match `bench.py` run, five models spanning local 7B GPU to frontier cloud were tested in 45 s matches against `tactical:normal` (plus one 60 s agent-vs-agent match), sending the same four orders through an OpenAI-compatible gateway:
+
+| Tier / backend | Model | Mode | Valid orders | Median latency | Frags / deaths | Session cost |
+| :--- | :--- | :--- | ---: | ---: | :---: | ---: |
+| Frontier cloud | `openai/gpt-6.1-terra` | tools | 10/10 (100 %) | 1.47 s | 5 / 0 | $0.0107 |
+| Mid-tier cloud | `anthropic/claude-haiku-5.5` | tools | 7/11 (64 %) | 1.61 s | 2 / 0 | $0.0030 |
+| Mid-tier cloud | `google/gemini-3.8-flash` | tools | 3/7 (43 %) | 3.07 s | 2 / 1 | — |
+| Fast cheap cloud | `deepseek/deepseek-v4.1-flash-1214` | tools | 5/9 (56 %) | 1.84 s | 6 / 0 | $0.0007 |
+| Local GPU (Tesla P4) | `qwen2.5-7b` | JSON | 9/9 (100 %) | 1.70 s | 3 / 1 | $0.00 |
+| 60 s 1v1 duel | `gpt-6.1-terra` vs `gemini-3.8-flash` | tools | 12/12 (100 %) vs 5/11 | 1.08 s / 3.29 s | 3 vs 6 | $0.0122 |
+
+*Limits:* single 45–60 s matches are too short to rank playing strength (frags have wide variance); the initial run used `tool_choice: auto`, so mid-tier/fast models answered several turns in prose instead of a tool call. The practical finding matches `plan.py`'s design: plain JSON mode lets even a small local 7B GPU reach 100 % valid tactical orders in ~1.7 s because `tactical` carries the 35 FPS fight.
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
