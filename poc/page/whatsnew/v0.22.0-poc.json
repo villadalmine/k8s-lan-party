@@ -1,0 +1,86 @@
+{
+ "version": "v0.22.0-poc",
+ "date": "2026-12-26",
+ "title": "one door for the models, and a robot that plans",
+ "release": "https://github.com/villadalmine/k8s-lan-party/releases/tag/v0.22.0-poc",
+ "summary": "Giving a game's robots or a friend's agent a language model usually means copying a provider's API key into pods and hoping nobody burns through it. With v0.22.0-poc the host can run one AI gateway (agentgateway) on their own machine: the provider's key stays in one Secret, every robot and invited player gets a virtual key with its own token and USD budget, and clients ask for logical names (plan, talk, see) instead of provider URLs. Above it, a new strategist brain asks the gateway for one tactical order every 6 seconds while tactical reflexes carry the 35 FPS fight - and plays on seamlessly when the gateway or the budget stops. What follows is one real run in this project's lab against a stand-in model server outside the cluster.",
+ "issues": [
+  42,
+  137,
+  138
+ ],
+ "story": {
+  "host": {
+   "title": "The host: one gateway, per-client keys, and a robot that plans",
+   "steps": [
+    "The gateway is off by default: nothing runs and no provider key sits in the cluster until the host turns it on.",
+    "The host maps the name plan, starts the gateway on their own machine, issues virtual keys to robot-b and carmack ($0.004/day), and switches robot-b to strategist.",
+    "carmack hits his budget and is STOPPED while robot-b keeps getting orders; taking the gateway down leaves nothing behind and robot-b plays on by its reflexes."
+   ]
+  },
+  "player": {
+   "title": "The player: a virtual key with a budget, never the provider's key",
+   "steps": [
+    "carmack joined by invite; his pod in play-carmack has only his own virtual key and cannot read Secrets in ai-gateway.",
+    "He asks plan through the gateway and gets an answer (billed at 100 tokens in and 20 out).",
+    "Past $0.004/day, the gateway refuses him with 429 and no further request reaches the model."
+   ]
+  }
+ },
+ "casts": [
+  {
+   "file": "host.cast",
+   "side": "host",
+   "title": "The host's AI gateway and strategist robot",
+   "caption": "a real run in the lab, on 2026-12-26, with a stand-in OpenAI-compatible server outside the cluster."
+  },
+  {
+   "file": "player.cast",
+   "side": "player",
+   "title": "carmack asks plan until his daily budget stops him",
+   "caption": "the same run, from the invited player's machine."
+  }
+ ],
+ "features": [
+  {
+   "name": "One AI gateway, off by default",
+   "what": "mesh host llm runs a single agentgateway Deployment on the host's own machine only (enforced by admission policy), with no host port and no cluster permission. The provider's key lives only in ai-gateway's Secret.",
+   "why": "One choke point replaces scattered API keys: rotating a provider or cutting a guest off touches nothing else.",
+   "command": "mesh host llm on",
+   "issues": [
+    42,
+    137
+   ]
+  },
+  {
+   "name": "A key and a budget per robot and per player",
+   "what": "Each client gets a virtual key scoped by logical names (plan, talk, see), requests per minute, tokens per hour/day, and USD per day, persisted on a volume across pod restarts. When carmack crossed $0.004/day he got 429 while robot-b kept playing.",
+   "why": "A player controls their own machine and can read their own pod's key; a virtual key with a tight budget is worth nothing elsewhere.",
+   "command": "mesh host llm key carmack --day-usd 0.004",
+   "issues": [
+    42,
+    137
+   ]
+  },
+  {
+   "name": "A strategist above tactical reflexes",
+   "what": "mesh host bot-profile robot-b strategist asks plan every 6 seconds for one JSON order (go, hunt, hold, or retreat) with a 4-second cutoff. Tactical reflexes carry the 35 FPS fight, and when the gateway is taken down the same pod plays on.",
+   "why": "A slow planner over a fast control loop never breaks the real-time loop when the model is slow, wrong, or unreachable.",
+   "command": "mesh host bot-profile robot-b strategist",
+   "issues": [
+    138
+   ]
+  },
+  {
+   "name": "Routing models by role, not hard-coding URLs",
+   "what": "In-cluster clients ask for logical names (plan today for strategist; talk and see reserved in poc/llm.yaml) rather than hard-coded provider URLs, so the host can map plan to a fast local GPU or cloud API without touching robot pods.",
+   "why": "Decoupling logical names from backends lets the host swap hardware or models mid-match without rebuilding pods.",
+   "command": "mesh host llm model plan lab small --price 10,20",
+   "issues": [
+    42,
+    137,
+    138
+   ]
+  }
+ ]
+}
