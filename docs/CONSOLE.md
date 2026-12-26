@@ -470,13 +470,16 @@ the host's existing reconciliation loop. Data sent to the page is redacted for c
 Both are pods in the player's namespace, private, so admission pins them to the player's own node; both take the local Doom image (built
 with `poc/doom/build.sh` and imported into k3s on that node) and need an active party with the game's owner, or the player's own server for
 Play. They count against the player's quota (a spectator 300m CPU and 256Mi, a game client 400m and 384Mi, out of 1000m). A pod left behind
-when a party ends keeps its card, marked inactive, until it is stopped. **My agent (#211)** shows the talk with the agent that plays for this person (`edge-mesh agent talk`, [AGENTS.md](AGENTS.md#in-a-friends-game)) and leaves it a
-line. The talk is in files of the person's own home; the model's key stays with the agent and never reaches the console. The routes, all behind the console's token:
+when a party ends keeps its card, marked inactive, until it is stopped. **My agent (#211, #227)** shows the talk with the agent that plays for this person (`edge-mesh agent talk`, [AGENTS.md](AGENTS.md#in-a-friends-game)), leaves it a
+line, and when `pod/doom-agent` is running on this player's own node, shows its live PNG stream and lets the player take or return the pod's control lease and drive it directly from the tab (even when an external MCP client commands `doom-agent`). The talk is in files of the person's own home; the model's key stays with the agent and never reaches the console. The routes, all behind the console's token:
 
 | route | what |
 | :--- | :--- |
-| `GET /api/v1/agent`, `POST /api/v1/agent` | the last lines of the talk and whether an agent runs; `{"text": ...}`, up to 500 characters, for it |
+| `GET /api/v1/agent`, `POST /api/v1/agent` | the last lines of the talk, whether a local agent runs, and (when `doom-agent` runs on this node) `pod: true` and `controller` (`agent` or `human`); `{"text": ...}`, up to 500 characters, for the agent |
 | `GET /api/v1/agent/picture/{name}` | a picture the talk names |
+| `GET /api/v1/agent/frame` | live PNG frame from `pod/doom-agent` on this player's own node (404 when no own-node `doom-agent` runs) |
+| `POST /api/v1/agent/lease` | `{"controller": "human" \| "agent"}`: flips `/tmp/lease.json` inside `pod/doom-agent`, opens/closes the key stream, and notifies a local `seat_agent.py` |
+| `POST /api/v1/agent/keys` | `{"hold": [...]}` (up to 8 `seat.py` key names): forwards held keys to `pod/doom-agent` while `controller` is `human` (409 otherwise) |
 | `GET /api/v1/watch/{owner}/frame` | the spectator's latest JPEG |
 | `GET /api/v1/play/{owner}/frame` | the game client's latest JPEG (the page asks 10 times a second, less while it is not ready) |
 | `POST /api/v1/play/{owner}/input` | `{"down": [...], "up": [...]}`, at most 8 each, only the game's keys: arrows, Control, space, Alt, Shift, 1-7, comma, period |

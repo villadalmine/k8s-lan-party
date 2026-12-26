@@ -464,6 +464,38 @@ agent_joins() { # #211: an AI agent plays from petersen's machine, which joined 
   show player "edge-mesh agent start romero --image $DOOM_IMG" as_player /usr/local/bin/edge-mesh agent start romero --image "$DOOM_IMG" || return 1
   [ "$(server_log | grep -c 'petersen joined the game')" -gt "$joined" ] && [ "$(K petersen get pod doom-agent -o jsonpath='{.spec.nodeName}')" = petersen ] || return 1
   show player "an agent's calls, over edge-mesh agent mcp" as_player python3 /usr/local/bin/seat_probe.py /usr/local/bin/edge-mesh agent mcp || return 1
+  # #227: petersen takes the control lease on her own doom-agent; MCP orders are refused until she hands it back
+  show player "petersen takes the control lease; MCP order is refused until handed back" as_player python3 - <<'PY' || return 1
+import json, subprocess, sys, time
+sys.path.insert(0, "/usr/local/lib/edge-mesh/poc")
+import seat_mcp
+s = seat_mcp.Seat(["/usr/local/bin/edge-mesh", "kubectl", "exec", "-i", "doom-agent", "--"])
+st = s.lease("human")
+assert st["controller"] == "human", st
+for _ in range(20):
+    if s.look().get("controller") == "human":
+        break
+    time.sleep(0.4)
+else:
+    sys.exit("seat.json never showed controller=human")
+try:
+    s.order({"do": "hunt", "seconds": 5})
+    sys.exit("order succeeded while human held the lease")
+except RuntimeError as e:
+    assert "human holds the control lease" in str(e), e
+    print("MCP order during human lease:", e)
+st2 = s.lease("agent")
+assert st2["controller"] == "agent", st2
+for _ in range(20):
+    if s.look().get("controller") == "agent":
+        break
+    time.sleep(0.4)
+else:
+    sys.exit("seat.json never returned to controller=agent")
+v = s.order({"do": "hold", "seconds": 6})
+assert (v.get("order") or {}).get("do") == "hold", v.get("order")
+print("after handover back to agent:", v.get("controller"), v.get("order"))
+PY
   # nobody else's: carmack's credential does not reach her seat, and the pod itself holds no credential
   o=$(K carmack exec -n play-petersen doom-agent -- cat /tmp/seat.json 2>&1); rc=$?; echo "carmack asks for her seat: exit $rc: $o" | tail -2; [ "$rc" -eq 13 ] || return 1
   K petersen exec doom-agent -- test ! -e /var/run/secrets/kubernetes.io || return 1

@@ -349,6 +349,14 @@ const T = { running: false, talk: [] }, S = { name: "a", expires_at: 1, node: { 
         for never in ("`", "Enter", "Escape", "Tab", "a", "t", "y"):
             self.assertNotIn(never, player.PLAY_KEYS)
 
+    def test_agent_keys_match_seat_keys(self):
+        import importlib.util
+        seat_path = Path(__file__).resolve().parent / "doom" / "seat.py"
+        spec = importlib.util.spec_from_file_location("doom_seat_keys", seat_path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(set(mod.KEYS), player.AGENT_KEYS)
+
     def test_pm04_party_mutations_are_validated_and_scoped(self):
         self.p.act("party-invite", {"peer": "bob", "ports": "10666/UDP"})
         argv, stdin = self.kc.calls[-1]
@@ -419,6 +427,62 @@ class AgentTalk(unittest.TestCase):
         t.leave("late")
         t.start()
         self.assertEqual((t.inbox(), t.last()), ([], []), "a new agent does not obey what was left for the old one")
+
+    def test_agent_pod_lease_keys_and_frame_enforced_for_own_node(self):
+        import seat_talk
+        self.p.talk = t = seat_talk.Talk(self.home / "seat2")
+        t.start()
+        # No doom-agent pod -> lease/keys/frame return 404
+        self.assertEqual(self.request("/api/v1/agent/lease", "POST", body={"controller": "human"})[0], 404)
+        self.assertEqual(self.request("/api/v1/agent/keys", "POST", body={"hold": ["forward"]})[0], 404)
+        self.assertEqual(self.request("/api/v1/agent/frame")[0], 404)
+        # Pod on another node -> refused (404, D7)
+        wrong = {"metadata": {"name": "doom-agent"}, "spec": {"nodeName": "bob"}, "status": {"phase": "Running"}}
+        self.kc.reply = {"items": [wrong]}
+        self.now[0] += 10
+        got = json.loads(self.request("/api/v1/agent")[1])
+        self.assertNotIn("pod", got)
+        self.assertEqual(self.request("/api/v1/agent/lease", "POST", body={"controller": "human"})[0], 404)
+        # Pod Running on alice's own node
+        mine = {"metadata": {"name": "doom-agent"}, "spec": {"nodeName": "alice"}, "status": {"phase": "Running"}}
+        self.kc.replies = [{"items": [mine]}, {"controller": "agent", "epoch": 0, "at": 0.0}]
+        self.now[0] += 10
+        got = json.loads(self.request("/api/v1/agent")[1])
+        self.assertEqual((got["pod"], got["controller"]), (True, "agent"))
+        # Keys refused before human takes lease (409), invalid keys refused (400)
+        self.assertEqual(self.request("/api/v1/agent/keys", "POST", body={"hold": ["forward"]})[0], 409)
+        for bad in ({"hold": ["Enter"]}, {"hold": ["`"]}, {"hold": ["forward"] * 9}, {"hold": "forward"}):
+            self.assertEqual(self.request("/api/v1/agent/keys", "POST", body=bad)[0], 400, bad)
+        # Invalid lease payload -> 400
+        self.assertEqual(self.request("/api/v1/agent/lease", "POST", body={"controller": "root"})[0], 400)
+        # Take over lease -> 200, writes /manual to talk inbox, allows keys
+        class FakeHand:
+            def __init__(self): self.active, self.sent = False, []
+            def on(self): return self.active
+            def take(self): self.active = True; return True
+            def give(self): self.active = False
+            def hold(self, ks): self.sent.append(ks); return self.active
+        class FakeStream:
+            def latest(self): return b"\x89PNG\r\n\x1a\nfake"
+        self.p._agent_hand = fh = FakeHand()
+        self.p._agent_stream = FakeStream()
+        self.kc.replies = [{"items": [mine]}, {"controller": "agent", "epoch": 0}, {"controller": "human", "epoch": 1}]
+        st, body = self.request("/api/v1/agent/lease", "POST", body={"controller": "human"})
+        self.assertEqual((st, json.loads(body)), (200, {"ok": True, "controller": "human"}))
+        self.assertTrue(fh.active)
+        self.assertEqual(t.inbox(), ["/manual"])
+        self.assertEqual(self.request("/api/v1/agent/keys", "POST", body={"hold": ["forward", "fire"]})[0], 200)
+        self.assertEqual(fh.sent, [["forward", "fire"]])
+        # Live PNG frame route
+        self.assertEqual(self.request("/api/v1/agent/frame?x=1")[0], 400)
+        st, img = self.request("/api/v1/agent/frame")
+        self.assertEqual((st, img[:8]), (200, b"\x89PNG\r\n\x1a\n"))
+        # Hand back lease -> 200, closes hand, leaves /auto
+        self.kc.replies = [{"items": [mine]}, {"controller": "human", "epoch": 1}, {"controller": "agent", "epoch": 2}]
+        st, body = self.request("/api/v1/agent/lease", "POST", body={"controller": "agent"})
+        self.assertEqual((st, json.loads(body)), (200, {"ok": True, "controller": "agent"}))
+        self.assertFalse(fh.active)
+        self.assertEqual(t.inbox(), ["/auto"])
 
 
 class InstallKubeconfigTest(unittest.TestCase):

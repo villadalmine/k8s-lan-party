@@ -9,7 +9,7 @@ PR_TITLE ?=
 ONLY     ?=
 NAME     ?=
 
-.PHONY: regression features-check learn learn-check diagrams poc-lighthouse poc-cilium help labels-check test verify-ci pr-check install-hooks uninstall-hooks poc-join poc-host poc-weakness poc-down poc-ca poc-placement poc-kind poc-vm poc-revoke poc-admission poc-admission-auto poc-participants poc-participants-e2e poc-nat poc-bgp poc-golden poc-pool poc-party poc-console poc-player poc-seat poc-agones poc-llm poc-doom poc-page showcase showcase-doom showcase-console showcase-build
+.PHONY: regression features-check learn learn-check codebase codebase-check diagrams poc-lighthouse poc-cilium help labels-check test verify-ci pr-check install-hooks uninstall-hooks poc-join poc-host poc-weakness poc-down poc-ca poc-placement poc-kind poc-vm poc-revoke poc-admission poc-admission-auto poc-participants poc-participants-e2e poc-nat poc-bgp poc-golden poc-pool poc-party poc-console poc-player poc-seat poc-agones poc-llm poc-doom poc-page showcase showcase-doom showcase-console showcase-build
 
 help:
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -35,6 +35,12 @@ learn: ## docs/LEARN.md and the What's new learn.json, generated from the learn 
 
 learn-check: ## docs/LEARN.md and learn.json are what the catalog generates now (never stale)
 	$(PYTHON) scripts/learn.py check
+
+codebase: ## docs/CODEBASE.md: deterministic AST + catalog X-ray of every runtime module, its imports, features and tests
+	$(PYTHON) scripts/codebase.py write
+
+codebase-check: ## docs/CODEBASE.md matches the current tracked tree byte for byte (never stale)
+	$(PYTHON) scripts/codebase.py check
 
 diagrams: ## the feature graph from docs/FEATURES.yml, then render docs/diagrams (NAME=x for one) with mermaid-cli, each SVG and PNG stamped with its source's hash
 	$(PYTHON) scripts/features.py graph --write

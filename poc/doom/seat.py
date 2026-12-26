@@ -25,6 +25,8 @@ SHORT, LONG = 2, 30      # s: an order's life
 KEEP = 20                # events remembered
 SHOTS = 8                # pictures of kills kept
 MANUAL = "/tmp/manual"   # fresh while a person plays: the brain presses nothing at all
+LEASE = "/tmp/lease.json"   # #227: explicit control lease (agent | human), enforced outside any LLM
+CONTROLLERS = ("agent", "human")
 KEYS = {"forward": "Up", "back": "Down", "left": "Left", "right": "Right", "side-left": "a", "side-right": "d", "fire": "Control_L", "use": "space",
         "run": "Shift_L", **{f"weapon-{n}": str(n) for n in range(1, 8)}}
 SIDE = ("ahead", "ahead left", "left", "behind left", "behind", "behind right", "right", "ahead right")
@@ -73,8 +75,36 @@ def png(frame: bytes, w: int = 320, h: int = 200, times: int = 2) -> bytes:
             + part(b"IDAT", zlib.compress(b"".join(rows), 6)) + part(b"IEND", b""))
 
 
-def by_hand(path: str = MANUAL) -> bool:
-    """A person plays now. The flag goes stale by itself: whoever held the keys is gone, and the brain plays on."""
+def read_lease(path: str = LEASE) -> dict:
+    """Who holds the control lease now (#227): 'agent' by default, or 'human' while a person drives."""
+    try:
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        if isinstance(d, dict) and d.get("controller") in CONTROLLERS:
+            return {"controller": d["controller"], "epoch": int(d.get("epoch", 0)), "at": float(d.get("at", 0.0))}
+    except (OSError, ValueError, TypeError):
+        pass
+    return {"controller": "agent", "epoch": 0, "at": 0.0}
+
+
+def set_lease(controller: str, path: str = LEASE, clock=time.time) -> dict:
+    """Atomically set the control lease (#227); bumps epoch on every handover."""
+    if controller not in CONTROLLERS:
+        raise ValueError("controller is agent or human")
+    old = read_lease(path)
+    changed = old["controller"] != controller
+    epoch = int(old.get("epoch", 0)) + (1 if changed else 0)
+    at = round(clock(), 3) if changed or not old.get("at") else float(old["at"])
+    out = {"controller": controller, "epoch": epoch, "at": at}
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        json.dump(out, f)
+    os.replace(path + ".new", path)
+    return out
+
+
+def by_hand(path: str = MANUAL, lease_path: str = LEASE) -> bool:
+    """A person plays now: either they hold the explicit control lease (#227) or their key stream touched /tmp/manual."""
+    if read_lease(lease_path)["controller"] == "human":
+        return True
     try:
         return time.time() - os.stat(path).st_mtime < 2
     except OSError:
@@ -111,9 +141,11 @@ def hand(lines, run, path: str = MANUAL, clock=time.monotonic) -> None:
 
 
 class Seat:
-    def __init__(self, guide, order_file: str = "/tmp/order", say_file: str = "/tmp/seat.json", clock=time.time, shots: str = "/tmp/shots"):
+    def __init__(self, guide, order_file: str = "/tmp/order", say_file: str = "/tmp/seat.json", clock=time.time,
+                 shots: str = "/tmp/shots", manual_file: str = MANUAL, lease_file: str = LEASE):
         self.shots, self.recent, self.pictures, self.kills, self.counts = shots, [], [], 0, []
         self.guide, self.order_file, self.say_file, self.clock = guide, order_file, say_file, clock
+        self.manual_file, self.lease_file = manual_file, lease_file
         self.places = names(guide.items)
         self.ids = {k: i for i, k in self.places.items()}
         self.order, self.until, self.stamp, self.last = None, 0.0, None, None
@@ -128,11 +160,18 @@ class Seat:
     def step(self, at: tuple | None, seen: dict | None) -> dict | None:
         """Every look: a new order in, a finished one out. Returns the order in force."""
         now = self.clock()
+        lease = read_lease(self.lease_file)
         try:
             st = os.stat(self.order_file)
             stamp = st.st_mtime_ns, st.st_ino
         except OSError:
             stamp = None
+        if lease["controller"] == "human":
+            self.drop("human")
+            if stamp is not None and stamp != self.stamp:
+                self.stamp = stamp   # consume late order so it never replays after handover
+                self.last = {"do": None, "ended": "refused: human holds the lease"}
+            return None
         if stamp is not None and stamp != self.stamp:
             self.stamp = stamp
             try:
@@ -198,8 +237,10 @@ class Seat:
             return None
         self.told = now
         s = seen or {}
+        lease = read_lease(self.lease_file)
         out = {"at": round(now, 1), "health": s.get("health"), "armour": s.get("armour"), "ammo": s.get("ammo"), "weapon": s.get("weapon"),
-               "frags": s.get("frags"), "dead": bool(s.get("dead")), "doing": brain.state, "person_plays": by_hand(), "foe_in_sight": foes > 0,
+               "frags": s.get("frags"), "dead": bool(s.get("dead")), "doing": brain.state, "controller": lease["controller"],
+               "lease_epoch": lease["epoch"], "person_plays": by_hand(self.manual_file, self.lease_file), "foe_in_sight": foes > 0,
                "foe_last_seen_s": round((brain.tick - brain.seen_at) / brain.fps, 1) if 0 <= brain.seen_at and brain.tick - brain.seen_at < 60 * brain.fps else None,
                "order": dict(self.order, left=round(self.until - now, 1)) if self.order else None, "last_order": self.last,
                "pictures": [{"id": n, "ago": round(now - t, 1)} for t, n in self.pictures],
@@ -229,6 +270,13 @@ class Seat:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["lease"]:
+        who = (sys.argv[2:3] or ["status"])[0]
+        lp = os.environ.get("SEAT_LEASE", LEASE)
+        if len(sys.argv) > 3 or who not in ("human", "agent", "status"):
+            sys.exit("seat.py lease [human|agent|status]")
+        print(json.dumps(read_lease(lp) if who == "status" else set_lease(who, lp)))
+        sys.exit(0)
     import brain
     import select
     if sys.argv[1:] == ["keys"]:
@@ -251,7 +299,8 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1:] not in (["now"], ["stream"]):
         sys.exit("seat.py now       a PNG of the player's screen on stdout\nseat.py stream    up to 25 a second, each after its length (4 bytes), until stdin ends\n"
-                 "seat.py keys      a person plays: the keys held, a JSON list a line on stdin, until it ends")
+                 "seat.py keys      a person plays: the keys held, a JSON list a line on stdin, until it ends\n"
+                 "seat.py lease     who holds the controls: human, agent or status")
     screen = brain.Screen(os.environ.get("OUT", "/tmp/doom") + "/fb/Xvfb_screen0")
     if sys.argv[1] == "now":
         sys.stdout.buffer.write(png(screen.frame()))

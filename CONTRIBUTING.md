@@ -74,6 +74,9 @@ step that exists. A new suite, step or feature goes into the catalog in the same
 `make features-check` fails. [`docs/LEARN.md`](docs/LEARN.md) and `poc/page/whatsnew/learn.json` are generated from the catalog, never edited:
 run `make learn` after changing a sentence (`make learn-check` and `make test` fail on a stale copy).
 
+**Codebase X-ray.** [`docs/CODEBASE.md`](docs/CODEBASE.md) is generated deterministically from tracked sources (`ast`) and `docs/FEATURES.yml`,
+never edited by hand: run `make codebase` after adding, removing or rewiring runtime modules (`make codebase-check` and `make test` fail on a stale copy).
+
 A PR that changes the cluster (the scripts and manifests under `poc/` that build or run a game) runs **every** suite, from the join to `down`:
 
 ```bash
