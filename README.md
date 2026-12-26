@@ -74,6 +74,7 @@ The house's robots are the project's second subject: how a program that only see
 | v0.18 | what a player's own hardware changes for the robots, measured: a joined machine declares its NVIDIA card, and the model that talks was timed on four kinds of hardware |
 | v0.19 | an AI agent commands a player on your own machine and you talk with it, or you play yourself ([how](docs/AGENTS.md)); a robot a visitor takes stands still between two keys |
 | v0.20 | your own AI agent, or Hermes or Claude Code, plays in a friend's game from your machine, with no new permission ([how](docs/AGENTS.md#in-a-friends-game)) |
+| v0.22 | `strategist`: a language model gives one tactical order every 6 seconds through the house's AI gateway ([AI-GATEWAY.md](docs/AI-GATEWAY.md)), with a key and a budget per robot, while `tactical` reflexes carry the fight |
 
 The host picks one with `mesh host bot-profile robot-a tactical normal`, lets them talk with a model of their choice ([how](docs/ROBOT-BRAINS.md#the-robots-talk-201)), and may let
 one insult its rivals with `mesh host talk gore robot-b` (nobody does until then). A change to a brain stays only if the benchmark shows it plays better,
@@ -223,11 +224,12 @@ More rows (and which ones each step tests) are in the [error matrix](docs/DESIGN
 
 **Built and tested:** the join, Cilium with WireGuard, placement by trust, mutual auth by policy, a namespace and a kubeconfig per player, the pool with its
 waiting list and automatic tick, the public page, signed pull requests for regulars, LAN party mode, the consoles, the live page, renewal before expiry,
-a machine that comes back after a restart, the match under [Agones](docs/AGONES.md) when the host chooses it.
+a machine that comes back after a restart, the match under [Agones](docs/AGONES.md) when the host chooses it, one door for the house's language models
+([AI-GATEWAY.md](docs/AI-GATEWAY.md)) with a key and a budget each, and a robot that plans with one.
 Each one has a suite ([FEATURES.yml](docs/FEATURES.yml)).
 
-**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.22**, one door for the AI: a gateway with a budget per
-player, and a robot that plans with a language model; **v0.23**, agents that talk to agents, by A2A; **v0.24**, the GPU as a Kubernetes resource.
+**Next**, with no date ([milestones](https://github.com/villadalmine/k8s-lan-party/milestones)): **v0.23**, agents that talk to agents, by A2A (#217);
+**v0.24**, the GPU as a Kubernetes resource (#218); **v0.25**, tell the AI in words to step aside while you drive (#227).
 
 Later: the host's panel with actions.
 

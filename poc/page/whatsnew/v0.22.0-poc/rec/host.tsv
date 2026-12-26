@@ -1,0 +1,42 @@
+0.000	note	the gateway is off by default: nothing in the cluster holds a provider's key
+0.072	cmd	mesh host llm status
+0.241	out	llm: off
+0.241	out	  plan: no model
+0.241	out	  talk: no model
+0.241	out	  see: no model
+0.241	out	  the keys add up to 0 USD a day; the house's limit is 1.00
+0.322	note	turn on one gateway on the host's machine, and give robot-b and carmack a key and a budget each
+0.383	cmd	mesh host llm provider lab --url http://198.51.100.1:18080/v1 --key-file ~/.config/provider.key
+1.152	out	llm: provider lab written down; now: mesh host llm model <name> lab <model> --price IN,OUT
+1.219	cmd	mesh host llm model plan lab small --price 10,20
+3.296	out	llm: plan is answered by small; mesh host llm on starts the gateway
+3.354	cmd	mesh host llm on
+48.173	out	llm: the gateway is on
+48.374	cmd	kubectl get pods -n ai-gateway -o custom-columns=POD:.metadata.name,STATUS:.status.phase,NODE:.spec.nodeName
+49.457	out	POD                        STATUS    NODE
+49.457	out	gateway-7d69db4498-pmtrd   Running   hostpc
+49.506	cmd	mesh host llm key robot-b --names plan
+65.852	out	llm: robot-b has a key: 0.25 USD a day, in the Secret llm-robot-b of house
+65.920	cmd	mesh host llm key carmack --day-usd 0.004
+81.667	out	llm: carmack has a key: 0.004 USD a day, in the Secret llm-carmack of play-carmack
+81.751	note	robot-b gets the strategist brain: every 6 seconds the model says what to do, and tactical reflexes do how
+81.793	cmd	mesh host bot-profile robot-b strategist
+82.052	out	brains: robot-b plays strategist from its next start
+123.752	out	bots: robot-b starts again with strategist (only doom-bot-b)
+129.736	cmd	kubectl exec -n house doom-bot-b -- cat /tmp/seat.json
+130.191	out	{"at": 1798309054.8, "health": 100, "armour": 0, "ammo": 20, "weapon": "shotgun", "frags": 0, "dead": false, "doing": "search", "person_plays": false, "foe_in_sight": false, "foe_last_seen_s": 0.2, "order": {"do": "hunt", "to": null, "seconds": 8.0, "left": 6.2}, "last_order": null, "pictures": [], "events": [], "here": [153, 393, 11], "places": [{"id": "rocket-launcher-1", "walk": 122, "side": "left"}, {"id": "shotgun-5", "walk": 122, "side": "behind right"}, {"id": "stimpack-1", "walk": 168, "side": "ahead"}, {"id": "shotgun-4", "walk": 520, "side": "ahead"}, {"id": "green-armour-1", "walk": 642, "side": "ahead right"}, {"id": "super-shotgun-2", "walk": 821, "side": "ahead right"}, {"id": "shotgun-1", "walk": 885, "side": "right", "taken_s": 2}, {"id": "stimpack-3", "walk": 1085, "side": "right"}, {"id": "shotgun-3", "walk": 1109, "side": "ahead"}, {"id": "stimpack-4", "walk": 1340, "side": "ahead right"}, {"id": "shotgun-2", "walk": 1353, "side": "ahead right"}, {"id": "shotgun-6", "walk": 1383, "side": "right"}, {"id": "super-shotgun-1", "walk": 1657, "side": "behind right"}, {"id": "stimpack-2", "walk": 1874, "side": "behind right"}]}
+147.245	note	carmack hit his budget and is STOPPED; robot-b's key keeps working
+147.296	cmd	mesh host llm status
+149.087	out	llm: on
+149.087	out	  plan: small at lab, 10 / 20 USD per million tokens in / out
+149.087	out	  talk: no model
+149.087	out	  see: no model
+149.087	out	  provider lab: on, with a key
+149.087	out	  key carmack (plan, talk, see): day_tokens 360 of 3000000, day_usd 0.0042 of 0.004 STOPPED, hour_tokens 360 of 100000
+149.087	out	  key robot-b (plan): day_tokens 480 of 3000000, day_usd 0.0056 of 0.25, hour_tokens 480 of 100000
+149.087	out	  the keys add up to 0.254 USD a day; the house's limit is 1.00
+149.153	note	take the gateway down: no gateway and no key left, and the same robot-b pod plays on by its reflexes
+149.196	cmd	mesh host llm down
+172.293	out	llm: the gateway and every key are gone; the providers stay written down
+217.924	cmd	kubectl exec -n house doom-bot-b -- cat /tmp/seat.json
+218.296	out	{"at": 1798309143.3, "health": 100, "armour": 0, "ammo": 20, "weapon": "shotgun", "frags": 7, "dead": false, "doing": "explore", "person_plays": false, "foe_in_sight": false, "foe_last_seen_s": null, "order": null, "last_order": {"do": "hunt", "to": null, "seconds": 8.0, "ended": "time"}, "pictures": [{"id": "frag-1", "ago": 87.2}, {"id": "frag-2", "ago": 72.3}, {"id": "frag-3", "ago": 51.2}, {"id": "frag-4", "ago": 38.8}, {"id": "frag-5", "ago": 29.5}, {"id": "frag-6", "ago": 28.4}, {"id": "frag-7", "ago": 19.1}], "events": [{"ago": 29.5, "what": "frag"}, {"ago": 28.4, "what": "frag"}, {"ago": 19.1, "what": "frag"}, {"ago": 11.9, "what": "pickup"}], "here": [-15, 107, 94], "places": [{"id": "super-shotgun-1", "walk": 128, "side": "behind left", "taken_s": 2}, {"id": "stimpack-2", "walk": 224, "side": "ahead left"}, {"id": "shotgun-5", "walk": 397, "side": "ahead right"}, {"id": "rocket-launcher-1", "walk": 461, "side": "ahead"}, {"id": "shotgun-6", "walk": 557, "side": "behind"}, {"id": "stimpack-1", "walk": 578, "side": "ahead right"}, {"id": "stimpack-3", "walk": 783, "side": "behind right"}, {"id": "shotgun-4", "walk": 904, "side": "ahead right"}, {"id": "green-armour-1", "walk": 1026, "side": "right"}, {"id": "shotgun-1", "walk": 1175, "side": "right"}, {"id": "super-shotgun-2", "walk": 1205, "side": "right"}, {"id": "shotgun-2", "walk": 1469, "side": "behind right"}, {"id": "shotgun-3", "walk": 1493, "side": "right"}, {"id": "stimpack-4", "walk": 1530, "side": "right"}]}

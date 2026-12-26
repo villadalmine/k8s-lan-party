@@ -385,6 +385,8 @@ LLM_URL=http://<address>/v1 LLM_KEY=<key> poc/doom/bench.py strategist tactical 
 
 *Limits:* single 45–60 s matches are too short to rank playing strength (frags have wide variance); the initial run used `tool_choice: auto`, so mid-tier/fast models answered several turns in prose instead of a tool call. The practical finding matches `plan.py`'s design: plain JSON mode lets even a small local 7B GPU reach 100 % valid tactical orders in ~1.7 s because `tactical` carries the 35 FPS fight.
 
+**Why `plan` and `talk` need different model classes.** Because `plan.py` drops non-streaming JSON replies older than 4 s, a slow local NPU (~5 s median) cannot reliably answer `plan`, whereas `poc/talk.py` (which runs on the host via `mesh host talk on --url`) streams replies with client-side concurrency 1, a 10 s cutoff, and silent drop of upstream `429`/`503` responses. Keeping `plan` wired to `mesh host llm` (mapped to a fast GPU or cloud model) while `talk` keeps its own host-side endpoint—and reserving `talk` and `see` as separate logical names in `poc/llm.yaml`—lets both classes coexist without touching robot pods ([AI-GATEWAY.md](AI-GATEWAY.md)).
+
 ## The robots talk (#201)
 
 - **What it does.** A robot says a line on the game's chat when it kills or dies, and answers a player who speaks to it by name
@@ -473,3 +475,6 @@ how a fight went. A model can still say something silly or untrue without a numb
 | 4-5 | GPU nodes and the benchmark | v0.18 |
 | - | an AI agent, outside the game, gives orders to the `tactical` brain: [AGENTS.md](AGENTS.md) | v0.19 (#210); in a friend's game v0.20 (#211) |
 | 6 | a language model that plans a few times a minute, through the house's gateway | v0.22 (#138), an option: not measured against `tactical` yet |
+| - | agents talking to agents over a party (A2A) | v0.23 (#217) |
+| - | a GPU as a Kubernetes resource (DRA), with answers shared behind the gateway | v0.24 (#218) |
+| - | supervisory takeover: tell the agent in words to step aside while you drive, then hand back | v0.25 (#227) |

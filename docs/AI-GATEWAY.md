@@ -96,6 +96,16 @@ So: **agentgateway on its own**, as one Deployment written by `poc/llm.py`. In a
 **What this gives up.** Its settings are a file and not Kubernetes objects, so the Gateway API is not used here. [NETWORKING.md](NETWORKING.md) has where the repository does use it.
 With many hosts or several copies of the gateway, the controller would be the better choice.
 
+## Matching a model to a name, and external agents
+
+In-cluster clients ask the gateway for a logical name (`plan`, `talk`, or `see` in [`poc/llm.yaml`](../poc/llm.yaml)), not a provider or hardware box, because those roles have very different latency and concurrency limits:
+
+- **`plan` (`strategist`, `poc/doom/plan.py` — wired today):** asks every 6 seconds from inside the robot's pod for a compact non-streaming JSON order (`go`, `hunt`, `hold`, or `retreat`) and discards any reply older than 4 seconds. Route `plan` to a local GPU (for example a 7B model answering in ~1.7 s) or a fast cloud API with reasoning disabled.
+- **`talk` and `see` (reserved names in `poc/llm.yaml`):** `poc/talk.py` currently runs on the host against its own URL (`mesh host talk on --url`), where it enforces client-side concurrency 1 (no queue), accepts prose remarks up to 10 seconds late, drops upstream `429`/`503` responses without retrying, and reads answers as a stream (`stream: true`) so closing a late line frees a small local NPU or CPU immediately instead of holding the next turn for 20 seconds. Reserving `talk` and `see` on the gateway keeps those roles separate from `plan` for future in-cluster clients.
+- **External agent harnesses without forking:** only pods with `edge-mesh/llm: "yes"` in a keyed namespace can reach the ClusterIP-only `ai-gateway` Service directly. Any OpenAI- or MCP-compatible agent loop running outside the cluster sits beside a player via `edge-mesh agent mcp` or `poc/seat_mcp.py` ([AGENTS.md](AGENTS.md)) using its own model endpoint—or runs inside a labeled pod in `play-<player>` when it should share the house's gateway budget—keeping personal personas and routing policies out of the cluster scripts.
+
+This boundary carries forward into the next milestones: agent-to-agent coordination over parties in **v0.23** (#217), sharing GPUs as Kubernetes DRA resources behind the gateway rather than scheduling foreign pods on a GPU node in **v0.24** (#218), and telling an AI agent in plain words to step aside while a human takes the controls and hands them back in **v0.25** (#227).
+
 ## Proof
 
 `make poc-llm` (LG01 to LG11, Incus) does all of this with a fake model that writes down what it was asked: the gateway runs on the host's machine only, a player's budget

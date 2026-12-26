@@ -1,0 +1,12 @@
+0.000	note	carmack joined by invite; his pod asks the house's gateway with his own virtual key ($0.004/day), never the provider's
+0.043	cmd	edge-mesh kubectl get pods
+0.320	out	NAME    READY   STATUS    RESTARTS   AGE
+0.320	out	asker   1/1     Running   0          7s
+0.386	cmd	edge-mesh kubectl auth can-i get secrets -n ai-gateway
+0.652	out	no
+0.731	note	first question to plan ($0.0014 each at $10/$20 per M tokens): answered
+0.791	cmd	ask plan (1)
+2.433	out	{"model":"small","usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120},"choices":[{"message":{"content":"{\"do\": \"hunt\", \"seconds\": 8}","role":"assistant"},"index":0,"finish_reason":"stop"}],"id":"x","object":"chat.completion","created":1}
+7.286	note	past $0.004/day: carmack's key is stopped with 429; no further request reaches the model
+7.332	cmd	ask plan (4, past budget)
+10.291	out	wget: server returned error: HTTP/1.1 429 Too Many Requests
